@@ -28,13 +28,13 @@ import { WarmContacts } from "./WarmContacts";
 /* "Reach the recruiter":
    1. emails written in the job post,
    2. a list of recruiters / hiring managers (from Google results via the backend; LinkedIn is never scraped),
-   3. an AI connection note (max 300 characters, LinkedIn's limit) for a person or for "a recruiter",
+   3. an AI connection note (max 200 characters, a free account's limit) for a person or for "a recruiter",
    4. LinkedIn search links the user opens with their own login.
    Verified work emails (backend contact_email.py): shown only when a mailbox check proved them valid at this
    company. No verified email = no email shown; the LinkedIn note is the way in. Nothing is ever guessed. */
 
 const LI = "https://www.linkedin.com/search/results";
-const NOTE_LIMIT = 300;
+const NOTE_LIMIT = 200;
 
 function company(job: Job) {
   const c = (job.company || "").trim();
@@ -171,7 +171,7 @@ export function RecruiterCard({ job, onUseEmail }: { job: Job; onUseEmail?: (ema
           <span className="min-w-0 truncate text-xs font-medium">{email}</span>
           <button
             onClick={() => copy(email, "Email")}
-            className="focus-ring rounded-md p-1 text-muted hover:text-foreground"
+            className="focus-ring rounded-[8px] p-1 text-muted hover:text-foreground"
             aria-label={`Copy ${email}`}
           >
             <Copy className="h-3.5 w-3.5" />
@@ -212,7 +212,7 @@ export function RecruiterCard({ job, onUseEmail }: { job: Job; onUseEmail?: (ema
           value={note}
           onChange={(e) => setNote(e.target.value.slice(0, NOTE_LIMIT))}
           rows={5}
-          className="focus-ring w-full rounded-xl border border-border bg-background p-3 text-sm leading-relaxed"
+          className="focus-ring w-full rounded-[12px] border border-border bg-background p-3 text-sm leading-relaxed"
           aria-label="LinkedIn connection note"
         />
         <div className="flex flex-wrap items-center gap-2">
@@ -258,7 +258,7 @@ export function RecruiterCard({ job, onUseEmail }: { job: Job; onUseEmail?: (ema
                 </a>
                 <button
                   onClick={() => copy(e, "Email")}
-                  className="focus-ring ml-auto rounded-md p-1 text-muted hover:text-foreground"
+                  className="focus-ring ml-auto rounded-[8px] p-1 text-muted hover:text-foreground"
                   aria-label={`Copy ${e}`}
                 >
                   <Copy className="h-3.5 w-3.5" />
@@ -311,7 +311,7 @@ export function RecruiterCard({ job, onUseEmail }: { job: Job; onUseEmail?: (ema
                 <button
                   key={k}
                   onClick={() => setTab(k)}
-                  className={`focus-ring rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                  className={`focus-ring rounded-[8px] px-2.5 py-1 text-xs font-medium transition ${
                     tab === k ? "bg-surface-2 font-semibold text-foreground" : "text-muted hover:bg-surface-2 hover:text-foreground"
                   }`}
                 >
@@ -382,7 +382,7 @@ export function RecruiterCard({ job, onUseEmail }: { job: Job; onUseEmail?: (ema
           title="Writing LinkedIn connection note"
           steps={[
             "Picking a relevant hook from your resume",
-            "Drafting concise under-300-char message",
+            "Drafting concise under-200-char message",
           ]}
           intervalMs={1600}
         />

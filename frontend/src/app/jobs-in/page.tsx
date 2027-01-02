@@ -7,8 +7,8 @@ import { buildBreadcrumbJsonLd, fetchJobMarketIndex, fetchPublicBootstrap } from
 import { SITE, SITE_URL } from "@/lib/site";
 
 /* /jobs-in: every city (and remote) with its busiest roles. Entry point to the job-market pages. */
-// Cached and rebuilt in the background (ISR); see PUBLIC_REVALIDATE in lib/seo.ts.
-export const revalidate = 60;
+// Cached and rebuilt in the background (ISR); see lib/siteFetch.ts.
+export const revalidate = 86400;
 
 const TITLE = "Jobs in India by city and role";
 const DESCRIPTION = "Recent openings per role in Bangalore, Hyderabad, Pune, Chennai, Mumbai, Delhi NCR and remote: the skills employers ask for and who is hiring. Updated daily.";
@@ -63,7 +63,7 @@ export default async function JobMarketIndexPage() {
             {cities.map((c) => {
               const roles = c.roles.filter((r) => r.indexable);
               return (
-                <section key={c.slug} className="rounded-2xl border border-border bg-surface p-5">
+                <section key={c.slug} className="rounded-[16px] border border-border bg-surface p-5">
                   <h2 className="text-lg font-bold">
                     <Link href={`/jobs-in/${c.slug}`} className="hover:underline">
                       {c.slug === "remote" ? "Remote (open to India)" : c.slug === "india" ? "All of India" : c.name}

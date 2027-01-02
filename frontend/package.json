@@ -3,9 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "test:autofill": "node extension/test/autofill.test.cjs",
-    "test:auto-apply": "node --test extension/test/ready.test.mjs",
-    "dev": "next dev",
+    "test:autofill": "node extension/test/autofill.test.cjs && node extension/test/questions.test.cjs && node extension/test/review.test.cjs && node extension/test/linkedin.test.cjs && node extension/test/connect.test.cjs && node extension/test/followup.test.cjs && node extension/test/gmail.test.cjs && node extension/test/profile.test.cjs && node extension/test/alerts.test.cjs",
+    "dev": "next dev --turbopack",
     "build": "next build",
     "build:extension": "node ../scripts/build-extension.mjs",
     "start": "next start",

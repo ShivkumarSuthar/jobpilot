@@ -35,6 +35,14 @@ export function isNewToday(job: Pick<Job, "fetched_at">): boolean {
   return !!job.fetched_at && job.fetched_at.slice(0, 10) === todayKey();
 }
 
+/** When we found a job whose post says no date: "Found 3d ago". */
+export function foundShort(job: Pick<Job, "fetched_at">): string {
+  const t = Date.parse((job.fetched_at || "").slice(0, 10));
+  if (Number.isNaN(t)) return "";
+  const d = Math.round((Date.parse(todayKey()) - t) / 86_400_000);
+  return d < 1 ? "Found today" : d < 60 ? `Found ${d}d ago` : "";
+}
+
 /** Short, human "posted" text for lists: "3h ago", "12d ago". Never shows a raw ISO timestamp. */
 export function postedShort(job: Pick<Job, "posted" | "source">, fallback = "—"): string {
   if (!job.posted) return fallback;

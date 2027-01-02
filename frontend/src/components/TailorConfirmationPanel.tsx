@@ -36,7 +36,7 @@ const TIER_META: Record<
 };
 
 const INPUT_CLS =
-  "focus-ring w-full rounded-lg border border-border bg-background px-3 py-1.5 text-xs text-foreground placeholder:text-muted";
+  "focus-ring w-full rounded-[8px] border border-border bg-background px-3 py-1.5 text-xs text-foreground placeholder:text-muted";
 
 export function TailorConfirmationPanel({
   audit,
@@ -182,7 +182,7 @@ export function TailorConfirmationPanel({
   return (
     <div className="space-y-4">
       {/* 1. Honest Fit & Projected Boost Banner */}
-      <div className={`rounded-xl border p-4 ${tier.border} ${tier.bg}`}>
+      <div className={`rounded-[12px] border p-4 ${tier.border} ${tier.bg}`}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
@@ -224,7 +224,7 @@ export function TailorConfirmationPanel({
         <p className="mt-2 text-sm leading-relaxed text-foreground">{audit.headline_summary}</p>
 
         {audit.warnings.length > 0 && (
-          <ul className="mt-2.5 space-y-1 rounded-lg border border-warning/25 bg-surface/85 p-2.5 text-xs text-foreground">
+          <ul className="mt-2.5 space-y-1 rounded-[8px] border border-warning/25 bg-surface/85 p-2.5 text-xs text-foreground">
             {audit.warnings.map((w, i) => (
               <li key={i} className="flex items-start gap-2">
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
@@ -244,7 +244,7 @@ export function TailorConfirmationPanel({
 
       {/* 2. 1-Tap Missing Skills Grid (Zero typing unless they want to add context) */}
       {audit.missing_skills.length > 0 && (
-        <div className="space-y-3 rounded-xl border border-border bg-surface p-4">
+        <div className="space-y-3 rounded-[12px] border border-border bg-surface p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h4 className="flex items-center gap-1.5 text-sm font-semibold">
@@ -281,7 +281,7 @@ export function TailorConfirmationPanel({
                   {active ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5 text-muted" />}
                   <span>{item.skill}</span>
                   {item.importance === "must_have" && !active && (
-                    <span className="rounded bg-danger-soft px-1 py-0.2 text-[9px] font-bold tracking-wide text-danger uppercase">
+                    <span className="rounded bg-danger-soft px-1 py-0.2 text-[11px] font-bold tracking-wide text-danger uppercase">
                       Key
                     </span>
                   )}
@@ -296,7 +296,7 @@ export function TailorConfirmationPanel({
               {selectedSkills.map((item) => {
                 const cur = skills[item.skill];
                 return (
-                  <div key={item.skill} className="grid items-center gap-2 rounded-lg bg-surface-2/50 p-2 sm:grid-cols-[120px_170px_1fr]">
+                  <div key={item.skill} className="grid items-center gap-2 rounded-[8px] bg-surface-2/50 p-2 sm:grid-cols-[120px_170px_1fr]">
                     <span className="truncate text-xs font-semibold text-foreground">{item.skill}</span>
                     <Select
                       value={cur.mode === "learning" ? "learning" : cur.placement}
@@ -330,7 +330,7 @@ export function TailorConfirmationPanel({
 
       {/* 3. Tap-First Experience & Project Boosters */}
       {(audit.experience_prompts.length > 0 || audit.project_prompts.length > 0) && (
-        <div className="space-y-3 rounded-xl border border-border bg-surface p-4">
+        <div className="space-y-3 rounded-[12px] border border-border bg-surface p-4">
           {audit.experience_prompts.map((p) => {
             const picked = expSelected[p.id] ?? [];
             const opts = p.quick_options ?? [];
@@ -358,7 +358,7 @@ export function TailorConfirmationPanel({
                           key={opt}
                           type="button"
                           onClick={() => toggleChip(expSelected, setExpSelected, p.id, opt)}
-                          className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-left text-xs transition ${
+                          className={`inline-flex items-center gap-1 rounded-[8px] border px-2.5 py-1 text-left text-xs transition ${
                             on
                               ? "border-accent bg-accent/12 font-medium text-foreground"
                               : "border-border bg-surface-2/40 text-muted hover:border-foreground/30 hover:text-foreground"
@@ -411,7 +411,7 @@ export function TailorConfirmationPanel({
                           key={opt}
                           type="button"
                           onClick={() => toggleChip(projSelected, setProjSelected, p.id, opt)}
-                          className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-left text-xs transition ${
+                          className={`inline-flex items-center gap-1 rounded-[8px] border px-2.5 py-1 text-left text-xs transition ${
                             on
                               ? "border-accent bg-accent/12 font-medium text-foreground"
                               : "border-border bg-surface-2/40 text-muted hover:border-foreground/30 hover:text-foreground"
@@ -440,7 +440,7 @@ export function TailorConfirmationPanel({
       )}
 
       {/* 4. Compact Row: Layout Order + Certs + Metrics */}
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface p-3">
+      <div className="flex flex-wrap items-center gap-2 rounded-[12px] border border-border bg-surface p-3">
         <span className="text-xs font-semibold text-muted">Section order:</span>
         {[
           { id: "auto", label: "Experience first" },
@@ -451,7 +451,7 @@ export function TailorConfirmationPanel({
             key={opt.id}
             type="button"
             onClick={() => setStrategy(opt.id as typeof strategy)}
-            className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+            className={`rounded-[8px] border px-2.5 py-1 text-xs font-medium transition ${
               strategy === opt.id
                 ? "border-accent bg-accent/12 text-foreground"
                 : "border-border bg-surface-2/50 text-muted hover:text-foreground"
@@ -469,7 +469,7 @@ export function TailorConfirmationPanel({
               type="button"
               onClick={() => setSelectedCerts((prev) => ({ ...prev, [c.name]: !prev[c.name] }))}
               title={c.why}
-              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs transition ${
+              className={`inline-flex items-center gap-1 rounded-[8px] border px-2.5 py-1 text-xs transition ${
                 on ? "border-success bg-success-soft font-medium text-success" : "border-border text-muted hover:text-foreground"
               }`}
             >
@@ -508,7 +508,7 @@ export function TailorConfirmationPanel({
       )}
 
       {metricsOpen && audit.metric_prompts.length > 0 && (
-        <div className="space-y-2 rounded-xl border border-border bg-surface p-3">
+        <div className="space-y-2 rounded-[12px] border border-border bg-surface p-3">
           {audit.metric_prompts.map((m, idx) => (
             <div key={idx} className="space-y-1">
               <p className="text-[11px] italic text-muted">&ldquo;{m.bullet}&rdquo;</p>
@@ -534,7 +534,7 @@ export function TailorConfirmationPanel({
       />
 
       {/* 5. Sticky Bottom Bar */}
-      <div className="flex flex-col gap-3 rounded-xl border border-border bg-surface-2/60 p-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 rounded-[12px] border border-border bg-surface-2/60 p-4 sm:flex-row sm:items-center sm:justify-between">
         <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
           <input
             type="checkbox"
@@ -557,7 +557,7 @@ export function TailorConfirmationPanel({
           >
             <Sparkles className="h-4 w-4" />
             {activeCount > 0 ? `Generate with ${activeCount} update${activeCount > 1 ? "s" : ""}` : "Generate tailored resume"}
-            <span className="ml-1 rounded-full bg-white/20 px-1.5 py-0.5 text-[10px] font-semibold">0 extra sparks</span>
+            <span className="ml-1 rounded-full bg-white/20 px-1.5 py-0.5 text-[11px] font-semibold">0 extra sparks</span>
           </Button>
         </div>
       </div>

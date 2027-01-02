@@ -16,7 +16,7 @@ import { Button } from "./ui";
    comes from Google results (backend, cached 14 days). The referral message is a free template, editable. */
 
 const LI_PEOPLE = "https://www.linkedin.com/search/results/people/";
-const NOTE_LIMIT = 300;
+const NOTE_LIMIT = 200;
 
 function referralNote(person: Person | null, g: WarmGroup, company: string, title: string): string {
   const first = person?.name.split(/\s+/)[0] ?? "";
@@ -93,7 +93,7 @@ export function WarmContacts({ job, company }: { job: Job; company: string }) {
           value={note.text}
           onChange={(e) => setNote({ key, text: e.target.value.slice(0, NOTE_LIMIT) })}
           rows={4}
-          className="focus-ring w-full rounded-lg border border-border bg-background p-2 text-xs leading-relaxed"
+          className="focus-ring w-full rounded-[8px] border border-border bg-background p-2 text-xs leading-relaxed"
           aria-label="Referral message"
         />
         <div className="flex items-center justify-between">
@@ -114,7 +114,7 @@ export function WarmContacts({ job, company }: { job: Job; company: string }) {
         {groups.map((g) => {
           const key = `${g.kind}:${g.term}`;
           return (
-            <div key={key} className="rounded-xl border border-border p-3">
+            <div key={key} className="rounded-[12px] border border-border p-3">
               <div className="flex items-center gap-2 text-xs font-semibold">
                 {g.kind === "college" ? <GraduationCap className="h-3.5 w-3.5" /> : <Handshake className="h-3.5 w-3.5" />}
                 <span className="min-w-0 flex-1 truncate">

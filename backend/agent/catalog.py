@@ -320,34 +320,19 @@ def is_sweeping() -> bool:
 
 
 def jobs_for(conn, cfg: dict) -> list[Job]:
-    """The catalog jobs worth this user's prefilter: read recently, in India or remote (or one of the user's
-    cities), whose title (or, without required title words, title or description) has one of the user's search
-    words. Done in SQL, so a big catalog never loads into memory."""
-    s = cfg.get("search") or {}
-    words = [w.strip() for w in (s.get("title_must_include") or []) if w.strip()]
-    in_title_only = bool(words)
-    words = words or [w.strip() for w in (s.get("keywords") or []) if w.strip()]
+    """The catalog jobs worth this user's prefilter: read recently, whose title has one of the role words, in one of the
+    user's cities or remote. Done in SQL (jobpool.fit_sql), so a big catalog never loads into memory."""
+    words, places = jobpool.fit_sql(cfg.get("search") or {})
     if not words:
         return []
     systems = [r["system"] for r in conn.execute("SELECT DISTINCT system FROM company_catalog WHERE active = 1")]
     if not systems:
         return []
     since = (datetime.now() - timedelta(days=FRESH_DAYS)).isoformat(timespec="seconds")
-    params: list = [*systems, since]
-    word_sql = []
-    for w in words[:20]:
-        like = f"%{w.lower()}%"
-        word_sql.append("LOWER(title) LIKE ?" if in_title_only else "(LOWER(title) LIKE ? OR LOWER(description) LIKE ?)")
-        params += [like] if in_title_only else [like, like]
-    places = ["india", "bengaluru", "bangalore", "hyderabad", "pune", "mumbai", "delhi", "gurgaon", "gurugram",
-              "noida", "chennai", "kolkata", "ahmedabad"] + [c.strip().lower() for c in s.get("locations") or [] if c.strip()]
-    place_sql = ["LOWER(location) LIKE ?" for _ in places]
-    params += [f"%{p}%" for p in places]
-    remote_sql = " OR remote = 1 OR LOWER(location) LIKE '%remote%'" if s.get("remote_ok") else ""
     rows = conn.execute(
         f"SELECT * FROM job_pool WHERE source IN ({','.join('?' * len(systems))}) AND fetched_at >= ? "
-        f"AND ({' OR '.join(word_sql)}) AND ({' OR '.join(place_sql)}{remote_sql}) "
-        f"ORDER BY first_seen DESC LIMIT {MAX_JOBS_PER_RUN}", params).fetchall()
+        f"AND {words[0]} AND {places[0]} ORDER BY first_seen DESC LIMIT {MAX_JOBS_PER_RUN}",
+        [*systems, since, *words[1], *places[1]]).fetchall()
     # Board jobs carry the board's id as company ("razorpaysoftwareprivatelimited"): use the catalog's name.
     names = {(r["system"], str(r["ident"]).lower()): r["name"]
              for r in conn.execute("SELECT system, ident, name FROM company_catalog WHERE active = 1")}

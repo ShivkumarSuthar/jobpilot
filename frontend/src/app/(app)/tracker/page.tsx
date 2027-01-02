@@ -4,6 +4,8 @@ import { AsyncButton } from "@/components/AsyncButton";
 import { useUrlParam } from "@/lib/useUrlParam";
 import {
   Bookmark,
+  ChevronDown,
+  ClipboardList,
   Download,
   MailCheck,
   Search,
@@ -22,7 +24,8 @@ import { useUser } from "@/components/Nav";
 import { ResultsCard } from "@/components/ResultsCard";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { useRouter } from "next/navigation";
-import { Button, CompanyAvatar, ErrorBox, Skeleton } from "@/components/ui";
+import { Button, buttonClass, CompanyAvatar, EmptyState, ErrorBox, Skeleton } from "@/components/ui";
+import { useKept } from "@/lib/kept";
 import { api } from "@/lib/api";
 import { downloadCsv } from "@/lib/csv";
 import type { Funnel, Job, JobStatus } from "@/lib/types";
@@ -62,13 +65,13 @@ const NO_JOBS: Job[] = [];
 
 export default function TrackerPage() {
   // Tracked (applied and later) and Saved load on their own, so neither waits for the other.
-  const [tracked, setTracked] = useState<Job[] | null>(null);
-  const [saved, setSaved] = useState<Job[] | null>(null);
-  const [savedTotal, setSavedTotal] = useState<number | null>(null);
+  const [tracked, setTracked] = useKept<Job[] | null>("tracker:tracked", null);
+  const [saved, setSaved] = useKept<Job[] | null>("tracker:saved", null);
+  const [savedTotal, setSavedTotal] = useKept<number | null>("tracker:savedTotal", null);
   const [savedAll, setSavedAll] = useState(false);
   const [loadingAllSaved, setLoadingAllSaved] = useState(false);
   const [shown, setShown] = useState<Partial<Record<BoardColId, number>>>({});
-  const [funnel, setFunnel] = useState<Funnel | null>(null);
+  const [funnel, setFunnel] = useKept<Funnel | null>("tracker:funnel", null);
   const [error, setError] = useState<string | null>(null);
   const [dragId, setDragId] = useState<number | null>(null);
   const [over, setOver] = useState<BoardColId | null>(null);
@@ -77,6 +80,7 @@ export default function TrackerPage() {
   const [stage, setStage] = useState<BoardColId>("shortlisted");
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
+  const [results, setResults] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const followupsRef = useRef<HTMLDivElement>(null);
   // Arriving from the dashboard's "Send follow-up": go straight to the list once the page has laid out.
@@ -231,49 +235,82 @@ export default function TrackerPage() {
     }
   }, [searching, moreSaved]);
 
-  const dueJobs = useMemo(() => filtered.filter((j) => due.has(j.id)), [filtered, due]);
   const replyRate = funnel ? Math.round(funnel.rates.reply) : 0;
-  const avgReplyDays = funnel?.median_reply_days != null ? `${Math.round(funnel.median_reply_days)}d` : "—";
+  const avgReplyDays = funnel?.median_reply_days != null ? Math.round(funnel.median_reply_days) : null;
+  const anyApplied = (tracked?.length ?? 0) > 0;
+  const nothingYet = tracked?.length === 0 && saved?.length === 0 && !error;
 
   return (
     <div className="space-y-5">
       {/* Header (.hd) */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
-          <p className="text-[14px] text-[var(--muted)] sm:text-[16px]">
-            {listItems.length} tracked {listItems.length === 1 ? "application" : "applications"}
+          <h1 className="text-[28px] leading-[1.1] font-semibold tracking-[-0.03em] sm:text-[32px]">Tracker</h1>
+          <p className="mt-1.5 text-[14px] text-[var(--muted)]">
+            {tracked === null ? (
+              "Loading your applications…"
+            ) : anyApplied ? (
+              <>
+                {tracked.length} {tracked.length === 1 ? "application" : "applications"}
+                {funnel && replyRate > 0 && (
+                  <>
+                    {" · "}
+                    <b className="font-semibold text-[var(--ink)]">{replyRate}% got a reply</b>
+                    {avgReplyDays !== null && `, usually ${avgReplyDays === 0 ? "the same day" : `after ${avgReplyDays} ${avgReplyDays === 1 ? "day" : "days"}`}`}
+                  </>
+                )}
+                {funnel && replyRate === 0 && " · no replies yet"}
+              </>
+            ) : (
+              "Every job you apply to, in one place."
+            )}
           </p>
-          <h1 className="mt-0.5 text-[28px] leading-[1.1] font-semibold tracking-[-0.03em] sm:text-[30px] lg:text-[32px] min-[1440px]:text-[36px]">
-            Tracker
-          </h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="hidden items-center gap-1.5 sm:flex" role="group" aria-label="View mode">
-            <button
-              type="button"
-              onClick={() => setView("board")}
-              aria-pressed={view === "board"}
-              className={`focus-ring rounded-full border-[1.5px] px-3 py-[7px] text-[13px] font-semibold transition ${
-                view === "board"
-                  ? "border-[var(--deep)] bg-[var(--deep)] text-white dark:border-[var(--green)] dark:bg-[var(--deep-hover)]"
-                  : "border-[var(--line)] bg-[var(--surface)] text-[var(--foreground)] hover:bg-[var(--mint)]"
-              }`}
-            >
-              Board
-            </button>
-            <button
-              type="button"
-              onClick={() => setView("list")}
-              aria-pressed={view === "list"}
-              className={`focus-ring rounded-full border-[1.5px] px-3 py-[7px] text-[13px] font-semibold transition ${
-                view === "list"
-                  ? "border-[var(--deep)] bg-[var(--deep)] text-white dark:border-[var(--green)] dark:bg-[var(--deep-hover)]"
-                  : "border-[var(--line)] bg-[var(--surface)] text-[var(--foreground)] hover:bg-[var(--mint)]"
-              }`}
-            >
-              List
-            </button>
+          {!nothingYet && (
+            <div className="relative w-full sm:w-[220px]">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[var(--muted)]"
+              aria-hidden="true"
+            />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Company or role"
+              aria-label="Search tracked jobs"
+              className="focus-ring h-[42px] w-full rounded-[12px] border border-[var(--line)] bg-[var(--surface)] pr-8 pl-9 text-[14px] text-[var(--ink)] placeholder:text-[var(--muted)]"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                aria-label="Clear search"
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--foreground)]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+          )}
+          <div
+            className={`hidden items-center rounded-[12px] bg-[var(--surface-2)] p-[3px] ${nothingYet ? "" : "sm:flex"}`}
+            role="group"
+            aria-label="View mode"
+          >
+            {TRACKER_VIEWS.map((v) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => setView(v)}
+                aria-pressed={view === v}
+                className={`focus-ring h-9 rounded-[9px] px-3.5 text-[13px] font-semibold capitalize transition-colors ${
+                  view === v ? "bg-[var(--surface)] text-[var(--ink)]" : "text-[var(--muted)] hover:text-[var(--ink)]"
+                }`}
+              >
+                {v}
+              </button>
+            ))}
           </div>
 
           {listItems.length > 0 && (
@@ -299,14 +336,14 @@ export default function TrackerPage() {
               }
               className="btn-press focus-ring hidden items-center gap-1.5 rounded-[12px] px-3 py-[11px] text-[14px] font-bold sm:inline-flex"
             >
-              <Download className="h-4 w-4" aria-hidden="true" /> Export CSV
+              <Download className="h-4 w-4" aria-hidden="true" /> Export
             </button>
           )}
 
           <button
             type="button"
             onClick={() => setAdding(true)}
-            className="btn-press btn-press-fill focus-ring rounded-[12px] px-4 py-[11px] text-[14px] font-bold whitespace-nowrap"
+            className={`btn-press ${nothingYet ? "" : "btn-press-fill"} focus-ring w-full rounded-[12px] px-4 py-[11px] text-[14px] font-bold whitespace-nowrap sm:w-auto`}
           >
             + Add application
           </button>
@@ -324,81 +361,23 @@ export default function TrackerPage() {
       )}
       <ErrorBox message={error} />
 
-      {/* Top Bento Strip: s8 Follow-ups banner + s2 Reply rate + s2 Avg reply */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-6 sm:gap-[14px] lg:grid-cols-12">
-        <div
-          className={`col-span-2 flex flex-col items-stretch gap-4 rounded-[20px] p-4 sm:col-span-6 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:p-5 sm:rounded-[22px] lg:col-span-8 ${
-            dueJobs.length > 0
-              ? "bg-warning-soft text-warning"
-              : "bg-[var(--mint)] text-[var(--foreground)]"
-          }`}
+      {nothingYet ? (
+        <EmptyState
+          icon={<ClipboardList className="h-6 w-6" />}
+          title="Your first application shows up here"
+          action={
+            <Link href="/jobs" className={buttonClass("primary", "lg")}>
+              Pick a job to apply to
+            </Link>
+          }
         >
-          <div>
-            <h2 className="text-[17px] font-semibold">
-              {dueJobs.length > 0
-                ? `${dueJobs.length} ${dueJobs.length === 1 ? "follow-up is" : "follow-ups are"} due`
-                : "Follow-ups caught up"}
-            </h2>
-            <p className="mt-1 text-[14px] opacity-90">
-              {dueJobs.length > 0
-                ? `${dueJobs
-                    .slice(0, 3)
-                    .map((j) => j.company)
-                    .join(", ")} haven’t replied in a week. Drafts are ready.`
-                : "When an application goes 7 days without a reply, a gentle nudge lands here."}
-            </p>
-          </div>
-          {dueJobs.length > 0 && (
-            <button
-              type="button"
-              onClick={() => followupsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
-              className="focus-ring self-start rounded-[12px] bg-[var(--deep)] px-4 py-[11px] text-[14px] font-bold text-white transition hover:bg-[var(--deep-hover)] dark:bg-[var(--deep-hover)] dark:hover:bg-[var(--deep-hover)] sm:self-auto"
-            >
-              Review drafts
-            </button>
-          )}
-        </div>
-
-        <div className="col-span-1 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] px-4 py-3.5 sm:col-span-3 sm:rounded-[22px] sm:p-4 lg:col-span-2 lg:p-5">
-          <span className="text-[13px] text-[var(--muted)]">Reply rate</span>
-          <p className="mt-2 text-[30px] leading-none font-light tracking-[-0.04em] tabular-nums sm:mt-2.5 sm:text-[34px] lg:text-[44px]">
-            {replyRate}%
-          </p>
-        </div>
-
-        <div className="col-span-1 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] px-4 py-3.5 sm:col-span-3 sm:rounded-[22px] sm:p-4 lg:col-span-2 lg:p-5">
-          <span className="text-[13px] text-[var(--muted)]">Avg. reply</span>
-          <p className="mt-2 text-[30px] leading-none font-light tracking-[-0.04em] tabular-nums sm:mt-2.5 sm:text-[34px] lg:text-[44px]">
-            {avgReplyDays}
-          </p>
-        </div>
-      </div>
-
-      {/* Search bar */}
-      <div className="flex items-center justify-between gap-3">
-        <div className="relative min-w-0 flex-1 sm:max-w-xs">
-          <Search
-            className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[var(--muted)]"
-            aria-hidden="true"
-          />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search company or role"
-            aria-label="Search tracked jobs"
-            className="focus-ring w-full rounded-[12px] bg-[var(--surface-2)] py-2.5 pr-8 pl-9 text-[14px] text-[var(--ink)] placeholder:text-[var(--muted)] dark:bg-[var(--surface-2)]"
-          />
-          {query && (
-            <button
-              type="button"
-              onClick={() => setQuery("")}
-              aria-label="Clear search"
-              className="absolute top-1/2 right-2.5 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--foreground)]"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
+          Apply to a job or mark it as applied and it lands here. After 7 days without a reply we remind you to follow up.
+        </EmptyState>
+      ) : (
+      <>
+      {/* Only when something is due: a box saying "nothing to do" took the best place on the page. */}
+      <div ref={followupsRef} id="follow-ups" className="scroll-mt-20 empty:hidden">
+        <FollowUps refreshKey={refresh} onSent={() => setRefresh((n) => n + 1)} />
       </div>
 
       {view === "board" ? (
@@ -438,7 +417,6 @@ export default function TrackerPage() {
               const items = byCol[col.id];
               const limit = shown[col.id] ?? CARDS_SHOWN;
               const loading = colLoading(col.id);
-              const isInterviewCol = col.id === "interview";
               return (
                 <section
                   key={col.id}
@@ -449,13 +427,12 @@ export default function TrackerPage() {
                     setDragId(null);
                     setOver(null);
                   }}
-                  className={`min-w-0 flex-col rounded-[20px] transition sm:flex sm:p-3 ${
-                    stage === col.id ? "flex" : "hidden"
-                  } ${over === col.id ? "sm:bg-[var(--mint)]" : "sm:bg-[var(--panel)]"}`}
+                  className={`min-w-0 sm:block ${stage === col.id ? "block" : "hidden"}`}
                 >
+                 <div className={`rounded-[20px] transition-colors sm:p-3 ${over === col.id ? "sm:bg-[var(--mint)]" : "sm:bg-[var(--panel)]"}`}>
                   <div className="hidden items-center justify-between px-1.5 pt-1 pb-2.5 font-semibold sm:flex">
                     <span>{col.label}</span>
-                    <span className="rounded-full bg-[var(--surface)] px-[9px] py-[1px] text-[13px] font-bold tabular-nums">
+                    <span className="text-[13px] font-medium text-[var(--muted)] tabular-nums">
                       {loading ? "–" : col.id === "shortlisted" && moreSaved ? savedTotal : items.length}
                     </span>
                   </div>
@@ -474,7 +451,6 @@ export default function TrackerPage() {
                     {items.slice(0, limit).map((job) => {
                       const days = daysSince(job.status_at);
                       const followUp = due.has(job.id);
-                      const darkCard = isInterviewCol;
                       return (
                         <div
                           key={job.id}
@@ -482,32 +458,26 @@ export default function TrackerPage() {
                           onDragStart={() => setDragId(job.id)}
                           onDragEnd={() => setDragId(null)}
                           className={`cursor-grab rounded-[16px] px-4 py-3.5 transition active:cursor-grabbing sm:p-3.5 ${
-                            darkCard
-                              ? "bg-[var(--deep)] text-white dark:bg-[var(--deep-hover)] dark:shadow-[0_0_0_1px_rgba(196,85,58,0.35)]"
-                              : "bg-[var(--surface)] shadow-[0_0_0_1px_var(--line)]"
+                            followUp ? "bg-[var(--surface)] shadow-[0_0_0_1.5px_var(--ink)]" : "bg-[var(--surface)] shadow-[0_0_0_1px_var(--line)]"
                           } ${dragId === job.id ? "opacity-40" : ""}`}
                         >
                           <Link
                             href={`/jobs/${job.id}`}
-                            className={`block text-[14px] leading-snug font-bold hover:underline ${
-                              darkCard ? "text-white" : "text-[var(--ink)]"
-                            }`}
+                            className="block text-[14px] leading-snug font-semibold text-[var(--ink)] hover:underline"
                           >
                             {job.title}
                           </Link>
                           <span
-                            className={`mt-0.5 block truncate text-[13px] ${
-                              darkCard ? "text-[var(--on-deep-muted)]" : "text-[var(--muted)]"
-                            }`}
+                            className="mt-0.5 block truncate text-[13px] text-[var(--muted)]"
                           >
                             {job.company}
                           </span>
 
                           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px]">
-                            <span className={darkCard ? "text-[var(--on-deep-muted)]" : "text-[var(--muted)]"}>
+                            <span className="text-[var(--muted)]">
                               {(() => {
-                                const verb = { shortlisted: "Saved", applied: "Applied", replied: "Replied", interview: "Moved", offer: "Offer" }[col.id];
-                                return days === null ? verb : days === 0 ? `${verb} today` : col.id === "shortlisted" ? `${verb} ${days}d` : `${verb} ${days}d ago`;
+                                const verb = { shortlisted: "Saved", applied: "Applied", replied: "Replied", interview: "Interview", offer: "Offer" }[col.id];
+                                return days === null ? verb : days === 0 ? `${verb} today` : `${verb} ${days}d ago`;
                               })()}
                             </span>
 
@@ -519,32 +489,33 @@ export default function TrackerPage() {
                                 {job.has_tailored_resume ? "Apply" : "Tailor"}
                               </Link>
                             )}
-                            {col.id === "applied" && (
-                              <AsyncButton
-                                type="button"
-                                onClick={() => toggleReplied(job)}
-                                className={`rounded-full px-2.5 py-[3px] text-[12px] font-bold whitespace-nowrap ${
-                                  followUp
-                                    ? "bg-warning-soft text-warning"
-                                    : "!px-0 font-normal text-[var(--muted)] hover:text-[var(--foreground)]"
-                                }`}
-                              >
-                                {followUp ? "Follow up" : "Waiting"}
-                              </AsyncButton>
-                            )}
+                            {col.id === "applied" &&
+                              (followUp ? (
+                                <button
+                                  type="button"
+                                  onClick={() => followupsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
+                                  className="font-semibold text-[var(--ink)] hover:underline"
+                                >
+                                  Follow up
+                                </button>
+                              ) : (
+                                <AsyncButton type="button" onClick={() => toggleReplied(job)} className="text-[var(--muted)] hover:text-[var(--ink)] hover:underline">
+                                  Got a reply?
+                                </AsyncButton>
+                              ))}
                             {col.id === "replied" && (
                               <AsyncButton
                                 type="button"
                                 onClick={() => move(job.id, "interview")}
                                 className="font-semibold text-[var(--foreground)] hover:underline"
                               >
-                                Interview →
+                                Set interview
                               </AsyncButton>
                             )}
                             {col.id === "interview" && (
                               <Link
                                 href={interviewTabHref(job.id)}
-                                className="font-bold text-[var(--on-deep-accent)] hover:underline"
+                                className="font-semibold text-[var(--foreground)] hover:underline"
                               >
                                 {interviewPrepEnabled ? "Prepare" : "Open"}
                               </Link>
@@ -580,6 +551,7 @@ export default function TrackerPage() {
                       </div>
                     )}
                   </div>
+                 </div>
                 </section>
               );
             })}
@@ -604,7 +576,7 @@ export default function TrackerPage() {
                       <Select
                         value={job.status}
                         onChange={(e) => move(job.id, e.target.value as JobStatus)}
-                        className="focus-ring h-8 rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2 text-xs"
+                        className="focus-ring h-8 rounded-[8px] border border-[var(--line)] bg-[var(--surface)] px-2 text-xs"
                         aria-label="Move to stage"
                       >
                         {COLUMNS.map((c) => (
@@ -627,7 +599,9 @@ export default function TrackerPage() {
               <Skeleton className="h-32" />
             </div>
           ) : listItems.length === 0 ? (
-            <p className="p-8 text-center text-sm text-[var(--muted)]">No applications in your tracker yet.</p>
+            <EmptyState bare title={searching ? "Nothing matches your search" : "No applications yet"}>
+              {searching ? "Try the company's name or a word from the job title." : "Mark a job as applied and it shows up here."}
+            </EmptyState>
           ) : (
             listItems.map((job) => {
               const days = daysSince(job.status_at);
@@ -655,7 +629,7 @@ export default function TrackerPage() {
                     <Select
                       value={job.status}
                       onChange={(e) => move(job.id, e.target.value as JobStatus)}
-                      className="focus-ring h-9 rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-2.5 text-xs font-medium"
+                      className="focus-ring h-9 rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-2.5 text-xs font-medium"
                       aria-label="Move to stage"
                     >
                       {COLUMNS.map((c) => (
@@ -673,11 +647,26 @@ export default function TrackerPage() {
         </div>
       )}
 
-      <div ref={followupsRef} id="follow-ups" className="scroll-mt-20">
-        <FollowUps refreshKey={refresh} onSent={() => setRefresh((n) => n + 1)} />
-      </div>
-
-      <ResultsCard refreshKey={refresh} />
+      {anyApplied && (
+        <div>
+          <button
+            type="button"
+            onClick={() => setResults((v) => !v)}
+            aria-expanded={results}
+            className="focus-ring inline-flex items-center gap-1.5 rounded text-left text-[14px] font-semibold text-[var(--ink)] hover:underline"
+          >
+            What works for you: replies by resume, source and match
+            <ChevronDown className={`h-4 w-4 transition-transform ${results ? "rotate-180" : ""}`} aria-hidden="true" />
+          </button>
+          {results && (
+            <div className="mt-3">
+              <ResultsCard refreshKey={refresh} />
+            </div>
+          )}
+        </div>
+      )}
+      </>
+      )}
     </div>
   );
 }

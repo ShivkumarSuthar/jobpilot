@@ -54,7 +54,7 @@ export default async function PricingPage() {
         <section className="mx-auto max-w-6xl px-5 pt-12 pb-14 sm:pt-16 sm:pb-20">
           <div className="anim-enter mx-auto max-w-3xl text-center">
             <p className="text-xs font-semibold tracking-[0.18em] text-muted uppercase">Pricing</p>
-            <h1 className="mt-3 text-[26px] leading-[1.1] font-semibold tracking-tight text-balance sm:text-5xl">
+            <h1 className="mt-3 text-[24px] leading-[1.1] font-semibold tracking-tight text-balance sm:text-5xl">
               Start free. Pay only for the AI actions you use.
             </h1>
             <p className="mt-4 text-base leading-relaxed text-muted sm:text-lg">
@@ -70,7 +70,7 @@ export default async function PricingPage() {
             {plans.map((p) => (
               <div
                 key={p.name}
-                className={`card-hover relative flex flex-col rounded-2xl p-7 ${
+                className={`card-hover relative flex flex-col rounded-[16px] p-7 ${
                   p.featured
                     ? "border-2 border-foreground bg-surface shadow-[var(--shadow-lg)]"
                     : "border border-border bg-surface"
@@ -163,7 +163,7 @@ export default async function PricingPage() {
             <h2 className="text-2xl font-semibold tracking-tight">Pricing questions</h2>
             <div className="mt-6 grid gap-4 md:grid-cols-2">
               {PRICING_FAQS.map((item) => (
-                <div key={item.q} className="rounded-2xl border border-border bg-surface p-5">
+                <div key={item.q} className="rounded-[16px] border border-border bg-surface p-5">
                   <h3 className="text-sm font-semibold">{item.q}</h3>
                   <p className="mt-2 text-sm leading-relaxed text-muted">{item.a}</p>
                 </div>

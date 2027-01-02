@@ -15,7 +15,7 @@ import { Select } from "@/components/Select";
    birth date...) are never stored or filled: the user answers those on the form. */
 
 const inputCls =
-  "focus-ring h-10 w-full rounded-xl border border-border bg-background px-3.5 text-sm transition placeholder:text-muted focus:border-accent";
+  "focus-ring h-10 w-full rounded-[12px] border border-border bg-background px-3.5 text-sm transition placeholder:text-muted focus:border-accent";
 
 type Key = Exclude<keyof ApplyProfile, "skill_years">;
 type SkillYears = ApplyProfile["skill_years"];
@@ -24,7 +24,7 @@ const MONTHS = ["January", "February", "March", "April", "May", "June", "July", 
 const GROUPS: { title: string; keys: Key[] }[] = [
   { title: "Contact", keys: ["first_name", "last_name", "email", "phone"] },
   { title: "Address", keys: ["address_line", "city", "state", "postal_code", "country"] },
-  { title: "Work", keys: ["current_company", "current_title", "experience_years", "notice_period_days", "current_ctc_lpa", "expected_ctc_lpa", "relocate"] },
+  { title: "Work", keys: ["current_company", "current_title", "experience_years", "relevant_experience_years", "notice_period_days", "current_ctc_lpa", "current_fixed_lpa", "expected_ctc_lpa", "relocate"] },
   { title: "Links", keys: ["linkedin", "github", "portfolio"] },
   { title: "Education", keys: ["degree", "college", "graduation_year", "graduation_month"] },
   { title: "Common questions", keys: ["work_authorized", "needs_sponsorship", "office_ok", "shifts_ok", "has_laptop", "bond_ok"] },
@@ -39,6 +39,7 @@ const PLACEHOLDER: Partial<Record<Key, string>> = {
   portfolio: "you.dev",
   notice_period_days: "30",
   current_ctc_lpa: "12",
+  current_fixed_lpa: "10",
   expected_ctc_lpa: "16",
 };
 
@@ -138,7 +139,7 @@ export function ApplyProfileCard() {
   }
 
   if (error && !d) return <ErrorBox message={error} />;
-  if (!d || !p) return <Skeleton className="h-96 !rounded-2xl" />;
+  if (!d || !p) return <Skeleton className="h-96 !rounded-[16px]" />;
 
   const missing = (d.essential || []).filter((k) => p[k] === "" || p[k] === null);
   const skills = p.skill_years ?? [];
@@ -153,7 +154,7 @@ export function ApplyProfileCard() {
     >
 
       {!d.saved && (
-        <div className="mb-5 rounded-xl border border-accent/30 bg-accent-soft/60 p-3.5 text-sm">
+        <div className="mb-5 rounded-[12px] border border-accent/30 bg-accent-soft/60 p-3.5 text-sm">
           <b>Filled from your resume and account.</b> Check every field and press <b>Save</b>.
         </div>
       )}
@@ -249,7 +250,7 @@ export function ApplyProfileCard() {
                   type="button"
                   aria-label={`Remove ${r.skill || "skill"}`}
                   onClick={() => setSkills(skills.filter((_, j) => j !== i))}
-                  className="focus-ring grid h-10 w-10 shrink-0 place-items-center rounded-xl text-muted hover:bg-panel hover:text-foreground"
+                  className="focus-ring grid h-10 w-10 shrink-0 place-items-center rounded-[12px] text-muted hover:bg-panel hover:text-foreground"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -272,7 +273,7 @@ export function ApplyProfileCard() {
       {/* Save bar: only while something changed, and it follows the scroll so it is never lost below the form.
           On phones it sits above the bottom tab bar. */}
       {(dirty || !d.saved) && (
-        <div className="sticky bottom-[calc(5rem+env(safe-area-inset-bottom))] z-10 mt-5 flex items-center gap-2 rounded-xl border border-border bg-surface/95 p-2 pl-4 shadow-[var(--shadow-lg)] backdrop-blur lg:bottom-4">
+        <div className="sticky bottom-[calc(5rem+env(safe-area-inset-bottom))] z-10 mt-5 flex items-center gap-2 rounded-[12px] border border-border bg-surface/95 p-2 pl-4 shadow-[var(--shadow-lg)] backdrop-blur lg:bottom-4">
           <span className="min-w-0 flex-1 truncate text-[13px] text-muted">{dirty ? "Unsaved changes" : "Check and save"}</span>
           {dirty && (
             <Button variant="ghost" size="sm" onClick={discard} disabled={saving}>

@@ -5,8 +5,8 @@ import { SiteFooter } from "@/components/SiteFooter";
 import { fetchPublicBlogPost, serializeJsonLd } from "@/lib/seo";
 import { SITE } from "@/lib/site";
 
-// Cached and rebuilt in the background (ISR); see PUBLIC_REVALIDATE in lib/seo.ts.
-export const revalidate = 60;
+// Cached and rebuilt in the background (ISR); see lib/siteFetch.ts.
+export const revalidate = 86400;
 // No pages at build time: each one is rendered on its first visit, then cached like the others.
 export async function generateStaticParams() {
   return [];

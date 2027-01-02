@@ -76,7 +76,7 @@ function buildFaq(b: ApiPricing, billingEnabled: boolean): Faq[] {
     },
     {
       q: "Does it cover Naukri and LinkedIn?",
-      a: "Yes. Your Naukri and LinkedIn job alerts can feed your daily list, LinkedIn jobs also arrive through Google Jobs, and the extension works on both (and on Indeed, Workday, Greenhouse, Lever, iCIMS, Taleo and career pages). The free profile checker scores your LinkedIn and Naukri profile. ApplyAlter never logs in to your Naukri or LinkedIn account.",
+      a: "Yes. Your Naukri and LinkedIn job alerts can feed your daily list, LinkedIn jobs also arrive through Google Jobs, and the extension works on both (and on Indeed, Workday, Greenhouse, Lever, Ashby, Zoho Recruit, Keka and career pages). The free profile checker scores your LinkedIn and Naukri profile. ApplyAlter never logs in to your Naukri or LinkedIn account.",
     },
     {
       q: "Who sees my resume?",
@@ -165,8 +165,8 @@ const EXTENSION_FEATURES = (tailorCost: number, formCost: number): SurfaceFeatur
   },
   {
     icon: <Check className="h-4 w-4 text-[var(--green)]" aria-hidden="true" />,
-    title: "Match % on search results",
-    detail: "A quick match % and Applied / New / Seen badges on LinkedIn, Naukri and Indeed lists, so you skip weak roles.",
+    title: "Your daily jobs beside the page",
+    detail: "The matching jobs your daily search found, listed inside the extension. Open one and its score, resume and stage are there.",
     badge: "Free",
   },
   {
@@ -178,7 +178,7 @@ const EXTENSION_FEATURES = (tailorCost: number, formCost: number): SurfaceFeatur
   {
     icon: <Puzzle className="h-4 w-4 text-[var(--green)]" aria-hidden="true" />,
     title: "Form autofill with your PDF",
-    detail: "Fills name, phone, CTC, notice period, links and past answers on LinkedIn Easy Apply, Naukri, Workday, Greenhouse, Lever, iCIMS and Taleo, and attaches your resume PDF. It never presses Submit.",
+    detail: "Fills name, phone, CTC, notice period, links and past answers on LinkedIn Easy Apply, Indeed, Workday, Greenhouse, Lever, Ashby, Zoho Recruit and Keka, and attaches your resume PDF. It never presses Submit.",
     badge: "Free",
   },
   {
@@ -256,13 +256,13 @@ export default async function WelcomePage() {
           />
 
           <div className="mx-auto max-w-[780px] text-center">
-            <p className="anim-enter inline-flex items-center gap-2 rounded-full border border-[var(--line)] bg-[var(--mint)]/70 px-3.5 py-1 text-[13px] font-semibold text-[var(--foreground)] dark:bg-[var(--surface)]">
+            <p className="anim-enter inline-flex items-center gap-2 rounded-full border border-[var(--line)] bg-[var(--surface)] px-3.5 py-1 text-[13px] font-semibold text-[var(--foreground)]">
               Web App + Chrome Extension · Built for India
             </p>
 
             <h1 className="anim-enter mt-5 text-[clamp(38px,9.6vw,54px)] leading-[1.06] font-bold tracking-[-0.04em] sm:text-[clamp(48px,5.6vw,74px)] sm:leading-[1.04]">
               {/* The search phrase sits inside the H1 (what Google reads as the page's topic); the slogan stays the big line. */}
-              <span className="mb-3 block text-[15px] leading-snug font-semibold tracking-normal text-[var(--muted)] sm:text-[17px]">
+              <span className="mb-3 block text-[15px] leading-snug font-semibold tracking-normal text-[var(--muted)] sm:text-[16px]">
                 AI-powered job assistant for India
               </span>
               Don’t get{" "}
@@ -309,7 +309,7 @@ export default async function WelcomePage() {
               </span>
             </h1>
 
-            <p className="anim-enter anim-enter-delay-1 mx-auto mt-5 max-w-[600px] text-[16.5px] leading-[1.6] text-pretty text-body sm:text-[18.5px]">
+            <p className="anim-enter anim-enter-delay-1 mx-auto mt-5 max-w-[600px] text-[16px] leading-[1.6] text-pretty text-body sm:text-[20px]">
               Fresh jobs that fit your resume every morning, an honest tailored resume and cover letter for each one, the
               recruiter to write to, and forms filled in Chrome. You stay in charge: AI helps, you decide and press Submit.
             </p>
@@ -325,7 +325,7 @@ export default async function WelcomePage() {
                 href={CHROME_STORE_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="focus-ring hidden min-h-[48px] items-center justify-center gap-2 rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-5 text-[15.5px] lg:inline-flex font-semibold text-[var(--foreground)] transition hover:border-[var(--border-strong)] hover:bg-[var(--mint)]/45"
+                className="focus-ring hidden min-h-[48px] items-center justify-center gap-2 rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-5 text-[16px] lg:inline-flex font-semibold text-[var(--foreground)] transition hover:border-[var(--border-strong)] hover:bg-[var(--mint)]/45"
               >
                 <Chrome className="h-4 w-4" aria-hidden="true" />
                 Add to Chrome
@@ -334,7 +334,7 @@ export default async function WelcomePage() {
               <SendToComputer />
               <Link
                 href="/ats-resume-checker"
-                className="focus-ring inline-flex min-h-[44px] items-center justify-center px-2 text-[14.5px] font-semibold text-[var(--foreground)] transition hover:text-[var(--green)]"
+                className="focus-ring inline-flex min-h-[44px] items-center justify-center px-2 text-[15px] font-semibold text-[var(--foreground)] transition hover:text-[var(--green)]"
               >
                 Try free ATS check →
               </Link>
@@ -357,11 +357,11 @@ export default async function WelcomePage() {
               </p>
               <h2
                 id="surfaces-title"
-                className="mt-2 text-[30px] leading-[1.08] font-bold tracking-[-0.04em] text-balance sm:text-[46px] sm:leading-[1.05]"
+                className="mt-2 text-[32px] leading-[1.08] font-bold tracking-[-0.04em] text-balance sm:text-[48px] sm:leading-[1.05]"
               >
                 Everything your job search needs, from finding the job to the follow-up.
               </h2>
-              <p className="mt-3 text-[16.5px] leading-[1.6] text-body">
+              <p className="mt-3 text-[16px] leading-[1.6] text-body">
                 Plan your search, build and tailor your resume and track applications in the web app. Keep the Chrome
                 extension open beside any job post to check it and fill the form. Both share one account.
               </p>
@@ -369,15 +369,15 @@ export default async function WelcomePage() {
 
             <div className="mt-10 grid grid-cols-1 gap-6 lg:grid-cols-2">
               {/* Web App Features */}
-              <article data-reveal="" className="card-hover flex flex-col rounded-[24px] border border-[var(--line)] bg-[var(--background)] p-6 sm:p-8">
+              <article data-reveal="" className="card-hover flex flex-col rounded-[20px] border border-[var(--line)] bg-[var(--background)] p-6 sm:p-8">
                 <header className="flex items-start justify-between gap-4 border-b border-[var(--line)] pb-5">
                   <div>
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--mint)] px-3 py-1 text-[12px] font-bold text-[var(--foreground)]">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--line)] bg-[var(--surface)] px-3 py-1 text-[12px] font-bold text-[var(--foreground)]">
                       <LayoutDashboard className="h-3.5 w-3.5" aria-hidden="true" />
                       Web App
                     </span>
-                    <h3 className="mt-3 text-[22px] font-bold tracking-[-0.02em]">Find, prepare and track</h3>
-                    <p className="mt-1 text-[14.5px] text-[var(--muted)]">
+                    <h3 className="mt-3 text-[24px] font-bold tracking-[-0.02em]">Find, prepare and track</h3>
+                    <p className="mt-1 text-[15px] text-[var(--muted)]">
                       Your daily job search workspace at applyalter.in
                     </p>
                   </div>
@@ -386,13 +386,13 @@ export default async function WelcomePage() {
                 <ul className="mt-6 flex-1 space-y-4">
                   {APP_FEATURES(r.resume ?? 3, r.people ?? 3, r.score ?? 1, Math.min(r.email ?? 1, r.cover_letter ?? 2)).map((f) => (
                     <li key={f.title} className="flex items-start gap-3">
-                      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] border border-[var(--line)] bg-[var(--surface)]">
+                      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[12px] border border-[var(--line)] bg-[var(--surface)]">
                         {f.icon}
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <h4 className="text-[15.5px] font-bold">{f.title}</h4>
-                          <span className="rounded-full bg-[var(--surface)] px-2.5 py-0.5 text-[11.5px] font-semibold text-[var(--muted)] border border-[var(--line)]">
+                          <h4 className="text-[16px] font-bold">{f.title}</h4>
+                          <span className="rounded-full bg-[var(--surface)] px-2.5 py-0.5 text-[12px] font-semibold text-[var(--muted)] border border-[var(--line)]">
                             {f.badge}
                           </span>
                         </div>
@@ -405,7 +405,7 @@ export default async function WelcomePage() {
                 <footer className="mt-6 flex flex-wrap items-center gap-4 border-t border-[var(--line)] pt-5">
                   <Link
                     href="/signup"
-                    className="focus-ring inline-flex min-h-[42px] items-center justify-center rounded-[10px] bg-[var(--green)] px-5 text-[14.5px] font-semibold text-white transition hover:bg-[var(--green-hover)]"
+                    className="focus-ring inline-flex min-h-[42px] items-center justify-center rounded-[12px] bg-[var(--green)] px-5 text-[15px] font-semibold text-white transition hover:bg-[var(--green-hover)]"
                   >
                     Open Web App free
                   </Link>
@@ -416,15 +416,15 @@ export default async function WelcomePage() {
               </article>
 
               {/* Chrome Extension Features */}
-              <article data-reveal="" className="card-hover flex flex-col rounded-[24px] border border-[var(--line)] bg-[var(--mint)]/45 p-6 sm:p-8 dark:bg-[var(--surface-2)]">
+              <article data-reveal="" className="card-hover flex flex-col rounded-[20px] border border-[var(--line)] bg-[var(--background)] p-6 sm:p-8">
                 <header className="flex items-start justify-between gap-4 border-b border-[var(--line)] pb-5">
                   <div>
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--deep)] px-3 py-1 text-[12px] font-bold text-white">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--line)] bg-[var(--surface)] px-3 py-1 text-[12px] font-bold text-[var(--foreground)]">
                       <Chrome className="h-3.5 w-3.5" aria-hidden="true" />
                       Chrome Extension
                     </span>
-                    <h3 className="mt-3 text-[22px] font-bold tracking-[-0.02em]">Apply faster on the job page</h3>
-                    <p className="mt-1 text-[14.5px] text-[var(--muted)]">
+                    <h3 className="mt-3 text-[24px] font-bold tracking-[-0.02em]">Apply faster on the job page</h3>
+                    <p className="mt-1 text-[15px] text-[var(--muted)]">
                       On the page: LinkedIn, Naukri, Indeed, Workday &amp; ATS forms
                     </p>
                   </div>
@@ -433,13 +433,13 @@ export default async function WelcomePage() {
                 <ul className="mt-6 flex-1 space-y-4">
                   {EXTENSION_FEATURES(r.resume ?? 3, r.form_answer ?? 1).map((f) => (
                     <li key={f.title} className="flex items-start gap-3">
-                      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] border border-[var(--line)] bg-[var(--surface)]">
+                      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[12px] border border-[var(--line)] bg-[var(--surface)]">
                         {f.icon}
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <h4 className="text-[15.5px] font-bold">{f.title}</h4>
-                          <span className="rounded-full bg-[var(--surface)] px-2.5 py-0.5 text-[11.5px] font-semibold text-[var(--muted)] border border-[var(--line)]">
+                          <h4 className="text-[16px] font-bold">{f.title}</h4>
+                          <span className="rounded-full bg-[var(--surface)] px-2.5 py-0.5 text-[12px] font-semibold text-[var(--muted)] border border-[var(--line)]">
                             {f.badge}
                           </span>
                         </div>
@@ -454,7 +454,7 @@ export default async function WelcomePage() {
                     href={CHROME_STORE_URL}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="focus-ring hidden min-h-[42px] items-center justify-center gap-2 rounded-[10px] bg-[var(--deep)] lg:inline-flex px-5 text-[14.5px] font-semibold text-white transition hover:opacity-90"
+                    className="focus-ring hidden min-h-[42px] items-center justify-center gap-2 rounded-[12px] bg-[var(--deep)] lg:inline-flex px-5 text-[15px] font-semibold text-white transition hover:opacity-90"
                   >
                     Add to Chrome — free
                   </a>
@@ -469,7 +469,7 @@ export default async function WelcomePage() {
             <div data-reveal="" className="mt-8 rounded-[20px] border border-[var(--line)] bg-[var(--background)] p-5 sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <p className="text-[15px] font-bold">Free tools you can use right now (no login needed)</p>
-                <Link href="/why-no-interview-calls" className="text-[13.5px] font-semibold underline underline-offset-4">
+                <Link href="/why-no-interview-calls" className="text-[14px] font-semibold underline underline-offset-4">
                   Why applications get skipped →
                 </Link>
               </div>
@@ -497,15 +497,15 @@ export default async function WelcomePage() {
                 <h2
                   id="how-title"
                   data-reveal=""
-                  className="max-w-[720px] text-[30px] leading-[1.08] font-bold tracking-[-0.04em] text-balance sm:text-[46px] sm:leading-[1.05]"
+                  className="max-w-[720px] text-[32px] leading-[1.08] font-bold tracking-[-0.04em] text-balance sm:text-[48px] sm:leading-[1.05]"
                 >
                   How it works, in four steps
                 </h2>
-                <p data-reveal="" className="mt-3 text-[16.5px] text-body">
+                <p data-reveal="" className="mt-3 text-[16px] text-body">
                   Set up once in two minutes. You stay in control and press Submit yourself.
                 </p>
               </div>
-              <Link href="/how-it-works" className="focus-ring text-[14.5px] font-semibold underline underline-offset-4">
+              <Link href="/how-it-works" className="focus-ring text-[15px] font-semibold underline underline-offset-4">
                 Full step-by-step guide →
               </Link>
             </div>
@@ -523,11 +523,11 @@ export default async function WelcomePage() {
                   className="card-hover flex flex-col justify-between rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-5 sm:p-6"
                 >
                   <div>
-                    <span className="text-[12.5px] font-bold text-[var(--muted)] tabular-nums">{num}</span>
-                    <h3 className="mt-1.5 text-[18px] font-bold tracking-[-0.02em]">{title}</h3>
+                    <span className="text-[13px] font-bold text-[var(--muted)] tabular-nums">{num}</span>
+                    <h3 className="mt-1.5 text-[20px] font-bold tracking-[-0.02em]">{title}</h3>
                     <p className="mt-2 text-[14px] leading-[1.55] text-body">{desc}</p>
                   </div>
-                  <p className="mt-4 text-[12.5px] font-semibold text-[var(--green)]">{meta}</p>
+                  <p className="mt-4 text-[13px] font-semibold text-[var(--green)]">{meta}</p>
                 </article>
               ))}
             </div>
@@ -535,13 +535,13 @@ export default async function WelcomePage() {
             {/* Get found: what helps recruiters come to the user (profile score, open-to-work posts, talent page). */}
             <div data-reveal="" className="mt-6 flex flex-col gap-3 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
               <div className="min-w-0">
-                <h3 className="text-[18px] font-bold tracking-[-0.02em]">Let recruiters find you too</h3>
+                <h3 className="text-[20px] font-bold tracking-[-0.02em]">Let recruiters find you too</h3>
                 <p className="mt-1 max-w-[720px] text-[14px] leading-[1.55] text-body">
                   Fix your LinkedIn and Naukri profile with a free score, write an “open to work” post for LinkedIn, X or
                   WhatsApp, and share a public talent page.
                 </p>
               </div>
-              <Link href="/profile-optimizer" className="focus-ring shrink-0 text-[14.5px] font-semibold underline underline-offset-4">
+              <Link href="/profile-optimizer" className="focus-ring shrink-0 text-[15px] font-semibold underline underline-offset-4">
                 Check my profile free →
               </Link>
             </div>
@@ -600,10 +600,10 @@ export default async function WelcomePage() {
                 <div key={p.name} data-reveal="" className="card-hover rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <b className="text-[18px] font-bold">{p.name}</b>
-                      <p className="text-[13.5px] text-[var(--muted)]">{p.tag}</p>
+                      <b className="text-[20px] font-bold">{p.name}</b>
+                      <p className="text-[14px] text-[var(--muted)]">{p.tag}</p>
                     </div>
-                    <span className="text-[26px] leading-none font-bold tracking-[-0.03em] whitespace-nowrap tabular-nums">{p.price}</span>
+                    <span className="text-[24px] leading-none font-bold tracking-[-0.03em] whitespace-nowrap tabular-nums">{p.price}</span>
                   </div>
                   <p className="mt-2.5 text-[14px] text-body tabular-nums">
                     {p.coins} sparks · up to about {p.apps} full applications
@@ -622,7 +622,7 @@ export default async function WelcomePage() {
               ))}
             </div>
 
-            <div data-reveal="" className="relative mt-10 hidden overflow-x-auto rounded-[22px] border border-[var(--line)] bg-[var(--surface)] sm:block">
+            <div data-reveal="" className="relative mt-10 hidden overflow-x-auto rounded-[20px] border border-[var(--line)] bg-[var(--surface)] sm:block">
               <table className="w-full min-w-[640px] border-collapse text-[16px]">
                 <thead>
                   <tr className="text-left text-[14px] text-[var(--muted)]">
@@ -647,7 +647,7 @@ export default async function WelcomePage() {
                   {pricingRows.map((p) => (
                     <tr key={p.name} className="border-t border-[var(--mint)]">
                       <td className="px-7 py-[22px]">
-                        <b className="text-[19px] font-bold">{p.name}</b>
+                        <b className="text-[20px] font-bold">{p.name}</b>
                         <br />
                         <span className="text-[14px] text-[var(--muted)]">{p.tag}</span>
                       </td>
@@ -659,7 +659,7 @@ export default async function WelcomePage() {
                       <td className="px-7 py-[22px] text-right">
                         <Link
                           href="/signup"
-                          className={`focus-ring inline-flex items-center justify-center rounded-[10px] px-4 py-[11px] text-[15px] font-semibold whitespace-nowrap transition ${
+                          className={`focus-ring inline-flex items-center justify-center rounded-[12px] px-4 py-[11px] text-[15px] font-semibold whitespace-nowrap transition ${
                             p.primary
                               ? "bg-[var(--green)] text-white hover:bg-[var(--green-hover)]"
                               : "bg-[var(--surface)] text-[var(--foreground)] shadow-[inset_0_0_0_1.5px_var(--foreground)] hover:bg-[var(--mint)]"
@@ -726,10 +726,10 @@ export default async function WelcomePage() {
               {faq.map((item, i) => (
                 <details key={item.q} data-reveal="" open={i === 0} className="group">
                   <summary className="focus-ring flex cursor-pointer list-none items-center justify-between gap-4 py-5 [&::-webkit-details-marker]:hidden">
-                    <h3 className="text-[17px] font-bold sm:text-[18px]">{item.q}</h3>
+                    <h3 className="text-[16px] font-bold sm:text-[20px]">{item.q}</h3>
                     <span
                       aria-hidden="true"
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--line)] text-[18px] leading-none transition group-open:rotate-45"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--line)] text-[20px] leading-none transition group-open:rotate-45"
                     >
                       +
                     </span>
@@ -742,7 +742,7 @@ export default async function WelcomePage() {
         </section>
 
         {/* 06 · Final CTA + Dark Green Footer */}
-        <section className="bg-[var(--deep)] px-5 pt-20 text-white sm:px-8 sm:pt-24">
+        <section className="art-panel px-5 pt-20 text-white sm:px-8 sm:pt-24">
           <div data-reveal="" className="mx-auto max-w-[1240px]">
             <h2 className="max-w-[980px] text-[clamp(32px,8.6vw,44px)] leading-[1.05] font-bold tracking-[-0.045em] text-balance sm:text-[clamp(44px,6vw,84px)] sm:leading-[1.02]">
               Tomorrow morning, your first{"\u00A0"}shortlist.
@@ -750,7 +750,7 @@ export default async function WelcomePage() {
             <div className="mt-9 grid gap-3 pb-6 sm:flex sm:flex-wrap sm:items-center">
               <Link
                 href="/signup"
-                className="focus-ring inline-flex items-center justify-center rounded-[12px] bg-[var(--green)] px-6 py-4 text-[16px] font-semibold text-white transition hover:bg-[var(--green-hover)] sm:text-[17px]"
+                className="focus-ring inline-flex items-center justify-center rounded-[12px] bg-[var(--green)] px-6 py-4 text-[16px] font-semibold text-white transition hover:bg-[var(--green-hover)] sm:text-[16px]"
               >
                 Upload my resume
               </Link>

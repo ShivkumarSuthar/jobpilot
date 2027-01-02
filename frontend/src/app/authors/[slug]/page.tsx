@@ -12,8 +12,8 @@ import { SITE } from "@/lib/site";
 
 /* /authors/<slug>: who writes the blog (name, role, bio, profiles, topics) and every live post by them.
    Authors are set in Admin → SEO → Global; posts link here from their byline. */
-// Cached and rebuilt in the background (ISR); see PUBLIC_REVALIDATE in lib/seo.ts.
-export const revalidate = 60;
+// Cached and rebuilt in the background (ISR); see lib/siteFetch.ts.
+export const revalidate = 86400;
 // No pages at build time: each one is rendered on its first visit, then cached like the others.
 export async function generateStaticParams() {
   return [];

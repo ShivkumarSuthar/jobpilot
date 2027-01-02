@@ -6,7 +6,7 @@ import { buildRouteMetadata } from "@/lib/seo";
 /* /best-ai-job-search-tools-india: a fair roundup for "best AI tools for job seekers India". Competitor roundups list
    themselves first; this one says plainly that we make ApplyAlter and gives every tool a "best for". Facts about the
    other tools are only what their own sites said when the matching /compare page was checked (lib/compare.ts,
-   15-20 Dec 2026); keep the two in step and re-check before changing a line. No ratings, user counts or prices we
+   15-27 Dec 2026); keep the two in step and re-check before changing a line. No ratings, user counts or prices we
    didn't read on their pages. */
 
 const PATH = "/best-ai-job-search-tools-india";
@@ -14,7 +14,7 @@ const TITLE = "Best AI-Powered Job Search Tools for India, Compared";
 const DESCRIPTION =
   "A fair look at AI-powered job search tools for India: who applies for you, who works on Naukri and LinkedIn, prices in ₹, and which fits how you job hunt.";
 const PUBLISHED = "2026-12-20";
-const UPDATED = "2026-12-20";
+const UPDATED = "2026-12-27";
 
 export async function generateMetadata(): Promise<Metadata> {
   return buildRouteMetadata(PATH, { title: TITLE, description: DESCRIPTION });
@@ -68,7 +68,7 @@ const TOOLS: Tool[] = [
     bestFor: "People applying to US or global company career sites who want free unlimited autofill.",
     does: "Copilot autofill, job tracker, AI resumes and cover letters, recommended jobs; paid Autopilot.",
     submits: "Copilot: you submit. Autopilot: submits jobs you select, one credit each.",
-    india: "No country stated; career sites and ATS forms like Workday. Naukri not mentioned.",
+    india: "Job matches cover India among other countries; career sites and ATS forms like Workday. Naukri not mentioned.",
     price: "Autofill, tracker, matches and resume builder free; Simplify+ and Autopilot credits paid (prices not on its home page).",
   },
   {
@@ -132,7 +132,7 @@ const SECTIONS: GuideSection[] = [
     body: (
       <div className="space-y-5">
         {TOOLS.map((t) => (
-          <div key={t.name} className="rounded-2xl border border-border p-5">
+          <div key={t.name} className="rounded-[16px] border border-border p-5">
             <h3 className="!mt-0 text-lg font-bold">{t.name}</h3>
             <p className="mt-1 text-sm">
               <strong>Best for:</strong> {t.bestFor}
@@ -265,7 +265,7 @@ export default function BestAiJobSearchToolsIndiaPage() {
             recruiters) while you press Submit, ApplyAlter.
           </p>
           <p className="text-sm text-muted">
-            We make ApplyAlter. Facts about the other tools come from their own sites (checked 15–20 December 2026).
+            We make ApplyAlter. Facts about the other tools come from their own sites (checked 15–27 December 2026).
           </p>
         </>
       }

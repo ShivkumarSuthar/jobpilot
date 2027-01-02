@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ContactForm } from "@/components/ContactForm";
 import { BreadcrumbJsonLd } from "@/components/JsonLd";
-import { Contact, ContactDetails, ContactIntro, ContactResponseTime, H, LegalPage, List } from "@/components/LegalPage";
+import { ContactDetails, ContactIntro, DirectEmail, ContactResponseTime, H, LegalPage, List } from "@/components/LegalPage";
 import { buildRouteMetadata } from "@/lib/seo";
 import { EXTENSION_ONLY } from "@/lib/siteMode";
 
@@ -23,8 +23,8 @@ export default function ContactPage() {
       <BreadcrumbJsonLd items={[{ name: "Contact", path: "/contact" }]} />
       <LegalPage title="Contact us" updated="1 December 2026">
       <p>
-        <ContactIntro fallback="Questions about your account, sparks and payments, refunds, the Chrome extension, privacy or deleting your data: write to us. We read every message." />{" "}
-        Direct email: <Contact />.
+        <ContactIntro fallback="Questions about your account, sparks and payments, refunds, the Chrome extension, privacy or deleting your data: write to us. We read every message." />
+        <DirectEmail />
       </p>
 
       <ContactDetails />
@@ -46,7 +46,7 @@ export default function ContactPage() {
         <li>
           <b>Sparks and payments:</b> your balance, what each spark was spent on and every payment are in{" "}
           <Link href="/account#coins" className={a}>
-            Account → Sparks
+            Settings → Sparks &amp; billing
           </Link>
           . If an AI action failed, its sparks were already returned.
         </li>
@@ -60,7 +60,7 @@ export default function ContactPage() {
         <li>
           <b>Your data:</b> download it or delete your account in{" "}
           <Link href="/account#data" className={a}>
-            Account → Your data
+            Settings → Invite &amp; your data
           </Link>
           . Your Apply profile and saved answers are in{" "}
           {EXTENSION_ONLY ? (
@@ -70,7 +70,7 @@ export default function ContactPage() {
               <Link href="/settings/apply" className={a}>
                 Settings → Apply profile
               </Link>
-              ; turn off emails in Settings → Daily search.
+              ; turn off emails in Settings → Job search.
             </>
           )}
         </li>
@@ -92,7 +92,7 @@ export default function ContactPage() {
         <li>
           <b>A payment or refund:</b> the date, the amount, and the <b>order ID</b> from{" "}
           <Link href="/account#payments" className={a}>
-            Account → Payments
+            Settings → Sparks &amp; billing
           </Link>{" "}
           (it starts with <code>order_</code>). If the sparks never arrived, the payment may not be listed there: send
           the <b>Razorpay payment ID</b> from your payment confirmation instead (UPI app, bank SMS or Razorpay&apos;s

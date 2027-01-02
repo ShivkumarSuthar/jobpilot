@@ -4,11 +4,10 @@ import { ShareTag } from "@/components/ShareTag";
 import {
   Bookmark,
   Briefcase,
+  Check,
+  ChevronDown,
   CheckCircle2,
-  Inbox,
   Loader2,
-  LayoutGrid,
-  List,
   RefreshCw,
   Search,
   SlidersHorizontal,
@@ -17,15 +16,17 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { JobCard, JobList } from "@/components/JobCard";
 import { JobDrawer } from "@/components/JobDrawer";
 import { SafeSection } from "@/components/SafeSection";
 import { ScoreButton } from "@/components/ScoreButton";
 import { useToast } from "@/components/Toast";
-import { EmptyState, ErrorBox, JobCardSkeleton } from "@/components/ui";
+import { Button, EmptyState, ErrorBox, JobCardSkeleton } from "@/components/ui";
+import { useKept } from "@/lib/kept";
 import { api } from "@/lib/api";
 import { useFindJobs } from "@/lib/useFindJobs";
-import { isFresh, isNewToday, postedHoursAgo, postedShort } from "@/lib/freshness";
+import { useStartJobs } from "@/lib/startJobs";
+import { AsyncButton } from "@/components/AsyncButton";
+import { isFresh, isNewToday, postedHoursAgo, postedShort, foundShort } from "@/lib/freshness";
 import type { Job, JobStatus } from "@/lib/types";
 import { Pager } from "@/components/Pager";
 import { Select } from "@/components/Select";
@@ -40,7 +41,6 @@ type SortBy = "match" | "newest" | "oldest" | "score" | "company";
 const PAGE = 25;
 // GET /api/jobs without `limit` stops at this many rows (db.search); keep in step with the backend.
 const JOBS_CAP = 300;
-const VIEW_KEY = "applyalter:jobs-view";
 const FILTERS_KEY = "applyalter:jobs-filters"; // the user's filters stay as they left them
 
 const TAB_LABEL: Record<Filter, string> = {
@@ -69,25 +69,6 @@ const SORT_OPTIONS: [SortBy, string][] = [
   ["company", "Company A–Z"],
 ];
 
-function statusPillStyle(status: JobStatus): { bg: string; color: string; label: string } {
-  switch (status) {
-    case "new":
-      return { bg: "var(--mint)", color: "var(--gdark)", label: "New" };
-    case "shortlisted":
-      return { bg: "var(--surface-2)", color: "var(--anav-text)", label: "Saved" };
-    case "applied":
-      return { bg: "var(--deep)", color: "var(--on-deep-chip)", label: "Applied" };
-    case "interview":
-      return { bg: "var(--warning-soft)", color: "var(--warning)", label: "Interview" };
-    case "offer":
-      return { bg: "var(--success-soft)", color: "var(--success)", label: "Offer" };
-    case "rejected":
-      return { bg: "var(--danger-soft)", color: "var(--danger)", label: "Rejected" };
-    case "skipped":
-      return { bg: "var(--panel)", color: "var(--grey)", label: "Skipped" };
-  }
-}
-
 // Moving 200 selected jobs sent 200 requests at once: the browser queued them anyway and the server took them
 // all together. A few at a time is as fast for the user and gentle on the server.
 const BULK_PARALLEL = 6;
@@ -111,7 +92,7 @@ async function settleLimited<T, R>(items: T[], limit: number, run: (item: T) => 
 }
 
 export default function JobsPage() {
-  const [all, setAll] = useState<Job[] | null>(null);
+  const [all, setAll] = useKept<Job[] | null>("jobs:all", null);
   const [filter, setFilter] = useState<Filter>("all");
   const [minScore, setMinScore] = useState(0);
   const [query, setQuery] = useState("");
@@ -122,7 +103,6 @@ export default function JobsPage() {
   const [onlyToday, setOnlyToday] = useState(false);
   const [sortBy, setSortBy] = useState<SortBy>("match");
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [viewMode, setViewModeState] = useState<"table" | "cards">("table");
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -132,25 +112,8 @@ export default function JobsPage() {
   const listTop = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
   // Every job the user has, asked for only when the list came back full (see JOBS_CAP).
-  const [totalJobs, setTotalJobs] = useState<number | null>(null);
+  const [totalJobs, setTotalJobs] = useKept<number | null>("jobs:totalJobs", null);
   const toast = useToast();
-
-  useEffect(() => {
-    try {
-      if (localStorage.getItem(VIEW_KEY) === "cards") setViewModeState("cards");
-    } catch {
-      /* no storage */
-    }
-  }, []);
-
-  function setViewMode(v: "table" | "cards") {
-    setViewModeState(v);
-    try {
-      localStorage.setItem(VIEW_KEY, v);
-    } catch {
-      /* no storage */
-    }
-  }
 
   // Another filter = page 1 again, but not when the filters of the last visit are put back: ?page=3 stays on 3.
   const settled = useRef(false);
@@ -259,10 +222,11 @@ export default function JobsPage() {
         // A failed reload keeps the list already on screen; empty only if nothing was loaded yet.
         setAll((prev) => prev ?? []);
       });
-  }, []);
+  }, [setAll, setTotalJobs]);
   useEffect(() => loadJobs(), [loadJobs]);
   // Searching from this page too (before, the only button was on Today); the list reloads when the search ends.
   const findJobs = useFindJobs(loadJobs);
+  const start = useStartJobs(loadJobs);
 
   const trackedCount = useMemo(() => (all ?? []).filter((j) => TRACKED.has(j.status)).length, [all]);
   // Everything below counts and lists only the jobs that belong here (not yet applied to).
@@ -277,11 +241,6 @@ export default function JobsPage() {
   const highMatchCount = useMemo(() => here.filter((j) => (j.score ?? 0) >= 80 && j.trust?.level !== "scam").length, [here]);
   const scamCount = useMemo(() => here.filter((j) => j.trust?.level === "scam").length, [here]);
   const agencyCount = useMemo(() => here.filter((j) => j.trust?.agency).length, [here]);
-  const hiddenCount = useMemo(
-    () => here.filter((j) => j.trust?.level === "scam" || j.status === "skipped").length,
-    [here],
-  );
-
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = here.filter(
@@ -296,6 +255,9 @@ export default function JobsPage() {
         (!q || `${j.title} ${j.company} ${j.location} ${j.skill_matches.join(" ")}`.toLowerCase().includes(q)),
     );
     return [...list].sort((a, b) => {
+      // one the user said no to never stands above one still to look at
+      const no = Number(a.status === "skipped") - Number(b.status === "skipped");
+      if (no) return no;
       if (sortBy === "newest" || sortBy === "oldest") {
         const ha = postedHoursAgo(a) ?? Number.MAX_SAFE_INTEGER;
         const hb = postedHoursAgo(b) ?? Number.MAX_SAFE_INTEGER;
@@ -339,6 +301,16 @@ export default function JobsPage() {
     });
   }
 
+  async function move(j: Job, status: JobStatus) {
+    try {
+      const u = await api.setStatus(j.id, status);
+      setAll((prev) => (prev ?? []).map((x) => (x.id === u.id ? { ...x, ...u } : x)));
+      toast(status === "skipped" ? "Skipped. It's at the end of the list now." : status === "shortlisted" ? "Saved" : "Back in your list");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "That didn't work. Please try again.", "error");
+    }
+  }
+
   async function applyBulk(status: JobStatus) {
     if (selectedIds.size === 0) return;
     setBulkBusy(true);
@@ -367,21 +339,121 @@ export default function JobsPage() {
     }
   }
 
+  // No job at all yet: filters, zeros and a search box would be about nothing, so there is only the way to get some.
+  if (all !== null && all.length === 0 && !error)
+    return (
+      <div className="space-y-5">
+        <h1 className="text-[28px] leading-[1.1] sm:text-[32px]">Jobs</h1>
+        {findJobs.running ? (
+          <EmptyState icon={<Loader2 className="h-6 w-6 animate-spin" />} title="Looking for your jobs">
+            New jobs show up here in a few minutes. You can leave this page, the search goes on.
+          </EmptyState>
+        ) : (
+          <EmptyState
+            icon={<Briefcase className="h-6 w-6" />}
+            title="Find your first jobs"
+            action={
+              <Button variant="primary" size="lg" onClick={() => findJobs.start()}>
+                Find jobs now
+              </Button>
+            }
+          >
+            We look through job boards and company pages for your role and city, then put the best match first. It&apos;s
+            free.
+          </EmptyState>
+        )}
+        <p className="text-center text-[13px] text-[var(--muted)]">
+          Get job alerts from LinkedIn, Naukri or Indeed by email?{" "}
+          <Link href="/portals#alerts" className="focus-ring rounded font-semibold text-[var(--ink)] underline">
+            Bring those jobs in
+          </Link>
+        </p>
+      </div>
+    );
+
   return (
     <div className="space-y-5">
       {/* Header (.hd) */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
-          <p className="text-[14px] text-[var(--muted)] sm:text-[16px]">
-            {all === null ? "Loading jobs…" : `${here.length.toLocaleString("en-IN")} ${here.length === 1 ? "job" : "jobs"} to look through`}
+          <h1 className="text-[28px] leading-[1.1] font-semibold tracking-[-0.03em] sm:text-[32px]">Jobs</h1>
+          <p className="mt-1.5 text-[14px] text-[var(--muted)]">
+            {all === null
+              ? "Loading jobs…"
+              : `${here.length.toLocaleString("en-IN")} ${here.length === 1 ? "job" : "jobs"}${sortBy === "match" ? ", best first" : ""}`}
+            {trackedCount > 0 && (
+              <>
+                {" · "}
+                <Link href="/tracker" className="focus-ring rounded font-semibold text-[var(--ink)] hover:underline">
+                  {trackedCount} applied, in the Tracker
+                </Link>
+              </>
+            )}
           </p>
-          <h1 className="mt-0.5 text-[28px] leading-[1.1] font-semibold tracking-[-0.03em] sm:text-[30px] lg:text-[32px] min-[1440px]:text-[36px]">
-            Jobs
-          </h1>
         </div>
 
         <div className="flex w-full flex-wrap items-center gap-2.5 sm:w-auto sm:flex-nowrap">
-          <div className="relative w-full basis-full sm:w-[220px] sm:basis-auto lg:w-[200px] min-[1440px]:w-[240px]">
+          <button
+            type="button"
+            onClick={() => void findJobs.start()}
+            disabled={findJobs.running}
+            className="btn-press focus-ring inline-flex flex-1 items-center justify-center gap-1.5 rounded-[12px] px-3.5 py-[11px] text-[14px] font-bold whitespace-nowrap disabled:opacity-70 sm:flex-initial sm:shrink-0"
+          >
+            {findJobs.running ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="h-4 w-4" aria-hidden="true" />}
+            {findJobs.running ? "Searching…" : "Find new jobs"}
+          </button>
+          {/* The list as it stands here, with its filters and order; a skipped or fake one isn't gone through. */}
+          {visible.length > 0 && (
+            <AsyncButton
+              type="button"
+              onClick={() => start(visible.filter((j) => j.status !== "skipped" && j.trust?.level !== "scam").map((j) => j.id))}
+              className="focus-ring hidden min-w-[92px] items-center justify-center gap-1.5 rounded-[12px] bg-[var(--green)] px-5 py-[11px] text-[14px] font-bold whitespace-nowrap text-white hover:opacity-95 lg:inline-flex"
+            >
+              Start applying
+            </AsyncButton>
+          )}
+        </div>
+      </div>
+
+
+      {/* One line decides what the list shows; the numbers stand on the filters themselves. */}
+      <div ref={listTop} className="scroll-mt-4 flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+        <div className="-mx-1 flex items-center gap-2 overflow-x-auto px-1 py-0.5 [scrollbar-width:none] sm:flex-wrap">
+          <FilterChip
+            active={activeFilters === 0}
+            count={counts.all}
+            onClick={clearAll}
+          >
+            All
+          </FilterChip>
+          <FilterChip active={onlyToday} count={todayCount} onClick={() => setOnlyToday((v) => !v)}>
+            New today
+          </FilterChip>
+          <FilterChip active={minScore === 80} count={highMatchCount} onClick={() => setMinScore((v) => (v === 80 ? 0 : 80))}>
+            80+ match
+          </FilterChip>
+          <FilterChip
+            active={filter === "shortlisted"}
+            count={counts.shortlisted ?? 0}
+            onClick={() => setFilter((f) => (f === "shortlisted" ? "all" : "shortlisted"))}
+          >
+            Saved
+          </FilterChip>
+          <FilterChip active={onlyRemote} onClick={() => setOnlyRemote((v) => !v)}>
+            Remote
+          </FilterChip>
+          <button
+            type="button"
+            onClick={() => setFiltersOpen((v) => !v)}
+            aria-expanded={filtersOpen}
+            className="focus-ring inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold whitespace-nowrap text-[var(--ink)] hover:bg-[var(--surface-2)]"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+            {activeFilters > 0 ? `Filters · ${activeFilters}` : "More filters"}
+          </button>
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="relative min-w-0 flex-1 sm:w-[220px] sm:flex-none">
             <Search
               className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[var(--muted)]"
               aria-hidden="true"
@@ -389,9 +461,9 @@ export default function JobsPage() {
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search title, company, skill"
+              placeholder="Search jobs"
               aria-label="Search title, company, location or skill"
-              className="focus-ring w-full rounded-[12px] bg-[var(--surface-2)] py-2.5 pr-8 pl-9 text-[14px] text-[var(--ink)] placeholder:text-[var(--muted)] dark:bg-[var(--surface-2)]"
+              className="focus-ring h-9 w-full rounded-[12px] border border-[var(--line)] bg-[var(--surface)] pr-8 pl-9 text-[14px] text-[var(--ink)] placeholder:text-[var(--muted)]"
             />
             {query && (
               <button
@@ -404,190 +476,30 @@ export default function JobsPage() {
               </button>
             )}
           </div>
-          <Link
-            href="/portals#alerts"
-            title="Import job-alert emails"
-            className="btn-press focus-ring hidden items-center gap-1.5 rounded-[12px] px-3.5 py-[11px] text-[14px] font-bold whitespace-nowrap md:inline-flex"
+          <Select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as SortBy)}
+            aria-label="Sort jobs"
+            className="focus-ring h-9 shrink-0 rounded-[12px] px-2.5 text-[13px] font-semibold text-[var(--ink)] hover:bg-[var(--surface-2)]"
           >
-            <Inbox className="h-4 w-4" aria-hidden="true" />
-            Import alerts
-          </Link>
-          <button
-            type="button"
-            onClick={() => void findJobs.start()}
-            disabled={findJobs.running}
-            className="btn-press focus-ring inline-flex flex-1 items-center justify-center gap-1.5 rounded-[12px] px-3.5 py-[11px] text-[14px] font-bold whitespace-nowrap disabled:opacity-70 sm:flex-initial sm:shrink-0"
-          >
-            {findJobs.running ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="h-4 w-4" aria-hidden="true" />}
-            {findJobs.running ? "Searching…" : "Find jobs now"}
-          </button>
+            {SORT_OPTIONS.map(([v, l]) => (
+              <option key={v} value={v}>
+                {l}
+              </option>
+            ))}
+          </Select>
         </div>
       </div>
-
-
-      {/* 4 Bento KPI Tiles */}
-      <div className="grid grid-cols-4 gap-2 sm:grid-cols-12 sm:gap-[14px]">
-        <button
-          type="button"
-          onClick={() => setOnlyToday((v) => !v)}
-          className={`focus-ring col-span-1 rounded-[16px] border bg-[var(--surface)] px-2.5 py-2.5 text-left transition sm:col-span-3 sm:rounded-[22px] sm:p-4 lg:p-5 ${
-            onlyToday ? "border-[var(--green)]" : "border-[var(--line)] hover:border-[var(--border-strong)]"
-          }`}
-        >
-          <span className="block text-[11px] leading-tight text-[var(--muted)] sm:text-[13px]">New today</span>
-          <p className="mt-1 text-[22px] leading-none font-light tracking-[-0.04em] tabular-nums sm:mt-2.5 sm:text-[36px] lg:text-[48px] min-[1440px]:text-[54px]">
-            {all === null ? "—" : todayCount}
-          </p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setMinScore((v) => (v === 80 ? 0 : 80))}
-          className={`focus-ring col-span-1 rounded-[16px] border bg-[var(--surface)] px-2.5 py-2.5 text-left transition sm:col-span-3 sm:rounded-[22px] sm:p-4 lg:p-5 ${
-            minScore === 80 ? "border-[var(--green)]" : "border-[var(--line)] hover:border-[var(--border-strong)]"
-          }`}
-        >
-          <span className="block text-[11px] leading-tight text-[var(--muted)] sm:text-[13px]">80+ match</span>
-          <p className="mt-1 text-[22px] leading-none font-light tracking-[-0.04em] tabular-nums sm:mt-2.5 sm:text-[36px] lg:text-[48px] min-[1440px]:text-[54px]">
-            {all === null ? "—" : highMatchCount}
-          </p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setFilter((f) => (f === "shortlisted" ? "all" : "shortlisted"))}
-          className={`focus-ring col-span-1 rounded-[16px] border bg-[var(--surface)] px-2.5 py-2.5 text-left transition sm:col-span-3 sm:rounded-[22px] sm:p-4 lg:p-5 ${
-            filter === "shortlisted" ? "border-[var(--green)]" : "border-[var(--line)] hover:border-[var(--border-strong)]"
-          }`}
-        >
-          <span className="block text-[11px] leading-tight text-[var(--muted)] sm:text-[13px]">Saved</span>
-          <p className="mt-1 text-[22px] leading-none font-light tracking-[-0.04em] tabular-nums sm:mt-2.5 sm:text-[36px] lg:text-[48px] min-[1440px]:text-[54px]">
-            {all === null ? "—" : counts.shortlisted ?? 0}
-          </p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setHideScam((v) => !v)}
-          className="focus-ring col-span-1 rounded-[16px] bg-[var(--mint)] px-2.5 py-2.5 text-left transition hover:opacity-95 sm:col-span-3 sm:rounded-[22px] sm:p-4 lg:p-5"
-        >
-          <span className="block text-[11px] leading-tight text-[var(--deep-hover)] sm:text-[13px] dark:text-[var(--on-deep-muted)]">
-            Hidden<span className="hidden sm:inline"> for you</span>
-          </span>
-          <p className="mt-1 text-[22px] leading-none font-light tracking-[-0.04em] text-[var(--foreground)] tabular-nums sm:mt-2.5 sm:text-[36px] lg:text-[48px] min-[1440px]:text-[54px]">
-            {all === null ? "—" : hiddenCount}
-          </p>
-          <p className="mt-2 hidden text-[13px] text-[var(--deep-hover)] lg:block dark:text-[var(--on-deep-muted)]">
-            {hideScam ? "Scams & skipped hidden" : "Showing flagged jobs too"}
-          </p>
-        </button>
-      </div>
-
-      {/* Main Jobs Card (.c.s12) */}
-      <div ref={listTop} className="scroll-mt-4 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4 sm:rounded-[22px] sm:p-5">
-        {/* Filter chips + Sort + View switcher */}
-        <div className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
-          <FilterChip active={filter === "all" && minScore === 0 && !onlyRemote && !onlyFresh && !onlyToday} onClick={() => { setFilter("all"); setMinScore(0); setOnlyRemote(false); setOnlyFresh(false); setOnlyToday(false); }}>
-            All {counts.all || ""}
-          </FilterChip>
-          <FilterChip active={minScore === 80} onClick={() => setMinScore((v) => (v === 80 ? 0 : 80))}>
-            80+ match
-          </FilterChip>
-          <FilterChip active={onlyFresh} onClick={() => setOnlyFresh((v) => !v)}>
-            Last 48h
-          </FilterChip>
-          <FilterChip active={onlyRemote} onClick={() => setOnlyRemote((v) => !v)}>
-            Remote
-          </FilterChip>
-          <FilterChip active={filter === "new"} onClick={() => setFilter((f) => (f === "new" ? "all" : "new"))}>
-            To review {counts.new ? `(${counts.new})` : ""}
-          </FilterChip>
-          <FilterChip active={filter === "shortlisted"} onClick={() => setFilter((f) => (f === "shortlisted" ? "all" : "shortlisted"))}>
-            Saved {counts.shortlisted ? `(${counts.shortlisted})` : ""}
-          </FilterChip>
-          {trackedCount > 0 && (
-            <Link
-              href="/tracker"
-              className="focus-ring inline-flex items-center rounded-full border-[1.5px] border-[var(--line)] bg-[var(--surface)] px-3 py-[7px] text-[13px] font-semibold whitespace-nowrap text-[var(--muted)] hover:text-[var(--foreground)]"
-            >
-              Applied ({trackedCount}) in Tracker →
-            </Link>
-          )}
-          {(agencyCount > 0 || onlyDirect) && (
-            <FilterChip active={onlyDirect} onClick={() => setOnlyDirect((v) => !v)}>
-              Direct companies only
-            </FilterChip>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setFiltersOpen((v) => !v)}
-            aria-expanded={filtersOpen}
-            className="focus-ring inline-flex items-center gap-1 rounded-full border-[1.5px] border-dashed border-[var(--line)] bg-[var(--surface)] px-3 py-[7px] text-[13px] font-semibold whitespace-nowrap text-[var(--muted)] hover:text-[var(--foreground)]"
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-            {activeFilters > 0 ? `Filters · ${activeFilters}` : "+ Filter"}
-          </button>
-          {(activeFilters > 0 || query) && (
-            <button
-              type="button"
-              onClick={clearAll}
-              className="focus-ring rounded-full px-2 py-[7px] text-[13px] font-semibold whitespace-nowrap text-[var(--muted)] underline-offset-2 hover:text-[var(--foreground)] hover:underline"
-            >
-              Clear all
-            </button>
-          )}
-
-          <div className="ml-auto hidden items-center gap-2 sm:flex">
-            <Select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortBy)}
-              aria-label="Sort jobs"
-              className="focus-ring rounded-[8px] px-1.5 py-1 text-[13px] text-[var(--muted)] hover:text-[var(--foreground)]"
-            >
-              {SORT_OPTIONS.map(([v, l]) => (
-                <option key={v} value={v}>
-                  Sort: {l}
-                </option>
-              ))}
-            </Select>
-
-            <div className="flex items-center rounded-[10px] bg-[var(--surface-2)] p-0.5 dark:bg-[var(--surface-2)]" role="group" aria-label="View mode">
-              <button
-                type="button"
-                onClick={() => setViewMode("table")}
-                aria-label="Table view"
-                aria-pressed={viewMode === "table"}
-                className={`rounded-[8px] p-1.5 transition ${
-                  viewMode === "table" ? "bg-[var(--surface)] text-[var(--foreground)] shadow-xs" : "text-[var(--muted)]"
-                }`}
-              >
-                <List className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode("cards")}
-                aria-label="Cards view"
-                aria-pressed={viewMode === "cards"}
-                className={`rounded-[8px] p-1.5 transition ${
-                  viewMode === "cards" ? "bg-[var(--surface)] text-[var(--foreground)] shadow-xs" : "text-[var(--muted)]"
-                }`}
-              >
-                <LayoutGrid className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-        </div>
 
         {/* Expanded Filter & Bulk Select Drawer */}
         {filtersOpen && (
-          <div className="mt-3.5 grid gap-4 rounded-[16px] border border-[var(--line)] bg-[var(--off)] p-4 sm:grid-cols-4">
+          <div className="grid gap-4 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4 sm:grid-cols-[1fr_1fr_2fr]">
             <label className="block">
               <span className="mb-1.5 block text-xs font-semibold text-[var(--muted)]">Status</span>
               <Select
                 value={filter}
                 onChange={(e) => setFilter(e.target.value as Filter)}
-                className="focus-ring h-9 w-full rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-2.5 text-sm"
+                className="focus-ring h-9 w-full rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-2.5 text-sm"
               >
                 {(Object.keys(TAB_LABEL) as Filter[]).map((k) => (
                   <option key={k} value={k}>
@@ -601,7 +513,7 @@ export default function JobsPage() {
               <Select
                 value={minScore}
                 onChange={(e) => setMinScore(Number(e.target.value))}
-                className="focus-ring h-9 w-full rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-2.5 text-sm"
+                className="focus-ring h-9 w-full rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-2.5 text-sm"
               >
                 {[0, 40, 60, 75, 80, 85].map((n) => (
                   <option key={n} value={n}>
@@ -610,23 +522,17 @@ export default function JobsPage() {
                 ))}
               </Select>
             </label>
-            <label className="block">
-              <span className="mb-1.5 block text-xs font-semibold text-[var(--muted)]">Sort by</span>
-              <Select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as SortBy)}
-                className="focus-ring h-9 w-full rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-2.5 text-sm"
-              >
-                {SORT_OPTIONS.map(([v, l]) => (
-                  <option key={v} value={v}>
-                    {l}
-                  </option>
-                ))}
-              </Select>
-            </label>
             <div className="flex flex-wrap items-end gap-2">
+              <FilterChip active={onlyFresh} onClick={() => setOnlyFresh((v) => !v)}>
+                Posted in the last 48 hours
+              </FilterChip>
+              {(agencyCount > 0 || onlyDirect) && (
+                <FilterChip active={onlyDirect} onClick={() => setOnlyDirect((v) => !v)}>
+                  Direct companies only
+                </FilterChip>
+              )}
               <FilterChip active={hideScam} onClick={() => setHideScam((v) => !v)}>
-                Hide scams{scamCount > 0 ? ` (${scamCount})` : ""}
+                Hide jobs that look fake{scamCount > 0 ? ` (${scamCount})` : ""}
               </FilterChip>
               <FilterChip
                 active={selectMode}
@@ -635,7 +541,7 @@ export default function JobsPage() {
                   setSelectedIds(new Set());
                 }}
               >
-                {selectMode ? "Done selecting" : "Bulk select"}
+                {selectMode ? "Done selecting" : "Select several"}
               </FilterChip>
             </div>
           </div>
@@ -652,11 +558,9 @@ export default function JobsPage() {
           ]}
         />
 
-        <div className="mt-3">
-          <ErrorBox message={error} />
-        </div>
+        <ErrorBox message={error} />
         {all !== null && all.length >= JOBS_CAP && totalJobs !== null && totalJobs > all.length && (
-          <p className="mt-2 text-[13px] text-[var(--muted)]">
+          <p className="text-[13px] text-[var(--muted)]">
             Showing the newest {all.length.toLocaleString("en-IN")} of {totalJobs.toLocaleString("en-IN")} jobs. Use
             search or filters to find older ones.
           </p>
@@ -664,200 +568,77 @@ export default function JobsPage() {
 
         {/* Body */}
         {all === null ? (
-          <div className="mt-4 space-y-3">
+          <div className="space-y-3">
             {[0, 1, 2, 3].map((i) => (
               <JobCardSkeleton key={i} />
             ))}
           </div>
         ) : visible.length === 0 ? (
-          <div className="mt-4">
-            <EmptyState
-              icon={<Briefcase className="h-6 w-6" />}
-              title={all.length === 0 ? (findJobs.running ? "Searching job boards…" : "No jobs yet") : "No jobs match these filters"}
-              action={
-                all.length === 0 && !findJobs.running ? (
-                  <button
-                    type="button"
-                    onClick={() => void findJobs.start()}
-                    className="btn-press btn-press-fill focus-ring rounded-[12px] px-4 py-[11px] text-[14px] font-bold"
-                  >
-                    Find jobs now
-                  </button>
-                ) : undefined
-              }
-            >
-              {all.length === 0
-                ? findJobs.running
-                  ? "New jobs for your roles will show here in a minute or two."
-                  : "Search job boards for your roles (free)."
-                : "Try Clear all, or lower the minimum score."}
-            </EmptyState>
-          </div>
-        ) : viewMode === "cards" ? (
-          <div className="mt-4 space-y-3">
-            <JobList>
+          <EmptyState
+            bare
+            icon={<Briefcase className="h-6 w-6" />}
+            title="No jobs match these filters"
+            action={
+              <Button variant="secondary" onClick={clearAll}>
+                Show all jobs
+              </Button>
+            }
+          >
+            You have {here.length.toLocaleString("en-IN")} {here.length === 1 ? "job" : "jobs"} without them.
+          </EmptyState>
+        ) : (
+          <div className="rounded-[20px] border border-[var(--line)] bg-[var(--surface)]">
+            {selectMode && (
+              <label className="flex items-center gap-3 border-b border-[var(--line)] px-4 py-3 text-[13px] font-semibold sm:px-5">
+                <input
+                  type="checkbox"
+                  checked={pageJobs.length > 0 && pageJobs.every((j) => selectedIds.has(j.id))}
+                  onChange={(e) =>
+                    setSelectedIds((prev) => {
+                      const next = new Set(prev); // jobs ticked on other pages stay ticked
+                      for (const j of pageJobs) {
+                        if (e.target.checked) next.add(j.id);
+                        else next.delete(j.id);
+                      }
+                      return next;
+                    })
+                  }
+                  className="h-4 w-4 accent-[var(--deep)]"
+                />
+                All on this page
+              </label>
+            )}
+            <ul className="divide-y divide-[var(--line)]">
               {pageJobs.map((j) => (
-                <JobCard
+                <JobRow
                   key={j.id}
                   job={j}
-                  compact
-                  onPreview={(item) => setPreviewId(item.id)}
                   selected={selectMode ? selectedIds.has(j.id) : undefined}
-                  onSelect={selectMode ? (checked) => toggleOne(j.id, checked) : undefined}
-                  onChange={(u) => setAll((prev) => (prev ?? []).map((x) => (x.id === u.id ? { ...x, ...u } : x)))}
+                  onSelect={(c) => toggleOne(j.id, c)}
+                  onOpen={() => setPreviewId(j.id)}
+                  onMove={(st) => move(j, st)}
+                  onScored={(u) => setAll((prev) => (prev ?? []).map((x) => (x.id === u.id ? { ...x, ...u } : x)))}
                 />
               ))}
-            </JobList>
-          </div>
-        ) : (
-          <div className="mt-3 overflow-x-auto">
-            <table className="w-full border-collapse text-[14px]">
-              <thead className="hidden sm:table-header-group">
-                <tr className="border-b border-[var(--line)] text-left text-[13px] font-semibold text-[var(--muted)]">
-                  {selectMode && (
-                    <th scope="col" className="w-8 px-2 py-2.5">
-                      <input
-                        type="checkbox"
-                        aria-label="Select all jobs on this page"
-                        checked={pageJobs.length > 0 && pageJobs.every((j) => selectedIds.has(j.id))}
-                        onChange={(e) =>
-                          setSelectedIds((prev) => {
-                            const next = new Set(prev); // jobs ticked on other pages stay ticked
-                            for (const j of pageJobs) {
-                              if (e.target.checked) next.add(j.id);
-                              else next.delete(j.id);
-                            }
-                            return next;
-                          })
-                        }
-                        className="h-4 w-4 accent-[var(--deep)]"
-                      />
-                    </th>
-                  )}
-                  <th scope="col" className="px-3 py-2.5">
-                    Job
-                  </th>
-                  <th scope="col" className="hidden px-3 py-2.5 lg:table-cell">
-                    Location
-                  </th>
-                  <th scope="col" className="px-3 py-2.5">
-                    Salary
-                  </th>
-                  <th scope="col" className="hidden px-3 py-2.5 lg:table-cell">
-                    Posted
-                  </th>
-                  <th scope="col" className="px-3 py-2.5">
-                    Match
-                  </th>
-                  <th scope="col" className="px-3 py-2.5">
-                    Status
-                  </th>
-                  <th scope="col" className="px-3 py-2.5 text-right">
-                    <span className="visually-hidden">Action</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {pageJobs.map((j) => {
-                  const pill = statusPillStyle(j.status);
-                  const mono = (j.company || "?").trim().charAt(0).toUpperCase();
-                  return (
-                    <tr
-                      key={j.id}
-                      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b border-[var(--line)] py-3.5 sm:table-row sm:py-0"
-                    >
-                      {selectMode && (
-                        <td className="px-2 py-3.5">
-                          <input
-                            type="checkbox"
-                            checked={selectedIds.has(j.id)}
-                            onChange={(e) => toggleOne(j.id, e.target.checked)}
-                            aria-label={`Select ${j.title}`}
-                            className="h-4 w-4 accent-[var(--deep)]"
-                          />
-                        </td>
-                      )}
-                      <td className="order-1 sm:order-none sm:px-3 sm:py-3.5">
-                        <div className="flex items-center gap-3">
-                          <span className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[11px] bg-[var(--mint)] font-bold text-[var(--foreground)]">
-                            {mono}
-                          </span>
-                          <div className="min-w-0">
-                            <button
-                              type="button"
-                              onClick={() => setPreviewId(j.id)}
-                              className="focus-ring block max-w-full truncate text-left font-bold hover:underline"
-                            >
-                              {j.title}
-                            </button>
-                            <div className="truncate text-[13px] text-[var(--muted)]">
-                              {j.company}
-                              <span className="lg:hidden">{j.location ? ` · ${j.location}` : ""}</span>
-                            </div>
-                            <ShareTag job={j} className="mt-1" />
-                          </div>
-                        </div>
-                      </td>
-                      <td className="hidden px-3 py-3.5 text-body lg:table-cell">
-                        {j.location || "—"}
-                      </td>
-                      <td className="order-3 pl-[50px] text-[14px] whitespace-nowrap text-[var(--muted)] sm:order-none sm:pl-3 sm:px-3 sm:py-3.5 sm:text-body">
-                        {j.salary || <span className="text-[var(--muted)]">Not listed</span>}
-                      </td>
-                      <td className="hidden px-3 py-3.5 text-[13px] text-[var(--muted)] lg:table-cell">
-                        {postedShort(j)}
-                      </td>
-                      <td className="order-2 justify-self-end self-center sm:order-none sm:justify-self-auto sm:px-3 sm:py-3.5">
-                        {j.score !== null ? (
-                          <span className="text-[22px] leading-none font-light tracking-[-0.03em] text-[var(--gdark)] tabular-nums">
-                            {j.score}
-                          </span>
-                        ) : (
-                          // scored right here (price question first), no detour through the drawer
-                          <ScoreButton
-                            job={j}
-                            small
-                            onScored={(u) => setAll((prev) => (prev ?? []).map((x) => (x.id === u.id ? { ...x, ...u } : x)))}
-                          />
-                        )}
-                      </td>
-                      <td className="order-4 justify-self-end sm:order-none sm:justify-self-auto sm:px-3 sm:py-3.5">
-                        <span
-                          className="inline-block rounded-full px-[9px] py-[3px] text-[12px] font-bold whitespace-nowrap"
-                          style={{ background: pill.bg, color: pill.color }}
-                        >
-                          {pill.label}
-                        </span>
-                      </td>
-                      <td className="hidden sm:table-cell sm:px-3 sm:py-3.5 sm:text-right">
-                        <Link
-                          href={`/jobs/${j.id}`}
-                          className="focus-ring text-[13px] font-semibold text-[var(--foreground)] hover:underline"
-                        >
-                          Open
-                        </Link>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            </ul>
           </div>
         )}
 
         {all !== null && visible.length > 0 && (
-          <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-[13px] text-[var(--muted)]">
               {(pageNow - 1) * PAGE + 1}–{Math.min(pageNow * PAGE, visible.length)} of {visible.length.toLocaleString("en-IN")} jobs
             </p>
             <Pager page={pageNow} pages={pages} onPage={goToPage} label="Pages of jobs" />
           </div>
         )}
-      </div>
 
       {/* Kept from the old Daily guide page: the safety rules belong where the jobs are. */}
-      <details className="rounded-[20px] border border-[var(--line)] bg-[var(--surface)] px-4 py-3 sm:rounded-[22px] sm:px-5">
-        <summary className="cursor-pointer text-[14px] font-semibold text-[var(--ink)]">Stay safe from fake hiring</summary>
+      <details className="group rounded-[20px] border border-[var(--line)] bg-[var(--surface)] px-4 py-3.5 sm:px-5">
+        <summary className="focus-ring flex cursor-pointer list-none items-center justify-between gap-3 rounded text-[14px] font-semibold text-[var(--ink)] [&::-webkit-details-marker]:hidden">
+          Stay safe from fake hiring
+          <ChevronDown className="h-4 w-4 shrink-0 text-[var(--muted)] transition-transform group-open:rotate-180" aria-hidden="true" />
+        </summary>
         <ul className="mt-2.5 list-disc space-y-1.5 pl-5 text-[13px] text-[var(--grey)]">
           <li>
             <b className="text-[var(--ink)]">A real employer never asks you to pay</b> for a job, training, a laptop or
@@ -895,12 +676,116 @@ export default function JobsPage() {
   );
 }
 
+/** One job: how well it fits, what it is, why it fits. The whole row opens it; what you can do with it shows on the row. */
+function JobRow({
+  job: j,
+  selected,
+  onSelect,
+  onOpen,
+  onMove,
+  onScored,
+}: {
+  job: Job;
+  selected?: boolean;
+  onSelect: (checked: boolean) => void;
+  onOpen: () => void;
+  onMove: (status: JobStatus) => Promise<void>;
+  onScored: (j: Job) => void;
+}) {
+  const have = (j.matching?.length ? j.matching : j.skill_matches).slice(0, 4);
+  const missing = (j.missing ?? []).slice(0, 3);
+  const fresh = isNewToday(j);
+  const saved = j.status === "shortlisted";
+  const skipped = j.status === "skipped";
+  const posted = postedShort(j, "");
+  const when = fresh ? "New today" : posted || foundShort(j);
+  return (
+    <li className={`group relative flex items-center gap-3 px-4 py-3.5 transition-colors first:rounded-t-[19px] last:rounded-b-[19px] hover:bg-[var(--surface-2)] sm:gap-5 sm:px-5 ${skipped ? "opacity-60" : ""}`}>
+      {selected !== undefined && (
+        <input
+          type="checkbox"
+          checked={selected}
+          onChange={(e) => onSelect(e.target.checked)}
+          aria-label={`Select ${j.title}`}
+          className="relative z-10 h-4 w-4 shrink-0 accent-[var(--deep)]"
+        />
+      )}
+      <div className="w-12 shrink-0">
+        {j.score !== null ? (
+          <span
+            title={`${j.score} of 100 match`}
+            className={`text-[24px] leading-none font-semibold tracking-[-0.03em] tabular-nums ${j.score >= 80 ? "text-[var(--success)]" : "text-[var(--ink)]"}`}
+          >
+            {j.score}
+            <small className="text-[13px] font-semibold">%</small>
+          </span>
+        ) : (
+          <span className="text-[12px] leading-tight text-[var(--muted)]">Not scored</span>
+        )}
+      </div>
+      <div className="min-w-0 flex-1 lg:max-w-[440px] lg:flex-[1.2]">
+        <button
+          type="button"
+          onClick={onOpen}
+          className="focus-ring block max-w-full truncate rounded text-left text-[15px] font-semibold text-[var(--ink)] after:absolute after:inset-0 after:content-['']"
+        >
+          {j.title}
+        </button>
+        <p className="mt-0.5 truncate text-[13px] text-[var(--muted)]">{[j.company, j.location, j.salary].filter(Boolean).join(" · ")}</p>
+        <ShareTag job={j} className="mt-1" />
+      </div>
+      <div className="hidden min-w-0 flex-1 text-[13px] lg:block">
+        {have.length > 0 && (
+          <p className="truncate text-[var(--ink)]">
+            <Check className="mr-1.5 inline h-3.5 w-3.5 text-[var(--success)]" aria-hidden="true" />
+            <span className="sr-only">You have: </span>
+            {have.join(", ")}
+          </p>
+        )}
+        {missing.length > 0 && <p className="mt-0.5 truncate text-[var(--muted)]">Missing: {missing.join(", ")}</p>}
+      </div>
+      {/* On a mouse the row's buttons take the place of the date; they stay reachable with Tab. */}
+      <div className="flex shrink-0 items-center justify-end sm:w-[208px]">
+        <span className="text-right text-[13px] text-[var(--muted)] group-focus-within:sm:hidden group-hover:sm:hidden">
+          {saved && <b className="font-semibold text-[var(--ink)]">Saved</b>}
+          {skipped && "Skipped"}
+          {(saved || skipped) && when && <span className="hidden sm:inline"> · </span>}
+          {when && (
+            <span className={`${saved || skipped || (!fresh && !posted) ? "hidden sm:inline" : ""} ${fresh ? "font-semibold text-[var(--success)]" : ""}`}>{when}</span>
+          )}
+        </span>
+        <span className="relative z-10 hidden items-center gap-1.5 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 sm:group-focus-within:flex sm:group-hover:flex">
+          {j.score === null ? (
+            <ScoreButton job={j} small onScored={onScored} />
+          ) : (
+            <AsyncButton type="button" onClick={() => onMove(skipped ? "new" : "skipped")} className={ROW_BUTTON}>
+              {skipped ? "Put back" : "Skip"}
+            </AsyncButton>
+          )}
+          {!skipped && (
+            <AsyncButton type="button" onClick={() => onMove(saved ? "new" : "shortlisted")} className={`${ROW_BUTTON} border border-[var(--line)] bg-[var(--surface)]`}>
+              {saved ? "Unsave" : "Save"}
+            </AsyncButton>
+          )}
+          <Link href={`/jobs/${j.id}`} className={`${ROW_BUTTON} bg-[var(--deep)] text-white`}>
+            Open
+          </Link>
+        </span>
+      </div>
+    </li>
+  );
+}
+
+const ROW_BUTTON = "focus-ring inline-flex h-9 items-center justify-center rounded-[12px] px-3 text-[13px] font-semibold whitespace-nowrap";
+
 function FilterChip({
   active,
+  count,
   onClick,
   children,
 }: {
   active: boolean;
+  count?: number;
   onClick: () => void;
   children: React.ReactNode;
 }) {
@@ -908,13 +793,15 @@ function FilterChip({
     <button
       type="button"
       onClick={onClick}
-      className={`focus-ring rounded-full border-[1.5px] px-3 py-[7px] text-[13px] font-semibold whitespace-nowrap transition ${
+      aria-pressed={active}
+      className={`focus-ring inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold whitespace-nowrap transition ${
         active
           ? "border-[var(--deep)] bg-[var(--deep)] text-white dark:border-[var(--green)] dark:bg-[var(--deep-hover)]"
-          : "border-[var(--line)] bg-[var(--surface)] text-[var(--foreground)] hover:bg-[var(--mint)]"
+          : "border-[var(--line)] bg-[var(--surface)] text-[var(--foreground)] hover:bg-[var(--surface-2)]"
       }`}
     >
       {children}
+      {count !== undefined && <span className={`font-medium tabular-nums ${active ? "opacity-70" : "text-[var(--muted)]"}`}>{count}</span>}
     </button>
   );
 }

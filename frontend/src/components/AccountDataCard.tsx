@@ -60,7 +60,7 @@ export function AccountDataCard() {
       </div>
 
       {open && (
-        <div className="mt-4 space-y-3 rounded-xl border border-danger/30 bg-danger-soft/40 p-4">
+        <div className="mt-4 space-y-3 rounded-[12px] border border-danger/30 bg-danger-soft/40 p-4">
           <p className="text-sm font-semibold text-danger">Delete your account permanently</p>
           <p className="text-sm text-muted">
             This deletes your profile, resume, saved jobs, generated resumes and letters and usage history.

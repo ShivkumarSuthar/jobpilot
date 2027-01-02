@@ -6,15 +6,44 @@ away here, so the paid AI only looks at the few that might fit.
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 
+from . import roles as R
 from .sources import INDIA_PLACES, Job
 
+EXCERPT_SOURCES = {"adzuna", "careerjet", "jooble", "jobicy"}  # a few lines of the ad, not all of it
 TITLE_ONLY_SOURCES = {"dataforseo"}  # = trust.TITLE_ONLY_SOURCES (no import: trust imports nothing here)
 
 
 def _has_any(text: str, words: list[str]) -> bool:
     text = text.lower()
     return any(w.lower() in text for w in words)
+
+
+def _title_has(title: str, words: list[str]) -> bool:
+    """A word of the title starts with one of these ("react" finds "ReactJS"); short ones only whole. Plain "in" threw
+    away "Internal Tools Engineer" for "intern" and took "Three.js" for "hr"."""
+    return R._has(title.lower(), [w.strip().lower() for w in words if w.strip()])
+
+
+def _title_names(title: str, words: list[str]) -> bool:
+    """One of these words or phrases stands in the title as a whole."""
+    rx = _whole(tuple(w.strip().lower() for w in words if w.strip()))
+    return bool(rx and rx.search(title.lower()))
+
+
+@lru_cache(maxsize=1024)
+def _whole(words: tuple[str, ...]) -> re.Pattern | None:
+    return re.compile(rf"(?<![a-z0-9])(?:{'|'.join(re.escape(w) for w in words)})(?:s|ship)?(?![a-z0-9])") if words else None
+
+
+@lru_cache(maxsize=4096)
+def _skill_rx(skill: str) -> re.Pattern:
+    return re.compile(rf"(?<![a-z0-9]){re.escape(skill.lower())}(?![a-z0-9])")
+
+
+# Delhi NCR is one job market: somebody who picked it means all of these.
+NCR = ("delhi", "new delhi", "ncr", "delhi ncr", "gurgaon", "gurugram", "noida", "greater noida", "ghaziabad", "faridabad")
 
 
 # Same city, different spellings used by job boards.
@@ -30,6 +59,8 @@ def expand_cities(cities: list[str]) -> list[str]:
     for c in cities:
         low = c.strip().lower()
         out.append(low)
+        if low in ("ncr", "delhi ncr", "delhi/ncr", "delhi-ncr"):
+            out.extend(NCR)
         for group in CITY_ALIASES:
             if low in group:
                 out.extend(group - {low})
@@ -40,7 +71,7 @@ def skill_matches(job: Job, skills: list[str]) -> list[str]:
     text = f"{job.title}\n{job.description}".lower()
     found = []
     for s in skills:
-        if re.search(rf"(?<![a-z0-9]){re.escape(s.lower())}(?![a-z0-9])", text):
+        if _skill_rx(s).search(text):
             found.append(s)
     return found
 
@@ -252,10 +283,13 @@ def prefilter(jobs: list[Job], cfg: dict) -> list[tuple[Job, list[str]]]:
     mine = user_stacks(s)
     years = (cfg.get("profile") or {}).get("experience_years") if s.get("seniority_filter", True) else None
     kept = []
+    roles = [k for k in s.get("keywords") or [] if k.strip()]
+    titles = [w for w in s.get("title_must_include") or [] if w.strip()]
+    titles = list(dict.fromkeys([*titles, *R.title_words(roles)]))  # also a role added after these words were saved
     for job in jobs:
-        if not _has_any(job.title, s.get("title_must_include", [])):
+        if titles and not _title_has(job.title, titles):
             continue
-        if _has_any(job.title, s.get("title_exclude", [])):
+        if _title_names(job.title, s.get("title_exclude") or []):
             continue
         if other_stack(job.title, mine):
             continue
@@ -264,10 +298,12 @@ def prefilter(jobs: list[Job], cfg: dict) -> list[tuple[Job, list[str]]]:
         if not seniority_ok(job, years):
             continue
         matched = skill_matches(job, s.get("skills", []))
-        # Listing-only sources (no description) were searched with the user's own role words, so their skills
-        # can't be checked here; the title checks above still apply.
-        if s.get("skills") and len(matched) < min_matches and job.source not in TITLE_ONLY_SOURCES:
-            continue
+        # Where the ad's text is missing or only its first lines came, two skills can't be asked for: a title that names
+        # one of the user's roles is enough ("React Developer"), a bare "Engineer" is not.
+        if s.get("skills") and len(matched) < min_matches:
+            short = job.source in TITLE_ONLY_SOURCES or job.source in EXCERPT_SOURCES or len(job.description or "") < 300
+            if not (short and R.names_role(job.title, roles)):
+                continue
         kept.append((job, matched))
     kept.sort(key=lambda x: len(x[1]), reverse=True)
     return kept

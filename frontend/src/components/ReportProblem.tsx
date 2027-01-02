@@ -27,7 +27,7 @@ export function ReportProblem({ message, compact = false }: { message: string; c
   }
 
   const btn =
-    "focus-ring inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1 text-xs font-medium transition hover:bg-surface-2 disabled:opacity-60";
+    "focus-ring inline-flex items-center gap-1.5 rounded-[8px] border border-border px-2.5 py-1 text-xs font-medium transition hover:bg-surface-2 disabled:opacity-60";
 
   if (state === "done")
     return (
@@ -48,7 +48,7 @@ export function ReportProblem({ message, compact = false }: { message: string; c
           rows={2}
           autoFocus
           placeholder="What were you doing? (optional)"
-          className="focus-ring w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs"
+          className="focus-ring w-full rounded-[8px] border border-border bg-background px-2.5 py-1.5 text-xs"
         />
         <div className="flex gap-2">
           <button type="button" className={btn} onClick={send} disabled={state === "sending"}>

@@ -46,7 +46,7 @@ export function useCodeState(active: boolean, sentKey: number | string): CodeSta
 }
 
 export function CodeHelp({ state, onChangeEmail }: { state: CodeState; onChangeEmail: () => void }) {
-  const link = "font-semibold text-[var(--green)] underline underline-offset-2";
+  const link = "font-semibold text-[var(--accent)] underline underline-offset-2";
   if (state === "bounced") {
     return (
       <p role="alert" className="text-center text-[13px] leading-[1.5] text-danger">
@@ -69,7 +69,7 @@ export function CodeHelp({ state, onChangeEmail }: { state: CodeState; onChangeE
     );
   }
   return (
-    <p className="text-center text-[12.5px] leading-[1.5] text-[var(--muted)]">
+    <p className="text-center text-[13px] leading-[1.5] text-[var(--muted)]">
       No code after a minute? Look in your spam folder, or{" "}
       <Link href="/contact" target="_blank" className={link}>
         contact us

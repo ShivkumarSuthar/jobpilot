@@ -76,7 +76,7 @@ export function SiteFooter({ wide = false, cta = true }: { wide?: boolean; cta?:
       >
         {/* Who we are + the two actions */}
         <div>
-          <Link href="/" className="focus-ring inline-flex items-center rounded-md transition hover:opacity-85">
+          <Link prefetch={false} href="/" className="focus-ring inline-flex items-center rounded-[8px] transition hover:opacity-85">
             <BrandLockup variant="dark" iconSize={30} textClassName="text-[20px]" />
           </Link>
           <p className="mt-4 max-w-[320px] text-[15px] leading-[1.55] text-[var(--on-deep-muted)]">
@@ -84,9 +84,9 @@ export function SiteFooter({ wide = false, cta = true }: { wide?: boolean; cta?:
           </p>
           <div className="mt-6 flex flex-wrap gap-2.5">
             {cta && (
-              <Link
+              <Link prefetch={false}
                 href="/signup"
-                className="focus-ring inline-flex min-h-[44px] items-center justify-center rounded-[10px] bg-[var(--green)] px-5 text-[15px] font-semibold text-white transition hover:bg-[var(--green-hover)]"
+                className="focus-ring inline-flex min-h-[44px] items-center justify-center rounded-[12px] bg-[var(--green)] px-5 text-[15px] font-semibold text-white transition hover:bg-[var(--green-hover)]"
               >
                 Start free
               </Link>
@@ -95,12 +95,12 @@ export function SiteFooter({ wide = false, cta = true }: { wide?: boolean; cta?:
               href={CHROME_STORE_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="focus-ring hidden min-h-[44px] items-center justify-center rounded-[10px] px-5 text-[15px] font-semibold text-[var(--on-deep-chip)] lg:inline-flex shadow-[inset_0_0_0_1.5px_var(--on-deep-line)] transition hover:shadow-[inset_0_0_0_1.5px_var(--on-deep-chip)]"
+              className="focus-ring hidden min-h-[44px] items-center justify-center rounded-[12px] px-5 text-[15px] font-semibold text-[var(--on-deep-chip)] lg:inline-flex shadow-[inset_0_0_0_1.5px_var(--on-deep-line)] transition hover:shadow-[inset_0_0_0_1.5px_var(--on-deep-chip)]"
             >
               Add to Chrome
             </a>
           </div>
-          <nav aria-label="Social links" className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13.5px]">
+          <nav aria-label="Social links" className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[14px]">
             {SOCIAL_LINKS.map((s) => (
               <a
                 key={s.label}
@@ -123,7 +123,7 @@ export function SiteFooter({ wide = false, cta = true }: { wide?: boolean; cta?:
               <ul className={col.twoCol ? "mt-4 grid grid-cols-2 gap-x-6 gap-y-2.5" : "mt-4 flex flex-col gap-2.5"}>
                 {col.links.map(([href, label]) => (
                   <li key={href}>
-                    <Link
+                    <Link prefetch={false}
                       href={href}
                       className="focus-ring rounded text-[15px] text-[var(--on-deep-faint)] transition hover:text-[var(--on-deep-chip)]"
                     >
@@ -144,7 +144,7 @@ export function SiteFooter({ wide = false, cta = true }: { wide?: boolean; cta?:
           <ul className="flex flex-wrap gap-x-5 gap-y-1">
             {LEGAL_LINKS.map(([href, label]) => (
               <li key={href}>
-                <Link href={href} className="focus-ring rounded transition hover:text-[var(--on-deep-chip)]">
+                <Link prefetch={false} href={href} className="focus-ring rounded transition hover:text-[var(--on-deep-chip)]">
                   {label}
                 </Link>
               </li>

@@ -209,7 +209,7 @@ export default function AdminPage() {
           {headerMeta && <span className="truncate text-[13px] text-[var(--grey)]">{headerMeta}</span>}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex min-h-9 items-center gap-2">
           {tab === "overview" && overview && (
             <span
               className={`hidden rounded-full px-2.5 py-1 text-[11.5px] font-bold sm:inline-flex ${
@@ -264,13 +264,15 @@ export default function AdminPage() {
 
       {/* Clean inline view switch (only when a section has 2–4 sibling views) */}
       {switches && (
-        <div className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-[11px] bg-[var(--surface-2)] p-1">
+        <div role="tablist" aria-label={`${currentTab.label} views`} className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-[11px] bg-[var(--surface-2)] p-1">
           {switches.map((s) => {
             const on = activeSub === s.id;
             return (
               <button
                 key={s.id}
                 type="button"
+                role="tab"
+                aria-selected={on}
                 onClick={() => openSub(s.id)}
                 className={`focus-ring shrink-0 rounded-[8px] px-3.5 py-1.5 text-[13px] font-semibold whitespace-nowrap transition ${
                   on

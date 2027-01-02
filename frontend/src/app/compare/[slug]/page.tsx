@@ -11,7 +11,7 @@ import { CHROME_STORE_URL, SITE_URL } from "@/lib/site";
 import { SendToComputer } from "@/components/SendToComputer";
 
 /* /compare/<slug>: an honest side-by-side, data in lib/compare.ts. Our prices come from the live billing config. */
-export const revalidate = 3600;
+export const revalidate = 86400;
 export const dynamicParams = false;
 
 export function generateStaticParams() {
@@ -76,7 +76,7 @@ export default async function ComparePageView({ params }: Params) {
           <p className="mt-4 max-w-2xl text-lg leading-relaxed text-body">{c.intro}</p>
         </header>
 
-        <section className="mt-10 overflow-x-auto rounded-[22px] border border-border">
+        <section className="mt-10 overflow-x-auto rounded-[20px] border border-border">
           <table className="w-full min-w-[620px] border-collapse text-[15px]">
             <thead>
               <tr className="bg-surface text-left">
@@ -101,7 +101,7 @@ export default async function ComparePageView({ params }: Params) {
         </p>
 
         <section className="mt-12 grid gap-5 md:grid-cols-2">
-          <div className="rounded-[22px] border border-border p-6">
+          <div className="rounded-[20px] border border-border p-6">
             <h2 className="text-lg font-bold capitalize">Where {c.name} is the better fit</h2>
             <ul className="mt-3 list-disc space-y-2 pl-5 text-body">
               {c.theyAreBetter.map((t) => (
@@ -109,7 +109,7 @@ export default async function ComparePageView({ params }: Params) {
               ))}
             </ul>
           </div>
-          <div className="rounded-[22px] bg-[var(--deep)] p-6 text-white">
+          <div className="rounded-[20px] bg-[var(--deep)] p-6 text-white">
             <h2 className="text-lg font-bold">Where ApplyAlter is the better fit</h2>
             <ul className="mt-3 list-disc space-y-2 pl-5 text-[var(--on-deep-faint)]">
               {c.weAreBetter.map((t) => (

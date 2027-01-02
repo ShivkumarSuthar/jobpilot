@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { SITE, SITE_URL, SOCIAL_LINKS } from "@/lib/site";
+import { siteFetch } from "@/lib/siteFetch";
 import type {
   CmsAuthor,
   CmsNavItem,
@@ -69,10 +70,7 @@ export interface PublicBootstrap {
   };
 }
 
-/* Public pages are cached (ISR): a visitor or crawler gets the last good page at once, and Next.js rebuilds it in
-   the background at most once a minute. Before this every page view waited on the backend ("no-store").
-   Admin edits (SEO, pages, posts) show on the site within this many seconds. */
-export const PUBLIC_REVALIDATE = 60;
+/* Public pages are cached (ISR) and rebuilt after an admin's save, see lib/siteFetch.ts. */
 
 /** The backend didn't answer (timeout or 5xx). Thrown by detail-page fetchers so that a backend hiccup keeps the
  *  cached page (or shows a temporary error) instead of telling Google the page no longer exists (404). */
@@ -84,16 +82,8 @@ export class BackendUnavailableError extends Error {
 }
 
 export async function fetchPublicBootstrap(): Promise<PublicBootstrap | null> {
-  try {
-    const res = await fetch(`${BACKEND_URL}/api/public/seo/bootstrap`, {
-      next: { revalidate: PUBLIC_REVALIDATE },
-      signal: AbortSignal.timeout(4500),
-    });
-    if (!res.ok) return null;
-    return (await res.json()) as PublicBootstrap;
-  } catch {
-    return null;
-  }
+  const res = await siteFetch("/api/public/seo/bootstrap", 4500);
+  return res?.ok ? ((await res.json()) as PublicBootstrap) : null;
 }
 
 /** null = no such page (404); throws BackendUnavailableError when the backend can't answer. */
@@ -215,25 +205,12 @@ export function buildSoftwareApplicationJsonLd(opts?: {
   };
 }
 
-/** Fetch a public endpoint (cached for PUBLIC_REVALIDATE seconds) with a 10s timeout and one retry.
+/** Fetch a public endpoint (kept until the next refresh, one retry; lib/siteFetch.ts).
  *  Returns null when the backend says the thing doesn't exist (4xx). When the backend can't answer (timeout,
  *  5xx): null for list pages, which have a fallback; `strict` (detail pages) throws BackendUnavailableError. */
 async function fetchPublicJson<T>(url: string, opts: { strict?: boolean } = {}): Promise<T | null> {
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const res = await fetch(url, {
-        next: { revalidate: PUBLIC_REVALIDATE },
-        signal: AbortSignal.timeout(10000),
-      });
-      if (res.ok) return (await res.json()) as T;
-      if (res.status < 500) return null;
-    } catch {
-      // Retry once on timeout or connection hiccup (e.g. cold start, ECONNRESET).
-    }
-    if (attempt === 0) {
-      await new Promise((r) => setTimeout(r, 150));
-    }
-  }
+  const res = await siteFetch(url.replace(BACKEND_URL, ""));
+  if (res) return res.ok ? ((await res.json()) as T) : null;
   if (opts.strict) throw new BackendUnavailableError(url);
   return null;
 }

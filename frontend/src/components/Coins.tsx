@@ -53,6 +53,7 @@ export function useCheckout(onPaid?: (coins: number) => void) {
   const [b, setB] = useState<BillingStatus | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [unsure, setUnsure] = useState(false); // paid at Razorpay, but we couldn't confirm it: never ask to pay again
   const toast = useToast();
 
   const reload = useCallback(() => api.billing().then(setB).catch((e) => setError(e.message)), []);
@@ -94,6 +95,7 @@ export function useCheckout(onPaid?: (coins: number) => void) {
             toast(`Payment received. ${sparks(order.coins)} added.${fromExt ? " You can go back to the extension." : ""}`);
           } catch (e) {
             // Money may have left the account here: never just a line on the page.
+            setUnsure(true);
             swalError(
               `${e instanceof Error ? e.message : "We couldn't confirm the payment."}
 
@@ -123,13 +125,13 @@ If money was taken, your sparks are added automatically within a few minutes. Ot
     }
   }
 
-  return { b, busy, error, buy, reload };
+  return { b, busy, error, unsure, buy, reload };
 }
 
 /** Shown while the admin hasn't switched payments on: packs are visible but can't be bought yet. */
 export function SoonNote() {
   return (
-    <div className="mb-2 rounded-xl border border-foreground px-4 py-3 text-sm">
+    <div className="mb-2 rounded-[12px] border border-foreground px-4 py-3 text-sm">
       <b>Buying sparks is coming soon.</b> Until then you can use your free sparks. Need more right now?{" "}
       <Link href="/contact" className="font-medium underline">
         Contact us
@@ -150,7 +152,7 @@ function PackTile({ p, rates, enabled, busy, onBuy }: { p: CoinPack; rates: Reco
   const apps = applicationsFor(p.coins, rates);
   return (
     <div
-      className={`relative flex flex-col rounded-[22px] p-5 ${
+      className={`relative flex flex-col rounded-[20px] p-5 ${
         popular ? "border-2 border-foreground bg-surface shadow-[var(--shadow-lg)]" : "border border-border bg-surface"
       }`}
     >
@@ -181,7 +183,7 @@ function PackTile({ p, rates, enabled, busy, onBuy }: { p: CoinPack; rates: Reco
 function FreeTile({ b }: { b: BillingStatus }) {
   const got = b.lots.some((l) => l.source === "signup") || b.history.some((h) => h.kind === "signup");
   return (
-    <div className="relative flex flex-col rounded-[22px] border border-dashed border-border bg-surface p-5">
+    <div className="relative flex flex-col rounded-[20px] border border-dashed border-border bg-surface p-5">
       <h3 className="text-base font-semibold">Free</h3>
       <div className="mt-3 flex items-baseline gap-1.5">
         <span className="text-3xl font-semibold tracking-tight">₹0</span>
@@ -280,14 +282,14 @@ export function CustomBuy({
         .sort((x, y) => x.price_inr - y.price_inr || y.coins - x.coins)[0];
   const step = (d: number) => setText(String(Math.min(lim.max_coins, Math.max(lim.min_coins, (n || 0) + d))));
   return (
-    <div className="mt-4 rounded-[22px] border border-border bg-surface p-5">
+    <div className="mt-4 rounded-[20px] border border-border bg-surface p-5">
       <h3 className="text-base font-semibold">Choose your own amount</h3>
       <p className="mt-0.5 text-xs text-muted">
         Buy exactly the sparks you need, at the same rate as the packs. From {sparks(lim.min_coins)} (₹{lim.min_inr}) up to{" "}
         {lim.max_coins.toLocaleString("en-IN")}.
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <div className="flex items-center rounded-xl border border-border">
+        <div className="flex items-center rounded-[12px] border border-border">
           <button type="button" aria-label="100 fewer sparks" onClick={() => step(-100)} className="focus-ring px-3 py-2 text-lg leading-none">
             −
           </button>
@@ -408,7 +410,7 @@ export function BalanceCard({ b }: { b: BillingStatus }) {
         <span className="block text-xs text-muted">One application = AI score, tailored resume, cover letter and email</span>
       </p>
       {!!c.owed && (
-        <p className="mt-3 rounded-xl bg-warning-soft px-3 py-2 text-[13px] leading-relaxed">
+        <p className="mt-3 rounded-[12px] bg-warning-soft px-3 py-2 text-[13px] leading-relaxed">
           <span className="font-semibold">You owe {c.owed.toLocaleString("en-IN")} sparks.</span> An AI action cost more than
           you had left, so we finished it anyway. It comes out of your next daily sparks until it&apos;s paid back.
         </p>
@@ -416,7 +418,7 @@ export function BalanceCard({ b }: { b: BillingStatus }) {
 
       <dl className="mt-5 grid grid-cols-3 divide-x divide-border border-t border-border pt-4">
         <Fact label="Used · 30 days" value={used30.toLocaleString("en-IN")} />
-        <Fact label="Lasts about" value={lasts ?? "—"} hint={lasts ? "at your pace" : "no use yet"} />
+        <Fact label="Lasts about" value={lasts ?? "Not used yet"} hint={lasts ? "at your pace" : undefined} />
         <Fact
           label="Next expiry"
           value={next ? next.remaining.toLocaleString("en-IN") : "None"}
@@ -473,7 +475,7 @@ export function CoinHistory({ rows }: { rows: CoinMove[] }) {
             key={f.id}
             type="button"
             onClick={() => setKindFilter(f.id)}
-            className={`rounded-lg px-2.5 py-1 text-xs font-medium ${kindFilter === f.id ? "bg-surface-2 font-semibold text-foreground" : "text-muted hover:bg-surface-2"}`}
+            className={`rounded-[8px] px-2.5 py-1 text-xs font-medium ${kindFilter === f.id ? "bg-surface-2 font-semibold text-foreground" : "text-muted hover:bg-surface-2"}`}
           >
             {f.label}
           </button>
@@ -531,7 +533,7 @@ export function CoinsSection() {
     if (b.enabled && code === CUSTOM && b.custom?.enabled && count > 0) void buy(CUSTOM, count);
     else if (b.enabled && b.packs.some((p) => p.code === code)) void buy(code);
   }, [b, buy]);
-  if (!b) return <Skeleton className="h-96 !rounded-2xl" />;
+  if (!b) return <Skeleton className="h-96 !rounded-[16px]" />;
   return (
     <div className="space-y-6">
       <Card>

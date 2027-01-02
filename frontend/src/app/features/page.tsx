@@ -138,7 +138,7 @@ export default async function FeaturesPage() {
         <section className="mx-auto max-w-6xl px-5 pt-12 pb-14 sm:pt-16 sm:pb-20">
           <div className="anim-enter mx-auto max-w-3xl text-center">
             <p className="text-xs font-semibold tracking-[0.18em] text-muted uppercase">Features</p>
-            <h1 className="mt-3 text-[26px] leading-[1.1] font-semibold tracking-tight text-balance sm:text-5xl">
+            <h1 className="mt-3 text-[24px] leading-[1.1] font-semibold tracking-tight text-balance sm:text-5xl">
               Everything between finding a job and getting the interview call
             </h1>
             <p className="mt-4 text-base leading-relaxed text-muted sm:text-lg">
@@ -159,7 +159,7 @@ export default async function FeaturesPage() {
             {CORE_FEATURES.map((feat) => (
               <section key={feat.title} className="card card-hover flex flex-col p-6 sm:p-7">
                 <div className="flex items-center gap-3">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-accent-soft">
                     {feat.icon}
                   </span>
                   <div>
@@ -183,7 +183,7 @@ export default async function FeaturesPage() {
         <section className="border-y border-border bg-surface">
           <div className="mx-auto max-w-6xl px-5 py-14 sm:py-16">
             <div data-reveal="" className="grid gap-6 md:grid-cols-3">
-              <div className="rounded-[22px] border border-border bg-background p-6">
+              <div className="rounded-[20px] border border-border bg-background p-6">
                 <ShieldAlert className="h-5 w-5" aria-hidden />
                 <h2 className="mt-3 text-base font-semibold">Fake &amp; closed job signals</h2>
                 <p className="mt-1.5 text-sm leading-relaxed text-muted">
@@ -191,7 +191,7 @@ export default async function FeaturesPage() {
                   community fake-job reports.
                 </p>
               </div>
-              <div className="rounded-[22px] border border-border bg-background p-6">
+              <div className="rounded-[20px] border border-border bg-background p-6">
                 <Mail className="h-5 w-5" aria-hidden />
                 <h2 className="mt-3 text-base font-semibold">Job-alert email forwarding</h2>
                 <p className="mt-1.5 text-sm leading-relaxed text-muted">
@@ -199,7 +199,7 @@ export default async function FeaturesPage() {
                   your shortlist.
                 </p>
               </div>
-              <div className="rounded-[22px] border border-border bg-background p-6">
+              <div className="rounded-[20px] border border-border bg-background p-6">
                 <BarChart3 className="h-5 w-5" aria-hidden />
                 <h2 className="mt-3 text-base font-semibold">
                   {interviewPrepEnabled ? "Interview prep & mock interviews" : "Interview prep (coming soon)"}
@@ -223,7 +223,7 @@ export default async function FeaturesPage() {
             {FREE_TOOLS.map((tool) => (
               <div key={tool.href} className="card flex flex-col justify-between p-6">
                 <div>
-                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent-soft">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-[12px] bg-accent-soft">
                     {tool.icon}
                   </span>
                   <h3 className="mt-4 text-lg font-semibold">{tool.title}</h3>

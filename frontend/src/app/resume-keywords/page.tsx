@@ -7,7 +7,7 @@ import { buildBreadcrumbJsonLd, fetchJobMarketCity, fetchPublicBootstrap } from 
 import { SITE, SITE_URL } from "@/lib/site";
 
 /* /resume-keywords: every role with an India-wide job-market page, linking to its resume-keywords page. */
-export const revalidate = 60;
+export const revalidate = 86400;
 
 const TITLE = "Resume keywords by role, from real job posts in India";
 const DESCRIPTION =

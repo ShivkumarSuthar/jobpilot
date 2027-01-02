@@ -18,7 +18,7 @@ export function ToolUnlock({
 }) {
   if (nextStep === "verify_phone") {
     return (
-      <div className="rounded-[22px] border border-border bg-surface p-5">
+      <div className="rounded-[20px] border border-border bg-surface p-5">
         <p className="flex items-center gap-2 font-semibold">
           <Smartphone className="h-4 w-4" aria-hidden /> Verify your mobile number to see the full result
         </p>
@@ -34,7 +34,7 @@ export function ToolUnlock({
   }
   if (nextStep === "verify_email") {
     return (
-      <div className="rounded-[22px] border border-border bg-surface p-5">
+      <div className="rounded-[20px] border border-border bg-surface p-5">
         <p className="flex items-center gap-2 font-semibold">
           <MailCheck className="h-4 w-4" aria-hidden /> Verify your email to see the full result
         </p>
@@ -46,7 +46,7 @@ export function ToolUnlock({
     );
   }
   return (
-    <div className="rounded-[22px] bg-[var(--deep)] p-5 text-white sm:p-6">
+    <div className="rounded-[20px] bg-[var(--deep)] p-5 text-white sm:p-6">
       <p className="flex items-center gap-2 text-base font-semibold">
         <Lock className="h-4 w-4" aria-hidden /> {title}
       </p>

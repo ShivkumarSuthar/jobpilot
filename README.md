@@ -36,7 +36,7 @@ only when the user clicks its button.
 |---|---|
 | **Jobs** | Search runs (manual and a daily automatic one), filters, quick-view drawer, "New today", "Is it still open?" check, scam / ghost-job warnings (`trust.py`), add any job from a link (`jobpage.py`), import job-alert emails from Naukri, LinkedIn, Indeed (`alerts.py`) |
 | **Per job** | AI match score; **Create Job Resume** (whole resume rewritten for the job, edit in place, PDF); **Cover Letter**; **Write Mail** to the recruiter; one-click "resume + mail" bundle |
-| **Reach people** | Recruiters and hiring managers at the company (Google results via Serper, LinkedIn is never scraped), alumni and ex-colleagues for a referral, AI LinkedIn connection notes (300 characters) |
+| **Reach people** | Recruiters and hiring managers at the company (Google results via Serper, LinkedIn is never scraped), alumni and ex-colleagues for a referral, AI LinkedIn connection notes (200 characters) |
 | **Interview** | Prep pack (likely questions with STAR outlines, weak spots) and an interactive mock interview with feedback per answer and a final report. **Off by default** (`interview_prep_enabled` in Admin): users see "Coming soon" |
 | **Resume** | Free resume checks, AI deep review with one-click fixes, a market score against real recent job posts (`/score`, and a public `/resume-score` page) |
 | **Get found** | "Open to work" posts for LinkedIn, X, WhatsApp groups or a recruiter DM, written for the place, audience and reason the user picks (`/share`) |
@@ -386,7 +386,6 @@ account; the shared caches and platform settings belong to no user.
 | `jobs` | Each user's jobs, scores, status dates and AI documents (tailored resume, cover letter, mail, prep, mock interviews) |
 | `coin_lots`, `coin_ledger`, `payments` | Coins by expiry, every spend and refund, Razorpay orders |
 | `apply_profiles`, `saved_answers`, `applications` | Apply profile, saved answers, forms filled by the extension |
-| `ar_*` | Auto apply: setup, sessions, opened jobs, proof of what was sent, planned follow-ups (`apply_ready/store.py`) |
 | `run_state` | Each user's last search run, so it survives a restart |
 | `daily_runs` | Each user's daily search today: booked/ran/skipped (and why), new jobs, emailed; marks the in-app daily list |
 | `phone_otps` | SMS codes for the mobile number check (only an HMAC of each code) |
@@ -427,12 +426,12 @@ backend/
     scorer.py            AI fit score (structured JSON)
     writer.py            AI tailored resume, cover letter, mail, application kit
     resume.py, resume_check.py, market.py, personalize.py   resume text, checks, market score, starter settings
+    roles.py                            skills -> job titles of that work, title words, one search per spelling
     people.py            recruiter and alumni search (Serper)
     interview.py         interview prompts (prep pack and mock interview run through api.py)
     social.py            open-to-work posts
     apply.py             Apply profile, saved answers (matching), the record of filled forms, application systems
     routes_apply.py      routes for the extension's form filling, incl. AI answers
-    apply_ready/         Auto apply (/api/ar): roles and skill levels, jobs ranked in groups, what was sent, follow-up mails
     dashboard.py         the dashboard's job cards in one small answer (GET /api/dashboard)
     routes_tools.py      free tool pages (keyword, fake job, ATS, profile checker): teaser for visitors, full when logged in
     bullet_check.py, length_check.py   free resume bullet checker and resume length checker, plain Python
@@ -470,6 +469,7 @@ backend/
     mail_send.py, routes_mail.py   send the recruiter mail from the user's own Gmail (gmail.send only) with the resume
     contact_email.py     verified work emails for recruiters people.py found (never guessed)
     feedback.py          asks for feedback after a real result; shown on the site only with permission + admin approval
+    outreach.py          LinkedIn follow-ups: who was asked to connect, per job, how far each one is, when to remind
     referral.py          invite a friend: referral codes and the sparks both get once the friend is verified
     claude_bill.py       Claude's real bill from Anthropic's cost API, next to our own per-call cost
     db.py, pg.py         schema and user-scoped queries; the Postgres connection pool and SQL translation

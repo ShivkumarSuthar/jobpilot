@@ -24,20 +24,18 @@ export function CardTitle({ children, side }: { children: React.ReactNode; side?
   );
 }
 
+/** One quiet band, not four boxes: the numbers are read together. */
 export function KpiRow({ items }: { items: { label: string; value: number; note: string; good?: boolean; href: string }[] }) {
   return (
-    <ul className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+    <ul className="grid grid-cols-2 gap-px overflow-hidden rounded-[20px] border border-[var(--line)] bg-[var(--line)] lg:grid-cols-4">
       {items.map((k) => (
-        <li key={k.label}>
-          <Link
-            href={k.href}
-            className="focus-ring block h-full rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4 transition hover:border-[var(--border-strong)] sm:px-5"
-          >
+        <li key={k.label} className="bg-[var(--surface)]">
+          <Link href={k.href} className="focus-ring block h-full p-4 -outline-offset-4 transition-colors hover:bg-[var(--background)] sm:px-6 sm:py-5">
             <span className="block text-[13px] text-[var(--muted)]">{k.label}</span>
-            <span className="mt-2 block text-[32px] leading-none font-bold tracking-[-0.02em] text-[var(--ink)] tabular-nums sm:text-[36px]">
+            <span className="mt-2 block text-[32px] leading-none font-semibold tracking-[-0.04em] text-[var(--ink)] tabular-nums sm:text-[40px]">
               {k.value.toLocaleString("en-IN")}
             </span>
-            <span className={`mt-2 block truncate text-[12.5px] ${k.good ? "font-semibold text-[var(--success)]" : "text-[var(--muted)]"}`}>
+            <span className={`mt-2 block truncate text-[13px] ${k.good ? "font-semibold text-[var(--success)]" : "text-[var(--muted)]"}`}>
               {k.note}
             </span>
           </Link>
@@ -69,22 +67,20 @@ export function TodayList({ tasks }: { tasks: TodayTask[] }) {
     <section className={CARD}>
       <CardTitle side={tasks.length > 0 && <span className="text-[13px] text-[var(--muted)]">{tasks.length} to do</span>}>Do these today</CardTitle>
       {tasks.length === 0 ? (
-        <p className="mt-3 text-[13.5px] text-[var(--muted)]">Nothing is waiting for you. Pick a job below and apply.</p>
+        <p className="mt-3 text-[14px] text-[var(--muted)]">Nothing is waiting for you. Pick a job below and apply.</p>
       ) : (
         <ul className="mt-1 divide-y divide-[var(--line)]">
-          {tasks.map((t, i) => (
+          {tasks.map((t) => (
             <li key={t.key} className="flex items-center gap-3 py-3 sm:gap-3.5">
               <span className={`hidden w-[88px] shrink-0 rounded-full py-1 text-center text-[12px] font-semibold sm:block ${TONE[t.tone]}`}>{t.tag}</span>
               <span className="min-w-0 flex-1">
-                <b className="block text-[14.5px] leading-snug text-[var(--ink)] sm:truncate">{t.title}</b>
-                <span className="block text-[12.5px] text-[var(--muted)] sm:truncate">{t.detail}</span>
+                <b className="block text-[15px] leading-snug text-[var(--ink)] sm:truncate">{t.title}</b>
+                <span className="block text-[13px] text-[var(--muted)] sm:truncate">{t.detail}</span>
               </span>
               <Link
                 href={t.href}
                 onClick={t.onClick}
-                className={`focus-ring inline-flex h-[38px] w-[96px] shrink-0 items-center justify-center rounded-[11px] text-[13px] font-bold sm:w-[112px] ${
-                  i === 0 ? "bg-[var(--deep)] text-white hover:bg-[var(--deep-hover)]" : "btn-press"
-                }`}
+                className="btn-press focus-ring inline-flex h-[38px] w-[96px] shrink-0 items-center justify-center rounded-[12px] text-[13px] font-bold sm:w-[112px]"
               >
                 {t.action}
               </Link>
@@ -142,7 +138,7 @@ export function WeeksCard({ weeks }: { weeks: DashboardApplications["weeks"] }) 
           <li
             key={w.start}
             title={`Week from ${weekName(w.start)}: ${w.count} applied`}
-            className="flex flex-1 flex-col items-center text-[12.5px] text-[var(--muted)] hover:opacity-80"
+            className="flex flex-1 flex-col items-center text-[13px] text-[var(--muted)] hover:opacity-80"
           >
             <b className="text-[13px] text-[var(--ink)] tabular-nums">{w.count}</b>
             <span aria-hidden="true" className="mt-1 w-6 rounded-t-[4px] bg-[var(--green)]" style={{ height: Math.round((72 * w.count) / max) }} />
@@ -162,6 +158,7 @@ export function DailySearchInfo({
   onFind,
   busy,
   line = false,
+  quiet = false,
 }: {
   config: AppConfig | null;
   status?: DailyStatus;
@@ -169,6 +166,8 @@ export function DailySearchInfo({
   onFind: () => Promise<void>;
   busy: boolean;
   line?: boolean;
+  /** The page has its own "Find jobs now" already. */
+  quiet?: boolean;
 }) {
   const places = [...(config?.search.locations ?? []), ...(config?.search.remote_ok ? ["Remote"] : [])];
   const roles = (config?.search.keywords ?? []).slice(0, 3).join(", ");
@@ -199,7 +198,7 @@ export function DailySearchInfo({
     </p>
   );
   const find = (
-    <AsyncButton type="button" onClick={onFind} disabled={busy} className="btn-press focus-ring h-[38px] shrink-0 rounded-[11px] px-3.5 text-[13px] font-bold">
+    <AsyncButton type="button" onClick={onFind} disabled={busy} className="btn-press focus-ring h-[38px] shrink-0 rounded-[12px] px-3.5 text-[13px] font-bold">
       Find jobs now
     </AsyncButton>
   );
@@ -209,7 +208,7 @@ export function DailySearchInfo({
         {what}
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5">
           {next}
-          {find}
+          {!quiet && find}
         </div>
       </section>
     );
@@ -255,14 +254,14 @@ export function FirstSteps({ steps }: { steps: FirstStep[] }) {
                   {s.title}
                   {s.done && <span className="sr-only"> (done)</span>}
                 </b>
-                <span className="block text-[12.5px] text-[var(--muted)]">{s.detail}</span>
+                <span className="block text-[13px] text-[var(--muted)]">{s.detail}</span>
               </span>
             </>
           );
           return (
             <li key={s.title} aria-current={i === now ? "step" : undefined}>
               {!s.done && s.href ? (
-                <Link href={s.href} onClick={s.onClick} className="focus-ring flex items-center gap-3 rounded-[10px] hover:opacity-80">
+                <Link href={s.href} onClick={s.onClick} className="focus-ring flex items-center gap-3 rounded-[12px] hover:opacity-80">
                   {body}
                 </Link>
               ) : (
@@ -293,9 +292,9 @@ export function BestMatchCard({
 }) {
   const has = (job.matching?.length ? job.matching : (job.skill_matches ?? [])).slice(0, 3);
   const lacks = (job.missing ?? []).slice(0, 2);
-  const quiet = "focus-ring rounded-[12px] border border-white/25 px-4 text-[13.5px] font-bold text-white hover:bg-white/10";
+  const quiet = "focus-ring rounded-[12px] border border-white/25 px-4 text-[14px] font-bold text-white hover:bg-white/10";
   return (
-    <section className="flex flex-col rounded-[20px] border border-transparent bg-[var(--deep)] p-5 text-white sm:p-7 dark:border-[var(--line)]">
+    <section className="flex flex-col rounded-[20px] art-panel p-5 text-white sm:p-7">
       <h2 className="text-[14px] font-normal text-[var(--on-deep-muted)]">{job.score != null ? "Your best match" : "Top pick for your role"}</h2>
       {job.score != null ? (
         <p className="mt-3 text-[64px] leading-none font-bold tracking-[-0.04em] tabular-nums">
@@ -303,9 +302,9 @@ export function BestMatchCard({
           <span className="ml-1 text-[20px] font-semibold tracking-normal text-[var(--on-deep-chip)]">% match</span>
         </p>
       ) : (
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 rounded-[13px] border border-dashed border-white/30 px-3.5 py-3">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 rounded-[12px] border border-dashed border-white/30 px-3.5 py-3">
           <span className="min-w-0">
-            <b className="block text-[13.5px]">See your exact % match</b>
+            <b className="block text-[14px]">See your exact % match</b>
             <span className="text-[12px] text-[var(--on-deep-muted)]">{onScore ? "Scores your 10 best jobs · 10 Sparks" : "Needs your resume and a verified account"}</span>
           </span>
           {onScore ? (
@@ -320,11 +319,11 @@ export function BestMatchCard({
         </div>
       )}
       <p className="mt-5 text-[20px] leading-snug font-bold">{job.title}</p>
-      <p className="mt-0.5 text-[13.5px] text-[var(--on-deep-muted)]">{[job.company, job.location, job.salary].filter(Boolean).join(" · ")}</p>
+      <p className="mt-0.5 text-[14px] text-[var(--on-deep-muted)]">{[job.company, job.location, job.salary].filter(Boolean).join(" · ")}</p>
       {(has.length > 0 || lacks.length > 0) && (
         <>
-          <h3 className="mt-5 text-[13.5px] font-bold">Why it fits</h3>
-          <ul className="mt-1.5 space-y-1.5 text-[13.5px] text-white/90">
+          <h3 className="mt-5 text-[14px] font-bold">Why it fits</h3>
+          <ul className="mt-1.5 space-y-1.5 text-[14px] text-white/90">
             {has.length > 0 && (
               <li className="flex gap-2">
                 <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#4ade80]" aria-hidden="true" /> You have {list(has)}

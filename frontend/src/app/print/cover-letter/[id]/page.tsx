@@ -29,7 +29,7 @@ export default function PrintCoverLetterPage({ params }: { params: Promise<{ id:
         {text && (
           <button
             onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-neutral-600 px-3 py-1.5 font-medium text-white hover:bg-neutral-700"
+            className="inline-flex items-center gap-1.5 rounded-[8px] bg-neutral-600 px-3 py-1.5 font-medium text-white hover:bg-neutral-700"
           >
             <Download className="h-4 w-4" /> Save as PDF
           </button>

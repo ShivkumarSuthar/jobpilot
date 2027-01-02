@@ -35,7 +35,6 @@ TIMEOUT = 20
 HEADERS = {"User-Agent": "job-hunting-agent/0.1"}
 
 # Paid aggregator: cap the queries per run (each one is a billed API call; results are cached 24h).
-JSEARCH_MAX_QUERIES = 6
 
 # Company job boards checked live to have open roles in India (re-checked 27 Nov 2026). Users can add more
 # in Settings. Removed then: cloudflare, figma, spotify, zapier (0-2 India roles, none in tech). Added: inmobi,
@@ -142,6 +141,9 @@ class Query:
     source: str
     run: Callable[[], list["Job"]]
     ttl_hours: int = 12
+    # Only what came since the last time: run_since(days). The older jobs are in the pool already, so a refresh is one
+    # request instead of three.
+    run_since: Callable[[int], list["Job"]] | None = None
 
 
 # ================================================================== helpers
@@ -204,8 +206,10 @@ def _slug(keyword: str) -> str:
 
 
 # ================================================================== remote job boards (no key)
-def fetch_remotive(kw: str) -> list[Job]:
-    r = _get("https://remotive.com/api/remote-jobs", params={"search": kw, "limit": 100})
+def fetch_remotive() -> list[Job]:
+    """Everything they publish. `search` is ignored by now: every word gave the same jobs (checked 2027-01-02), so asking
+    once per role was the same answer many times."""
+    r = _get("https://remotive.com/api/remote-jobs")
     return [Job(
         source="remotive", source_id=str(j["id"]), title=j.get("title", ""),
         company=j.get("company_name", ""), location=j.get("candidate_required_location", "") or "Remote",
@@ -214,9 +218,10 @@ def fetch_remotive(kw: str) -> list[Job]:
     ) for j in r.json().get("jobs", [])]
 
 
-def fetch_remoteok(kw: str) -> list[Job]:
-    """Free, no key. Their terms ask for a link back (we always link to the job URL)."""
-    r = _get("https://remoteok.com/api", params={"tag": kw.lower().replace(".", "").replace(" ", "-")})
+def fetch_remoteok() -> list[Job]:
+    """Free, no key. Their terms ask for a link back (we always link to the job URL). The newest 100 of all kinds in one
+    request: a tag gave 0 to 10 (checked 2027-01-02)."""
+    r = _get("https://remoteok.com/api")
     out = []
     for j in r.json()[1:]:  # first item is a legal notice
         smin, smax = j.get("salary_min"), j.get("salary_max")
@@ -229,14 +234,21 @@ def fetch_remoteok(kw: str) -> list[Job]:
     return out
 
 
-def fetch_jobicy(kw: str) -> list[Job]:
-    r = _get("https://jobicy.com/api/v2/remote-jobs", params={"count": 50, "tag": kw})
+JOBICY_PLACES = ("india", "apac", "")   # "" = the newest from everywhere
+
+
+def fetch_jobicy(place: str) -> list[Job]:
+    """The newest 100 that are open to a place, all kinds of work: three requests serve every user."""
+    r = _get("https://jobicy.com/api/v2/remote-jobs", params={"count": 100, **({"geo": place} if place else {})})
     return [Job(
         source="jobicy", source_id=str(j["id"]), title=clean_html(j.get("jobTitle")),
         company=j.get("companyName", ""), location=j.get("jobGeo", "") or "Remote", url=j.get("url", ""),
         description=clean_html(j.get("jobDescription") or j.get("jobExcerpt")),
         posted=j.get("pubDate", ""), remote=True,
     ) for j in r.json().get("jobs", [])]
+
+
+HIMALAYAS_PAGES = 3
 
 
 def _himalayas_location(countries: list[str]) -> str:
@@ -248,10 +260,11 @@ def _himalayas_location(countries: list[str]) -> str:
 
 
 def fetch_himalayas(kw: str) -> list[Job]:
-    """https://himalayas.app/jobs/api - free, no key, 20 results per search page."""
+    """https://himalayas.app/jobs/api - free, no key, 20 results per search page. country=IN keeps the jobs open to
+    India: without it 9 of 10 were for other countries and the free filter threw them away."""
     out = []
-    for page in (1, 2):
-        r = _get("https://himalayas.app/jobs/api/search", params={"q": kw, "page": page})
+    for page in range(1, HIMALAYAS_PAGES + 1):
+        r = _get("https://himalayas.app/jobs/api/search", params={"q": kw, "country": "IN", "page": page})
         jobs = r.json().get("jobs", [])
         for j in jobs:
             smin, smax, cur = j.get("minSalary"), j.get("maxSalary"), j.get("currency") or ""
@@ -312,11 +325,11 @@ def _adzuna_predicted(j: dict) -> bool:
     return str(flag).strip().lower() not in ("0", "false", "")
 
 
-def fetch_adzuna(kw: str, loc: str, country: str, app_id: str, app_key: str) -> list[Job]:
-    """Newest jobs first, up to ADZUNA_MAX_PAGES pages. One page used to miss most of a city's jobs
+def fetch_adzuna(kw: str, loc: str, country: str, app_id: str, app_key: str, days: int = 30) -> list[Job]:
+    """Newest jobs first (of the last `days`), up to ADZUNA_MAX_PAGES pages. One page used to miss most of a city's jobs
     (e.g. 425 'react' jobs in Bangalore from the last 14 days, 50 fetched)."""
     params = {"app_id": app_id, "app_key": app_key, "what": kw, "results_per_page": ADZUNA_PER_PAGE,
-              "max_days_old": 30, "sort_by": "date", "content-type": "application/json"}
+              "max_days_old": days, "sort_by": "date", "content-type": "application/json"}
     if loc:
         params["where"] = loc
     results: list[dict] = []
@@ -353,6 +366,7 @@ def fetch_adzuna(kw: str, loc: str, country: str, app_id: str, app_key: str) -> 
 def fetch_jooble(kw: str, loc: str, api_key: str) -> list[Job]:
     """Jooble aggregator (free key from jooble.org/api/about). POST https://jooble.org/api/{key}.
     Response fields used: id, title, location, snippet, salary, link, company, updated, type."""
+    _CALLS.n = calls_made() + 1  # a free key has 500 requests in all: count them like the others
     r = requests.post(f"https://jooble.org/api/{api_key}", json={"keywords": kw, "location": loc},
                       headers=HEADERS, timeout=TIMEOUT)
     r.raise_for_status()
@@ -368,13 +382,14 @@ def fetch_jooble(kw: str, loc: str, api_key: str) -> list[Job]:
     return out
 
 
-def fetch_jsearch(query: str, country: str, api_key: str) -> list[Job]:
+def fetch_jsearch(query: str, country: str, api_key: str, days: int = 30) -> list[Job]:
     """JSearch on RapidAPI: Google for Jobs results (LinkedIn, Indeed, Glassdoor and other public job sites).
     Paid beyond the free tier - every call here is billed, so results are cached for 24h.
     Uses /search-v2: the old /search endpoint was removed (it answers 404 "Endpoint does not exist").
     v2 returns {"data": {"jobs": [...], "cursor": ...}}; v1 returned {"data": [...]} - both are read."""
     r = _get("https://jsearch.p.rapidapi.com/search-v2",
-             params={"query": query, "num_pages": 1, "country": country, "date_posted": "month"},
+             params={"query": query, "num_pages": 1, "country": country,
+                     "date_posted": "3days" if days <= 3 else "week" if days <= 7 else "month"},
              headers={"X-RapidAPI-Key": api_key, "X-RapidAPI-Host": "jsearch.p.rapidapi.com"})
     data = r.json().get("data") or []
     rows = data.get("jobs") or [] if isinstance(data, dict) else data
@@ -406,7 +421,6 @@ DFS_INDIA = 2356          # Google's location code for India
 DFS_DEPTH = 30            # results per search (billed per 10)
 DFS_NO_RESULTS = 40102    # "No Search Results."
 DFS_WAIT_S = 100          # priority queue answers in about a minute
-DFS_MAX_QUERIES = 12      # searches per run (each one cached 24h and shared by every user)
 COST_PER_DFS_USD = 0.0036  # priority queue, depth 30 (3 x $0.0012)
 _dfs_pending: dict[str, tuple[str, float]] = {}  # query -> (task id, posted at): a slow task is collected next time
 _dfs_lock = threading.Lock()
@@ -994,28 +1008,41 @@ def _companies(src: dict, board: str) -> list[str]:
     return out
 
 
+# One spelling per city, so everybody's search for it is the same one. "Delhi NCR" found 8 jobs where "Delhi" finds
+# hundreds: job sites don't know the word.
+_CITY = {"bengaluru": "Bangalore", "gurugram": "Gurgaon", "delhi ncr": "Delhi", "delhi/ncr": "Delhi", "delhi-ncr": "Delhi",
+         "ncr": "Delhi", "new delhi": "Delhi", "bombay": "Mumbai", "madras": "Chennai", "calcutta": "Kolkata",
+         "thiruvananthapuram": "Trivandrum", "cochin": "Kochi", "mysuru": "Mysore"}
+
+
 def plan(cfg: dict, keys: SourceKeys) -> tuple[list[Query], list[str]]:
-    """Queries for this user's settings, plus notes about sources skipped for missing keys."""
+    """Queries for this user's settings, plus notes about sources skipped for missing keys. All of them, the most wanted
+    first; how many of a limited source really go out in one run is jobpool.PER_RUN's business."""
+    from . import roles
     s, src = cfg["search"], cfg["sources"]
-    keywords = [k for k in dict.fromkeys(_slug(k) for k in s.get("keywords", [])) if k]
-    locations = [loc.strip() for loc in s.get("locations", []) if loc.strip()]
+    keywords = roles.search_terms(s.get("keywords", []))
+    locations = list(dict.fromkeys(_CITY.get(loc.strip().lower(), loc.strip()) for loc in s.get("locations", [])
+                                   if loc.strip() and loc.strip().lower() != "remote"))
     remote_ok = s.get("remote_ok")
     queries: list[Query] = []
     notes: list[str] = []
 
-    def add(key, source, fn, *args, ttl=12):
-        queries.append(Query(key=key, source=source, run=lambda: fn(*args), ttl_hours=ttl))
+    def add(key, source, fn, *args, ttl=12, since=False):
+        queries.append(Query(key=key, source=source, run=lambda: fn(*args), ttl_hours=ttl,
+                             run_since=(lambda days: fn(*args, days=days)) if since else None))
 
     if remote_ok:
-        for kw in keywords:
-            if src.get("remotive"):
-                add(f"remotive:{kw}", "remotive", fetch_remotive, kw)
-            if src.get("remoteok"):
-                add(f"remoteok:{kw}", "remoteok", fetch_remoteok, kw)
-            if src.get("jobicy"):
-                add(f"jobicy:{kw}", "jobicy", fetch_jobicy, kw)
-            if src.get("himalayas"):
-                add(f"himalayas:{kw}", "himalayas", fetch_himalayas, kw)
+        # The same few requests for every user, whatever their roles.
+        if src.get("remotive"):
+            add("remotive:latest", "remotive", fetch_remotive)
+        if src.get("remoteok"):
+            add("remoteok:latest", "remoteok", fetch_remoteok)
+        if src.get("jobicy"):
+            for place in JOBICY_PLACES:
+                add(f"jobicy:geo:{place or 'all'}", "jobicy", fetch_jobicy, place)
+        if src.get("himalayas"):
+            for kw in keywords:
+                add(f"himalayas:in:{kw}", "himalayas", fetch_himalayas, kw, ttl=24)
         if src.get("weworkremotely"):
             for cat in WWR_CATEGORIES:
                 add(f"weworkremotely:{cat}", "weworkremotely", fetch_weworkremotely, cat)
@@ -1032,7 +1059,7 @@ def plan(cfg: dict, keys: SourceKeys) -> tuple[list[Query], list[str]]:
             for kw in keywords:
                 for loc in locations or [""]:
                     add(f"adzuna:{country}:{kw}:{loc.lower()}", "adzuna", fetch_adzuna, kw, loc, country,
-                        keys.adzuna_app_id, keys.adzuna_app_key)
+                        keys.adzuna_app_id, keys.adzuna_app_key, ttl=24, since=True)
         else:
             notes.append("Adzuna skipped: the admin has not added Adzuna keys yet.")
 
@@ -1040,7 +1067,7 @@ def plan(cfg: dict, keys: SourceKeys) -> tuple[list[Query], list[str]]:
         if keys.jooble_key:
             for kw in keywords:
                 for loc in locations or [""]:
-                    add(f"jooble:{kw}:{loc.lower()}", "jooble", fetch_jooble, kw, loc, keys.jooble_key)
+                    add(f"jooble:{kw}:{loc.lower()}", "jooble", fetch_jooble, kw, loc, keys.jooble_key, ttl=24)
         else:
             notes.append("Jooble skipped: no Jooble key on this server.")
 
@@ -1049,7 +1076,7 @@ def plan(cfg: dict, keys: SourceKeys) -> tuple[list[Query], list[str]]:
             for kw in keywords:
                 for loc in locations or [""]:
                     add(f"careerjet:{kw}:{loc.lower()}", "careerjet", fetch_careerjet, kw, loc, keys.careerjet_affid,
-                        keys.site_url or "")
+                        keys.site_url or "", ttl=24)
         else:
             notes.append("Careerjet skipped: the admin has not added a Careerjet key yet.")
 
@@ -1060,10 +1087,10 @@ def plan(cfg: dict, keys: SourceKeys) -> tuple[list[Query], list[str]]:
         combos = [phrase(kw, p) for kw in keywords for p in places or [""]]
         if keys.jsearch_key:
             country = (adz.get("country") or "in").lower()
-            for q in combos[:JSEARCH_MAX_QUERIES]:
-                add(f"jsearch:{country}:{q.lower()}", "jsearch", fetch_jsearch, q, country, keys.jsearch_key, ttl=24)
+            for q in combos:
+                add(f"jsearch:{country}:{q.lower()}", "jsearch", fetch_jsearch, q, country, keys.jsearch_key, ttl=24, since=True)
         if keys.dataforseo_login and keys.dataforseo_password:
-            for q in combos[:DFS_MAX_QUERIES]:
+            for q in combos:
                 add(f"dataforseo:in:{q.lower()}", "dataforseo", fetch_dataforseo, q, keys.dataforseo_login,
                     keys.dataforseo_password, ttl=24)
         if not keys.jsearch_key and not (keys.dataforseo_login and keys.dataforseo_password):

@@ -204,6 +204,31 @@ def test_old_database_gets_new_columns(old_database):
     assert "remember_answers" in db.columns(conn, "apply_profiles")
 
 
+def test_work_permission_answers_stay_with_their_place(client):
+    """"Authorized to work in the country of this job?" answered for a job in Germany must not fill the US one."""
+    here = "Are you legally authorized to work in the country where this job is located?"
+    india, usa = "Are you authorized to work in India?", "Are you authorized to work in the US?"
+    n = client.post(f"/api/jobs/{new_job('Acme Corp')}/apply/remember", json={"items": [
+        {"question": here, "answer": "Yes", "kind": "radio"},
+        {"question": "Will you now or in the future require visa sponsorship?", "answer": "No", "kind": "radio"},
+        {"question": india, "answer": "Yes", "kind": "radio"}]}).json()["saved"]
+    assert n == 1
+    conn = db.connect()  # one saved before this rule
+    conn.execute("INSERT INTO saved_answers (user_id, question, question_key, answer, kind, created_at, updated_at) VALUES (?, ?, ?, 'Yes', 'radio', '', '')",
+                 (uid(), here, apply.question_key(here)))
+    conn.commit()
+    qs = [{"ref": r, "question": q, "kind": "radio", "options": ["Yes", "No"]} for r, q in (("here", here), ("india", india), ("usa", usa))]
+    got = client.post(f"/api/jobs/{new_job('Globex')}/apply/match", json={"questions": qs}).json()["answers"]
+    assert [x["ref"] for x in got] == ["india"]
+
+
+def test_fixed_pay_and_relevant_experience():
+    p = apply.clean({"current_ctc_lpa": 12, "current_fixed_lpa": 10, "experience_years": 4.5, "relevant_experience_years": 3})
+    assert (p["current_fixed_lpa"], p["relevant_experience_years"]) == (10, 3)
+    with pytest.raises(apply.ApplyError, match="can't be more"):
+        apply.clean({"current_ctc_lpa": 12, "current_fixed_lpa": 15})
+
+
 def test_question_matching_rules():
     k = apply.question_key
     assert k("Are you open to Night Shifts? *") == k("are you open to night shifts (required)")

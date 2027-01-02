@@ -2,7 +2,7 @@
 
 import { errorText, errorTitle } from "@/lib/errorTitle";
 import { sparks } from "@/lib/sparks";
-import { Check, Info, Loader2, X } from "lucide-react";
+import { Check, CircleAlert, Info, Loader2, X } from "lucide-react";
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { adminDebugFor, isOurProblem, rememberedMe, UPGRADE_EVENT, VERIFY_EVENT } from "@/lib/api";
@@ -29,7 +29,7 @@ export const ERROR_POPUP_EVENT = "applyalter:error";
    the page is idle, so a popup (even "you seem offline") doesn't wait for the download. */
 type SwalApi = (typeof import("@/lib/swal"))["default"];
 let swalLoad: Promise<SwalApi> | null = null;
-function loadSwal(): Promise<SwalApi> {
+export function loadSwal(): Promise<SwalApi> {
   swalLoad ??= import("@/lib/swal").then(
     (m) => m.default,
     (e) => {
@@ -40,17 +40,17 @@ function loadSwal(): Promise<SwalApi> {
   return swalLoad;
 }
 
-const SWAL_BTN_PRIMARY =
-  "focus-ring inline-flex h-10 min-w-28 cursor-pointer items-center justify-center rounded-xl px-5 text-sm btn-press btn-press-fill font-bold";
-const SWAL_BTN_SECONDARY =
-  "focus-ring inline-flex h-10 cursor-pointer items-center justify-center rounded-xl px-4 text-sm btn-press font-semibold";
+export const SWAL_BTN_PRIMARY =
+  "focus-ring inline-flex h-10 min-w-28 cursor-pointer items-center justify-center rounded-[12px] px-5 text-sm btn-press btn-press-fill font-bold";
+export const SWAL_BTN_SECONDARY =
+  "focus-ring inline-flex h-10 cursor-pointer items-center justify-center rounded-[12px] px-4 text-sm btn-press font-semibold";
 
 let lastUpgradeAt = 0;
 let lastVerifyAt = 0;
 let lastErrorShown: { message: string; at: number } | null = null;
 
-/* Where a message shows (user, 2026-12-26, from their reference pictures): "saved", errors and waits = a coloured card
-   top right (green done, blue info, yellow for what the user can fix, red + report for a fault on our side); a question
+/* Where a message shows (user, 2026-12-26, from their reference pictures): "saved", errors and waits = a dark bar at the
+   top right (icon green done, blue info, yellow for what the user can fix, red + report for a fault on our side); a question
    (delete, log out) = a SweetAlert popup. Every error path (toast(msg, "error"), swalError, ErrorBox,
    ERROR_POPUP_EVENT) lands in openSwalError. Only an admin's traceback is still a popup: it needs the room. */
 let errorSink: ((message: string, title?: string) => void) | null = null;
@@ -170,64 +170,6 @@ export async function swalConfirm({
   return res.isConfirmed;
 }
 
-/** A question with one list to choose from. `save` runs while the button shows it's working; what it throws is shown in
- *  the same popup, so the choice isn't lost. True = saved. */
-export async function swalChoose({
-  title,
-  text,
-  label,
-  options,
-  value,
-  confirmText,
-  cancelText = "Not now",
-  save,
-}: {
-  title: string;
-  text: string;
-  label: string;
-  options: { value: string; label: string }[];
-  value: string;
-  confirmText: string;
-  cancelText?: string;
-  save: (value: string) => Promise<void>;
-}): Promise<boolean> {
-  const Swal = await loadSwal().catch(() => null);
-  if (!Swal) return false;
-  const res = await Swal.fire({
-    icon: "question",
-    titleText: title,
-    text,
-    input: "select",
-    inputLabel: label,
-    inputOptions: new Map(options.map((o) => [o.value, o.label])), // a Map keeps the order
-    inputValue: value,
-    showCancelButton: true,
-    confirmButtonText: confirmText,
-    cancelButtonText: cancelText,
-    buttonsStyling: false,
-    heightAuto: false,
-    reverseButtons: true,
-    showLoaderOnConfirm: true,
-    allowOutsideClick: () => !Swal.isLoading(),
-    preConfirm: async (v: string) => {
-      try {
-        await save(v);
-        return true;
-      } catch (e) {
-        Swal.showValidationMessage(escapeHtml(e instanceof Error ? e.message : "Could not save"));
-        return false;
-      }
-    },
-    customClass: {
-      popup: "applyalter-swal-popup",
-      input: "applyalter-swal-input applyalter-swal-select",
-      confirmButton: SWAL_BTN_PRIMARY,
-      cancelButton: SWAL_BTN_SECONDARY,
-    },
-  });
-  return res.isConfirmed;
-}
-
 /** "Logging you out…" in a message card, with a spinner. It stays until the next message takes its place
  *  ("You're logged out.") or the returned function is called. */
 export function busyToast(message: string): () => void {
@@ -299,8 +241,8 @@ export async function swalGrantCoins(
         ? '<p class="text-xs opacity-75">Each selected user gets this many sparks.</p>'
         : `<p class="text-xs opacity-75">Current balance: <b class="tabular-nums">${(currentBalance ?? 0).toLocaleString("en-IN")}</b> sparks</p>` +
           '<div class="grid grid-cols-2 gap-2">' +
-          `<button type="button" id="swal-mode-add" class="rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer">+ Add sparks</button>` +
-          `<button type="button" id="swal-mode-deduct" class="rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer" ${maxDeduct === 0 ? "disabled style='opacity:0.45;cursor:not-allowed'" : ""}>− Deduct sparks</button>` +
+          `<button type="button" id="swal-mode-add" class="rounded-[8px] border px-3 py-1.5 text-xs font-semibold cursor-pointer">+ Add sparks</button>` +
+          `<button type="button" id="swal-mode-deduct" class="rounded-[8px] border px-3 py-1.5 text-xs font-semibold cursor-pointer" ${maxDeduct === 0 ? "disabled style='opacity:0.45;cursor:not-allowed'" : ""}>− Deduct sparks</button>` +
           "</div>") +
       '<label class="block"><span class="mb-1 block text-xs font-medium">Sparks amount</span>' +
       `<input id="swal-coins-amt" type="number" min="1" value="${initialMode === "deduct" ? Math.min(100, maxDeduct || 100) : 500}" class="applyalter-swal-input m-0 w-full"></label>` +
@@ -373,19 +315,12 @@ export function useToast() {
   return useContext(ToastContext);
 }
 
-/* The "!" of a warning; lucide's has its own circle around it. */
-const Bang = () => (
-  <svg viewBox="0 0 24 24" className="h-[22px] w-[22px]" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" aria-hidden="true">
-    <path d="M12 5v8.5M12 18.6h.01" />
-  </svg>
-);
-
 const TOAST_ICONS: Record<Tone, ReactNode> = {
-  success: <Check className="h-5 w-5" strokeWidth={2.8} aria-hidden="true" />,
-  info: <Info className="h-[22px] w-[22px]" aria-hidden="true" />,
-  warning: <Bang />,
-  error: <X className="h-5 w-5" strokeWidth={3} aria-hidden="true" />,
-  busy: <Loader2 className="h-5 w-5 animate-spin" strokeWidth={2.6} aria-hidden="true" />,
+  success: <Check className="h-[18px] w-[18px]" strokeWidth={2.8} aria-hidden="true" />,
+  info: <Info className="h-[18px] w-[18px]" strokeWidth={2.2} aria-hidden="true" />,
+  warning: <CircleAlert className="h-[18px] w-[18px]" strokeWidth={2.2} aria-hidden="true" />,
+  error: <CircleAlert className="h-[18px] w-[18px]" strokeWidth={2.2} aria-hidden="true" />,
+  busy: <Loader2 className="h-[18px] w-[18px] animate-spin" strokeWidth={2.4} aria-hidden="true" />,
 };
 
 /** Long enough to read it: about 15 letters a second, at least 4 s (yellow 6 s, red 12 s: it has a
@@ -470,12 +405,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     };
   }, [show]);
 
+  const background = useRunningTasks().filter((t) => t.background);
+
   return (
     <ToastContext.Provider value={push}>
       {children}
-      {/* top right under the header, so its buttons stay clickable; full width on phones (respects the notch) */}
-      <div className="pointer-events-none fixed top-[max(1rem,env(safe-area-inset-top))] right-4 left-4 z-[1100] flex flex-col items-end gap-3 sm:left-auto sm:w-[420px] lg:top-[72px] lg:right-6" aria-live="polite">
-        <BackgroundTasks />
+      {/* top right, just under the header (user, 2027-01-02: not the centre) */}
+      <div
+        className="pointer-events-none fixed inset-x-4 top-[calc(4.25rem+env(safe-area-inset-top))] z-[1100] flex flex-col items-end gap-2.5 sm:top-[84px] sm:right-6 sm:left-auto sm:w-[420px]"
+        aria-live="polite"
+      >
+        <BackgroundTasks running={background} />
         {toasts.map((t) => (
           <ToastItem key={t.id} t={t} onDismiss={() => dismiss(t.id)} />
         ))}
@@ -484,28 +424,24 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 }
 
-/* AI work still running after the user left its page (lib/tasks.ts): a small card per task, so they know it
-   hasn't stopped. It goes away when the task ends (a "ready" toast with an Open link takes its place). */
-function BackgroundTasks() {
-  const running = useRunningTasks().filter((t) => t.background);
+/* AI work still running after the user left its page (lib/tasks.ts): one small bar, so they know it hasn't stopped.
+   It goes away when the task ends (a "ready" message with a link to it takes its place). */
+function BackgroundTasks({ running }: { running: { key: string; href: string; label: string }[] }) {
   if (running.length === 0) return null;
   return (
-    <div
-      className="card pointer-events-auto w-72 max-w-[calc(100vw-2rem)] px-4 py-3 text-sm"
-      style={{ boxShadow: "var(--shadow-lg)" }}
-      role="status"
-    >
-      <p className="mb-1.5 text-[11px] font-semibold tracking-wide text-muted uppercase">Working in the background</p>
-      <ul className="space-y-1.5">
-        {running.map((t) => (
-          <li key={t.key} className="flex items-center gap-2">
-            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" />
-            <Link href={t.href} className="min-w-0 flex-1 truncate hover:underline">
-              {t.label.charAt(0).toUpperCase() + t.label.slice(1)}
+    <div role="status" data-tone="busy" className="toast-card toast-in pr-[18px]">
+      <span className="toast-dot">{TOAST_ICONS.busy}</span>
+      <p className="min-w-0 text-[14px] leading-snug">
+        Still working on:{" "}
+        {running.map((t, i) => (
+          <span key={t.key}>
+            {i > 0 && ", "}
+            <Link href={t.href} className="font-semibold underline-offset-2 hover:underline">
+              {t.label}
             </Link>
-          </li>
+          </span>
         ))}
-      </ul>
+      </p>
     </div>
   );
 }
@@ -516,24 +452,28 @@ function ToastItem({ t, onDismiss }: { t: Toast; onDismiss: () => void }) {
     <div role={t.tone === "error" || t.tone === "warning" ? "alert" : "status"} data-tone={t.tone} className="toast-card toast-in group">
       <span className="toast-dot">{TOAST_ICONS[t.tone]}</span>
       <div className="min-w-0 flex-1 break-words">
-        <p className="text-[15.5px] leading-snug font-bold">{t.title || t.message}</p>
-        {t.title && <p className="mt-0.5 text-[14px] leading-snug text-muted">{t.message}</p>}
-        {t.action && (
-          <Link href={t.action.href} onClick={onDismiss} className="mt-1 inline-block text-[14px] font-semibold underline underline-offset-2">
-            {t.action.label}
-          </Link>
-        )}
+        <p className="text-[14px] leading-snug font-semibold">{t.title || t.message}</p>
+        {t.title && <p className="mt-0.5 text-[13px] leading-snug text-muted">{t.message}</p>}
         {t.report && !viewerIsAdmin() && <ReportProblem message={t.message} compact />}
       </div>
+      {t.action && (
+        <Link
+          href={t.action.href}
+          onClick={onDismiss}
+          className="focus-ring ml-1 shrink-0 rounded-[12px] bg-white/15 px-3.5 py-2 text-[13px] leading-none font-semibold transition hover:bg-white/25"
+        >
+          {t.action.label}
+        </Link>
+      )}
       {t.tone !== "busy" && (
         <>
           <button
             type="button"
             onClick={onDismiss}
             aria-label="Dismiss"
-            className="focus-ring flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[10px] text-muted transition hover:bg-surface hover:text-foreground"
+            className="focus-ring flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[12px] text-muted transition hover:bg-white/15 hover:text-foreground"
           >
-            <X className="h-[18px] w-[18px]" aria-hidden="true" />
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
           <span
             aria-hidden

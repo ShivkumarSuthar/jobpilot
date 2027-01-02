@@ -213,7 +213,7 @@ export default function NaukriAutoApplyPage() {
           <ul>
             <li>A list of fresh jobs that match your resume, ready every morning.</li>
             <li>
-              In the Chrome extension: Naukri search links for the last 7 days, match badges on the search results, and a
+              In the Chrome extension: Naukri search links for the last 7 days, and a
               fit score on any job you open.
             </li>
             <li>An honest tailored resume for the job, and help putting it on your Naukri profile.</li>

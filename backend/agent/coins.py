@@ -432,6 +432,8 @@ def summary(conn, uid: int, is_admin: bool = False, now: datetime | None = None,
         "labels": {k: LABELS[k] for k in DEFAULT_RATES},
         "daily": None if is_admin or not daily else daily_status(conn, uid, cfg=cfg),
         "owed": 0 if is_admin else owed(conn, uid),
+        # the account menu shows "Invite a friend" only while invites are on
+        "invites": not is_admin and bool(cfg["referral_enabled"]),
     }
 
 

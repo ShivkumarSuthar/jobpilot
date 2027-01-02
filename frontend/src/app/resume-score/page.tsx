@@ -50,7 +50,7 @@ export default function ResumeScorePage() {
       <main id="main-content" className="flex-1">
         <div className="mx-auto w-full max-w-6xl px-5 pt-10 pb-20">
           <div className="mx-auto max-w-2xl pb-8 text-center">
-            <h1 className="text-[26px] leading-[1.12] font-semibold tracking-tight text-balance sm:text-4xl">
+            <h1 className="text-[24px] leading-[1.12] font-semibold tracking-tight text-balance sm:text-4xl">
               What&apos;s your resume worth in today&apos;s market?
             </h1>
             <p className="mt-3 text-muted">
@@ -65,7 +65,7 @@ export default function ResumeScorePage() {
           <h2 className="text-2xl font-semibold tracking-tight">What your resume score is made of</h2>
           <dl className="mt-6 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
             {PARTS.map((p) => (
-              <div key={p.name} className="rounded-[22px] border border-border p-5">
+              <div key={p.name} className="rounded-[20px] border border-border p-5">
                 <dt className="flex items-baseline justify-between gap-3 font-semibold">
                   {p.name}
                   <span className="text-sm font-normal text-muted tabular-nums">{p.pts} points</span>

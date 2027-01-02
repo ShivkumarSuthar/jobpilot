@@ -214,7 +214,7 @@ export default function WhyNoInterviewCallsPage() {
           </p>
 
           {/* The direct answer first: what an answer engine (or a hurried reader) needs. */}
-          <div className="mt-6 rounded-2xl border border-border bg-surface p-5">
+          <div className="mt-6 rounded-[16px] border border-border bg-surface p-5">
             <p className="font-semibold">Short answer</p>
             <p className="mt-2 leading-relaxed">
               When many applications get no reply, the cause is rarely luck. It is usually one of eight things: your
@@ -294,7 +294,7 @@ export default function WhyNoInterviewCallsPage() {
             </ul>
           </section>
 
-          <section className="mt-12 rounded-2xl border border-border bg-surface p-6">
+          <section className="mt-12 rounded-[16px] border border-border bg-surface p-6">
             <h2 className="text-xl font-bold tracking-tight">Where {SITE.name} fits</h2>
             <p className="mt-2 leading-relaxed">
               {SITE.name} does this checklist with you. Every morning it finds fresh jobs that fit your resume and

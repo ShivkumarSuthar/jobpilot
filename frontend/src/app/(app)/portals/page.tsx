@@ -1,13 +1,11 @@
 "use client";
 
-import { Check, ChevronDown, Copy, ExternalLink, Inbox, Search, Sparkles } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { Accordion } from "@/components/Accordion";
-import { AlertImport } from "@/components/AlertImport";
+import { ArrowUpRight, Check, Copy, MoreHorizontal } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { SourcesCard } from "@/components/SourcesCard";
 import { inputCls } from "@/components/AuthForm";
 import { useToast } from "@/components/Toast";
-import { buttonClass, Card, Chip, PageHeader, Tabs } from "@/components/ui";
+import { buttonClass, PageHeader } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { PortalUsage } from "@/lib/types";
 import {
@@ -16,44 +14,22 @@ import {
   nearbyOf,
   effectiveCoverage,
   expandRoleVariants,
-  PORTAL_GROUPS,
   type ActiveFeeds,
   type FreshnessDays,
   type Portal,
-  type PortalTier,
   type SearchMode,
   type WorkMode,
 } from "@/lib/portals";
 import { Select } from "@/components/Select";
 import { useUrlParam } from "@/lib/useUrlParam";
 
-// The sites ApplyAlter fetches itself are listed (and switched on/off) in "Sites we search for you" above the
-// tabs, so the tabs are only the sites you search yourself. An old ?view=auto link falls back to the first tab.
-type PortalView = PortalTier;
-const PORTAL_VIEWS: readonly PortalView[] = ["precision", "basic", "onsite"];
+// Two parts: what we search for the user (the band, SourcesCard) and the sites they open themselves, each link
+// carrying their titles, cities and dates.
 const SEARCH_MODES: readonly SearchMode[] = ["all", "focused"];
 const WORK_MODES: readonly WorkMode[] = ["any", "remote", "hybrid"];
 
-/** Phones show this many site cards first (the full list is ~9 screens long there), then "Show all". */
-const PHONE_ROWS = 6;
-
-const VIEW_TABS: { id: PortalView; label: string; hint: string }[] = [
-  {
-    id: "precision",
-    label: "Smart Precision Ready",
-    hint: "Supports expanded OR variants, freshness & copyable Boolean queries — zero bot risk.",
-  },
-  {
-    id: "basic",
-    label: "Quick Keyword Sites",
-    hint: "Accepts clean role + city links. Use the variant buttons so spelling differences aren't missed.",
-  },
-  {
-    id: "onsite",
-    label: "Filter on Portal",
-    hint: "These sites use in-app dropdowns or profile matching instead of URL parameters.",
-  },
-];
+/** The sites shown first; the rest come with "Show more". Four rows of three. */
+const FIRST = 12;
 
 const today = () => new Date().toISOString().slice(0, 10);
 const storeKey = () => `portals-checked:${today()}`;
@@ -84,7 +60,8 @@ export default function PortalsPage() {
   const [experienceYears, setExperienceYears] = useState<number | null>(null);
 
   const [kw, setKw] = useState("");
-  const [city, setCity] = useState("");
+  // one box, several cities with commas between them
+  const [cityText, setCityText] = useState("");
   const [freshnessDays, setFreshnessDays] = useState<FreshnessDays>(7);
   const [workMode, setWorkMode] = useUrlParam<WorkMode>("work", "any", WORK_MODES);
   const [mode, setMode] = useUrlParam<SearchMode>("mode", "all", SEARCH_MODES);
@@ -95,10 +72,10 @@ export default function PortalsPage() {
   const [activeVariants, setActiveVariants] = useState<Set<string>>(new Set());
   const [customVariant, setCustomVariant] = useState("");
 
-  const [view, setView] = useUrlParam<PortalView>("view", "precision", PORTAL_VIEWS);
+  const [filters, setFilters] = useState(false);
   const [nameQuery, setNameQuery] = useState("");
   const [checked, setChecked] = useState<Set<string>>(new Set());
-  const [expandedQueries, setExpandedQueries] = useState<Set<string>>(new Set());
+  const [openRow, setOpenRow] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [active, setActive] = useState<ActiveFeeds | null>(null);
   // titles real posts used for the user's best matches (learned from their own jobs)
@@ -114,13 +91,8 @@ export default function PortalsPage() {
   const [autoOff, setAutoOff] = useState<string[]>([]);
   // also search the city's neighbours (Delhi with Gurgaon and Noida): on, since one job market has several names
   const [nearby, setNearby] = useState(true);
-  // "All my cities": every city from Settings in one go (on by default when there are two or more)
-  const [allCities, setAllCities] = useState(false);
-  const realCities = useMemo(() => cities.filter((c) => c.trim() && c.trim().toLowerCase() !== "remote"), [cities]);
-  const pickCity = (c: string) => {
-    setAllCities(false);
-    setCity(c);
-  };
+  const places = useMemo(() => cityText.split(",").map((c) => c.trim()).filter(Boolean), [cityText]);
+  const city = places[0] ?? "";
 
   useEffect(() => {
     setChecked(loadChecked());
@@ -131,7 +103,7 @@ export default function PortalsPage() {
         const cList = (cfg.search.locations || []).filter(Boolean);
         const skills = (cfg.search.skills || []).filter(Boolean);
         const firstKw = kList[0] || cfg.search.title_must_include?.[0] || skills[0] || "";
-        const firstCity = cList[0] || "";
+        const real = cList.filter((c) => c.trim() && c.trim().toLowerCase() !== "remote");
         const age = cfg.search.max_job_age_days;
 
         setKeywords(kList);
@@ -144,8 +116,7 @@ export default function PortalsPage() {
         if (typeof cfg.profile?.experience_years === "number") setUseExperienceFilter(true);
 
         setKw((v) => v || firstKw);
-        setCity((v) => v || firstCity);
-        if (cList.filter((c) => c.trim().toLowerCase() !== "remote").length >= 2) setAllCities(true);
+        setCityText((v) => v || (real.length ? real.join(", ") : cList[0] || ""));
         if (age <= 1) setFreshnessDays(1);
         else if (age <= 7) setFreshnessDays(7);
         else setFreshnessDays(30);
@@ -254,6 +225,14 @@ export default function PortalsPage() {
     setBaseRole(nextKw);
   }
 
+  // a press anywhere else closes the row that is open
+  useEffect(() => {
+    if (!openRow) return;
+    const close = (e: PointerEvent) => !(e.target as Element).closest?.(`[data-site="${openRow}"]`) && setOpenRow(null);
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [openRow]);
+
   function toggleVariant(term: string) {
     const k = term.toLowerCase();
     const isOff = choices.removed.some((x) => x.toLowerCase() === k);
@@ -291,16 +270,7 @@ export default function PortalsPage() {
     });
   }
 
-  function toggleQuery(id: string) {
-    setExpandedQueries((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
-
-  async function copyQuery(id: string, text: string) {
+  async function copyQuery(id: string, text: string, says = "Search copied. Paste it in the site's search box.") {
     try {
       await navigator.clipboard.writeText(text);
     } catch {
@@ -312,7 +282,7 @@ export default function PortalsPage() {
       ta.remove();
     }
     setCopiedId(id);
-    toast("Search query copied — paste into the portal anytime.", "success");
+    toast(says, "success");
     setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1600);
   }
 
@@ -323,30 +293,16 @@ export default function PortalsPage() {
     return kw.trim() ? [kw.trim()] : [];
   }, [allVariants, activeVariants, kw]);
 
-  const counts = useMemo(() => {
-    const all = PORTAL_GROUPS.flatMap((g) => g.portals);
-    return {
-      precision: all.filter((p) => p.tier === "precision").length,
-      basic: all.filter((p) => p.tier === "basic").length,
-      onsite: all.filter((p) => p.tier === "onsite" && cov(p) !== "in").length,
-    };
-  }, [cov]);
-
+  // every site we don't read ourselves (those are in the band above)
+  const mine = useMemo(() => ALL_PORTALS.filter((p) => cov(p) !== "in"), [cov]);
   const rows = useMemo(() => {
     const q = nameQuery.trim().toLowerCase();
-    return PORTAL_GROUPS.flatMap((g) => g.portals.map((p) => ({ p, group: g }))).filter(({ p }) => {
-      const cv = cov(p);
-      if (view === "onsite") {
-        if (p.tier !== "onsite" || cv === "in") return false;
-      } else {
-        if (p.tier !== view) return false;
-      }
-      return !q || p.name.toLowerCase().includes(q) || p.note.toLowerCase().includes(q);
-    })
+    return mine
+      .filter((p) => !q || p.name.toLowerCase().includes(q) || p.short.toLowerCase().includes(q))
       // the sites that have worked for this user first: most applied, then the best results from their searches
       // there (match % the extension saw), then best average match of saved jobs, then most saved
       .sort((a, b) => {
-        const ua = usage[a.p.id], ub = usage[b.p.id];
+        const ua = usage[a.id], ub = usage[b.id];
         if (!ua && !ub) return 0;
         if (!ua || !ub) return ua ? -1 : 1;
         return (
@@ -356,10 +312,9 @@ export default function PortalsPage() {
           ub.saved - ua.saved
         );
       });
-  }, [view, nameQuery, cov, usage]);
-
-  const mustCheck = useMemo(() => ALL_PORTALS.filter((p) => cov(p) !== "in"), [cov]);
-  const doneCount = mustCheck.filter((p) => checked.has(p.id)).length;
+  }, [mine, nameQuery, usage]);
+  const shown = allRows || nameQuery.trim() ? rows : rows.slice(0, FIRST);
+  const doneCount = mine.filter((p) => checked.has(p.id)).length;
   const precisionInput = useMemo(
     () => ({
       variants: effectiveVariants,
@@ -373,12 +328,11 @@ export default function PortalsPage() {
       experienceYears,
       useExperienceFilter,
       nearby,
-      cities: allCities ? realCities : [],
+      cities: places.length > 1 ? places : [],
     }),
     [
       nearby,
-      allCities,
-      realCities,
+      places,
       effectiveVariants,
       coreSkills,
       city,
@@ -392,515 +346,290 @@ export default function PortalsPage() {
     ],
   );
 
+  const off = new Set(choices.removed.map((x) => x.toLowerCase()));
+  const check = "inline-flex min-h-8 cursor-pointer items-center gap-2 text-[13px]";
+
+  function row(p: Portal) {
+    // this site's own titles first: the ones the user saved or applied to here (not ones switched off)
+    const u = usage[p.id];
+    const siteTitles = (u?.titles ?? []).filter((t) => !off.has(t.toLowerCase()));
+    const variants = [...siteTitles, ...effectiveVariants].filter((t, i, a) => a.findIndex((x) => x.toLowerCase() === t.toLowerCase()) === i);
+    const found = effectiveVariants.length > 0 ? buildPortalPrecision(p, { ...precisionInput, variants }) : null;
+    const query = p.tier === "precision" ? found?.query : "";
+    const done = checked.has(p.id);
+    const more = openRow === p.id;
+    const opened = () => mark(p.id, true);
+    return (
+      <li
+        key={p.id}
+        data-site={p.id}
+        className="relative min-w-0 border-t border-border"
+        onBlur={(e) => more && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget) && setOpenRow(null)}
+        onKeyDown={(e) => more && e.key === "Escape" && setOpenRow(null)}
+      >
+        <div className="group flex min-h-[68px] items-center gap-3">
+          <a
+            href={found?.url || p.home}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => {
+              opened();
+              // Naukri's link takes one title; its search box takes them all
+              if (p.id === "naukri" && query) void copyQuery(p.id, query, "Your titles are copied. Paste them in Naukri's search box.");
+            }}
+            className="focus-ring flex min-w-0 flex-1 items-center gap-3 rounded-[12px] py-2"
+          >
+            <span
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] text-[12px] font-bold text-white"
+              style={{ backgroundColor: p.color || "var(--deep)" }}
+              aria-hidden="true"
+            >
+              {p.logo || p.name.slice(0, 2).toUpperCase()}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[14px] font-semibold group-hover:underline">{p.name}</span>
+              <span className="block truncate text-[13px] text-muted">
+                {done ? (
+                  <span className="inline-flex items-center gap-1 text-success">
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" /> Opened today
+                  </span>
+                ) : u?.saved ? (
+                  `You saved ${u.saved} here${u.applied ? `, applied to ${u.applied}` : ""}`
+                ) : (
+                  p.short
+                )}
+              </span>
+            </span>
+            <span className="flex shrink-0 items-center gap-0.5 text-[13px] font-semibold">
+              Open <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </span>
+          </a>
+          <button
+            type="button"
+            onClick={() => setOpenRow(more ? null : p.id)}
+            aria-expanded={more}
+            aria-label={`More for ${p.name}`}
+            className="focus-ring -ml-2 grid h-9 w-8 shrink-0 place-items-center rounded-[8px] text-muted hover:bg-surface-2 hover:text-foreground"
+          >
+            <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+        {more && (
+          // over the rows under it, so nothing on the page moves
+          <div className="absolute inset-x-0 top-[calc(100%-4px)] z-20 space-y-3 rounded-[16px] border border-border bg-surface p-4 text-[13px] shadow-[var(--shadow-lg)]">
+            {(done || !!u?.saved) && <p className="text-muted">{p.short}</p>}
+            {u?.searches ? (
+              <p>
+                Your searches here: {u.results_match}% average match, {u.results_good} of {u.results_cards} jobs strong
+              </p>
+            ) : null}
+            {found?.variantLinks && found.variantLinks.length > 0 && (
+              <p className="flex flex-wrap gap-x-4 gap-y-1">
+                {found.variantLinks.map((v) => (
+                  <a key={v.label} href={v.url} target="_blank" rel="noopener noreferrer" onClick={opened} className="focus-ring rounded font-semibold hover:underline">
+                    {v.label} ↗
+                  </a>
+                ))}
+              </p>
+            )}
+            {query && p.id !== "naukri" && <p className="text-[12px] break-words text-muted select-all">{query}</p>}
+            <div className="flex flex-wrap items-center gap-2">
+              {query && (
+                <button type="button" onClick={() => copyQuery(p.id, query)} className={buttonClass("secondary", "sm")}>
+                  {copiedId === p.id ? <Check className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copiedId === p.id ? "Copied" : "Copy search"}
+                </button>
+              )}
+              <button type="button" onClick={() => mark(p.id, !done)} className={buttonClass("ghost", "sm")}>
+                {done ? "Not opened yet" : "Mark as opened"}
+              </button>
+            </div>
+          </div>
+        )}
+      </li>
+    );
+  }
+
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Job sources"
-        subtitle="Where your jobs come from: the sites we search for you every day, the ones you can search yourself with ready links, and your job-alert emails."
-      />
+    <div className="space-y-5">
+      <PageHeader title="Job sources" subtitle="We search for you every day. The sites below you open yourself." />
 
       <SourcesCard />
 
-      <h2 className="pt-2 text-[17px] font-semibold text-[var(--ink)]">Search more sites yourself</h2>
-
-      {/* Smart Precision Launchpad */}
-      <Card>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="flex items-center gap-2 text-base font-semibold">
-              <Sparkles className="h-4 w-4 text-accent" aria-hidden />
-              <span>Smart portal search builder</span>
-            </h2>
-            <p className="mt-0.5 text-xs text-muted">
-              Auto-expands spelling variants (so searching one title doesn&apos;t hide others). Open any portal below or copy its query.
-            </p>
-          </div>
-          <div className="inline-flex rounded-xl border border-border bg-surface-2 p-0.5">
-            <button
-              type="button"
-              onClick={() => setMode("all")}
-              className={`rounded-lg px-3 py-1 text-xs font-medium transition ${
-                mode === "all" ? "bg-surface text-foreground shadow-xs font-semibold" : "text-muted hover:text-foreground"
-              }`}
-            >
-              All Matches (Safe default)
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode("focused")}
-              className={`rounded-lg px-3 py-1 text-xs font-medium transition ${
-                mode === "focused" ? "bg-surface text-foreground shadow-xs font-semibold" : "text-muted hover:text-foreground"
-              }`}
-            >
-              Focused (Less noise)
-            </button>
-          </div>
-        </div>
-
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <label className="block">
-            <span className="mb-1.5 block text-xs font-medium text-muted">Target role / core skill</span>
-            <input
-              value={kw}
-              onChange={(e) => applyPrimaryRole(e.target.value)}
-              placeholder="e.g. React, Python, Marketing"
-              className={inputCls}
-              list="portal-kw"
-            />
-            <datalist id="portal-kw">
-              {keywords.map((x) => (
-                <option key={x} value={x} />
-              ))}
-            </datalist>
-          </label>
-
-          <label className="block">
-            <span className="mb-1.5 block text-xs font-medium text-muted">City (empty = anywhere)</span>
-            <input
-              value={city}
-              onChange={(e) => pickCity(e.target.value)}
-              placeholder="e.g. Bengaluru"
-              className={inputCls}
-              list="portal-city"
-            />
-            <datalist id="portal-city">
-              {cities.map((x) => (
-                <option key={x} value={x} />
-              ))}
-            </datalist>
-          </label>
-
-          <label className="block">
-            <span className="mb-1.5 block text-xs font-medium text-muted">Posted within</span>
-            <Select
-              value={freshnessDays}
-              onChange={(e) => setFreshnessDays(Number(e.target.value) as FreshnessDays)}
-              className={inputCls}
-            >
-              <option value={7}>Last 7 days (Recommended)</option>
-              <option value={1}>Last 24 hours (Daily repeat)</option>
-              <option value={30}>Last 30 days (Widest)</option>
-            </Select>
-          </label>
-
-          <label className="block">
-            <span className="mb-1.5 block text-xs font-medium text-muted">Work mode</span>
-            <Select
-              value={workMode}
-              onChange={(e) => setWorkMode(e.target.value as WorkMode)}
-              className={inputCls}
-            >
-              <option value="any">Any (Office / Hybrid / Remote)</option>
-              <option value="remote">Remote / WFH only</option>
-              <option value="hybrid">Hybrid</option>
-            </Select>
-          </label>
-        </div>
-
-        {(keywords.length > 0 || cities.length > 0) && (
-          <div className="mt-3 flex flex-wrap items-center gap-1.5">
-            {keywords.map((x) => (
-              <QuickChip key={`k-${x}`} active={kw.trim().toLowerCase() === x.toLowerCase()} onClick={() => applyPrimaryRole(x)}>
-                {x}
-              </QuickChip>
-            ))}
-            {cities.length > 0 && <span className="mx-1 h-4 w-px bg-border" />}
-            {realCities.length >= 2 && (
-              <QuickChip
-                active={allCities}
-                onClick={() => {
-                  setAllCities(true);
-                  setCity(realCities[0]);
-                }}
-              >
-                All my cities ({realCities.length})
-              </QuickChip>
+      <section className="card p-4 sm:p-5">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h2 className="text-[16px] font-semibold">Check yourself</h2>
+          <p className="text-[13px] text-muted tabular-nums">
+            {doneCount} of {mine.length} opened today
+            {doneCount > 0 && (
+              <button type="button" onClick={() => (setChecked(new Set()), saveChecked(new Set()))} className="focus-ring ml-2 rounded font-semibold text-foreground hover:underline">
+                Reset
+              </button>
             )}
-            {cities.map((x) => (
-              <QuickChip key={`c-${x}`} active={!allCities && city.trim().toLowerCase() === x.toLowerCase()} onClick={() => pickCity(x)}>
-                {x}
-              </QuickChip>
+          </p>
+        </div>
+
+        <div className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,0.8fr)_auto]">
+          <input value={kw} onChange={(e) => applyPrimaryRole(e.target.value)} placeholder="Role, like React Developer" aria-label="Role" className={inputCls} list="portal-kw" />
+          <datalist id="portal-kw">
+            {keywords.map((x) => (
+              <option key={x} value={x} />
             ))}
-            <QuickChip active={!allCities && !city.trim()} onClick={() => pickCity("")}>
-              Anywhere
-            </QuickChip>
-          </div>
+          </datalist>
+          <input
+            value={cityText}
+            onChange={(e) => setCityText(e.target.value)}
+            placeholder="Anywhere in India"
+            aria-label="Cities, with commas between them"
+            className={inputCls}
+            list="portal-city"
+          />
+          <datalist id="portal-city">
+            {cities.map((x) => (
+              <option key={x} value={x} />
+            ))}
+          </datalist>
+          <Select
+            value={freshnessDays}
+            onChange={(e) => setFreshnessDays(Number(e.target.value) as FreshnessDays)}
+            aria-label="Posted within"
+            className={inputCls}
+          >
+            <option value={1}>Last 24 hours</option>
+            <option value={7}>Last 7 days</option>
+            <option value={30}>Last 30 days</option>
+          </Select>
+          <button type="button" onClick={() => setFilters((v) => !v)} aria-expanded={filters} className={buttonClass("ghost", "md")}>
+            {filters ? "Fewer filters" : "More filters"}
+          </button>
+        </div>
+
+        {!filters && effectiveVariants.length > 1 && (
+          <p className="mt-2.5 truncate text-[13px] text-muted" title={effectiveVariants.join(", ")}>
+            Searches for {effectiveVariants.join(", ")}
+          </p>
         )}
 
-        {/* Included Role Variants (OR expansion) */}
-        <div className="mt-4 space-y-2.5 border-t border-border pt-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-medium text-muted">
-              Included variants (searched together with OR so no spelling variant is missed):
-            </span>
-            <div className="flex flex-wrap items-center gap-4 text-xs text-muted">
-              <label className="inline-flex cursor-pointer items-center gap-1.5">
-                <input
-                  type="checkbox"
-                  checked={excludeNoise}
-                  onChange={(e) => setExcludeNoise(e.target.checked)}
-                  className="h-3.5 w-3.5 accent-current"
-                />
-                <span>Hide wrong-level titles (Senior, Intern…)</span>
+        {filters && (
+          <div className="mt-4 space-y-4 border-t border-border pt-4">
+            <div>
+              <p className="text-[13px] font-semibold">Job titles in this search</p>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                {allVariants.map((term) => {
+                  const on = activeVariants.has(term);
+                  const own = choices.added.some((x) => x.toLowerCase() === term.toLowerCase());
+                  return (
+                    <span key={term} className="inline-flex items-center">
+                      <button
+                        type="button"
+                        onClick={() => toggleVariant(term)}
+                        aria-pressed={on}
+                        className={`focus-ring rounded-full border px-3 py-1.5 text-[13px] font-medium transition ${
+                          on ? "border-transparent bg-[var(--deep)] text-white" : "border-border text-muted hover:text-foreground"
+                        }`}
+                      >
+                        {term}
+                      </button>
+                      {own && (
+                        <button
+                          type="button"
+                          onClick={() => removeCustomVariant(term)}
+                          aria-label={`Delete ${term}`}
+                          className="focus-ring ml-0.5 grid h-7 w-6 place-items-center rounded-full text-[13px] text-muted hover:text-foreground"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </span>
+                  );
+                })}
+                {suggested.map((t) => (
+                  <button
+                    key={`s-${t}`}
+                    type="button"
+                    onClick={() => addSuggested(t)}
+                    title="From jobs you saved"
+                    className="focus-ring rounded-full border border-dashed border-border-strong px-3 py-1.5 text-[13px] font-medium text-muted hover:text-foreground"
+                  >
+                    + {t}
+                  </button>
+                ))}
+                <form onSubmit={addCustomVariant}>
+                  <input
+                    value={customVariant}
+                    onChange={(e) => setCustomVariant(e.target.value)}
+                    placeholder="Add a title"
+                    aria-label="Add a title"
+                    className="focus-ring h-[34px] w-36 rounded-full border border-dashed border-border-strong bg-transparent px-3 text-[13px] placeholder:text-muted"
+                  />
+                </form>
+              </div>
+              {autoOff.length > 0 && (
+                <p className="mt-2 text-[13px] text-muted" role="status">
+                  Switched off <b className="font-semibold text-foreground">{autoOff.join(", ")}</b>: you skipped several of
+                  {autoOff.length === 1 ? " its" : " their"} jobs and saved none. Press {autoOff.length === 1 ? "it" : "them"} to switch back on.
+                  <button type="button" onClick={() => setAutoOff([])} className="focus-ring ml-1.5 rounded font-semibold text-foreground hover:underline">
+                    OK
+                  </button>
+                </p>
+              )}
+              {aiState === "loading" && (
+                <p className="mt-2 text-[13px] text-muted" aria-live="polite">
+                  Finding the titles employers use for your profile…
+                </p>
+              )}
+            </div>
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:max-w-[620px]">
+              <Select value={workMode} onChange={(e) => setWorkMode(e.target.value as WorkMode)} aria-label="Work mode" className={inputCls}>
+                <option value="any">Office, hybrid or remote</option>
+                <option value="remote">Remote only</option>
+                <option value="hybrid">Hybrid</option>
+              </Select>
+              <Select value={mode} onChange={(e) => setMode(e.target.value as SearchMode)} aria-label="How many results" className={inputCls}>
+                <option value="all">Every job with these titles</option>
+                <option value="focused">Only jobs that name my skills too</option>
+              </Select>
+            </div>
+            <div className="flex flex-wrap gap-x-6 gap-y-1">
+              <label className={check}>
+                <input type="checkbox" checked={excludeNoise} onChange={(e) => setExcludeNoise(e.target.checked)} className="h-4 w-4 accent-current" />
+                Hide wrong-level titles (Senior, Intern…)
               </label>
               {nearbyOf(city).length > 0 && workMode !== "remote" && (
-                <label className="inline-flex cursor-pointer items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    checked={nearby}
-                    onChange={(e) => setNearby(e.target.checked)}
-                    className="h-3.5 w-3.5 accent-current"
-                  />
-                  <span>Nearby areas ({nearbyOf(city).slice(0, 3).join(", ")})</span>
+                <label className={check}>
+                  <input type="checkbox" checked={nearby} onChange={(e) => setNearby(e.target.checked)} className="h-4 w-4 accent-current" />
+                  Nearby areas ({nearbyOf(city).slice(0, 3).join(", ")})
                 </label>
               )}
               {typeof experienceYears === "number" && (
-                <label className="inline-flex cursor-pointer items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    checked={useExperienceFilter}
-                    onChange={(e) => setUseExperienceFilter(e.target.checked)}
-                    className="h-3.5 w-3.5 accent-current"
-                  />
-                  <span>Match experience ({experienceYears} yrs)</span>
+                <label className={check}>
+                  <input type="checkbox" checked={useExperienceFilter} onChange={(e) => setUseExperienceFilter(e.target.checked)} className="h-4 w-4 accent-current" />
+                  Match my experience ({experienceYears} {experienceYears === 1 ? "year" : "years"})
                 </label>
               )}
             </div>
           </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            {allVariants.map((term) => {
-              const on = activeVariants.has(term);
-              const own = choices.added.some((x) => x.toLowerCase() === term.toLowerCase());
-              return (
-                <span key={term} className="inline-flex items-center">
-                  <button
-                    type="button"
-                    onClick={() => toggleVariant(term)}
-                    aria-pressed={on}
-                    className={`focus-ring rounded-full border px-2.5 py-1 text-xs font-medium transition ${
-                      on
-                        ? "border-foreground/70 bg-foreground text-background"
-                        : "border-border bg-surface text-muted hover:text-foreground"
-                    }`}
-                  >
-                    {on ? `✓ ${term}` : `+ ${term}`}
-                  </button>
-                  {own && (
-                    <button
-                      type="button"
-                      onClick={() => removeCustomVariant(term)}
-                      aria-label={`Delete ${term}`}
-                      title="Delete this title"
-                      className="focus-ring ml-0.5 grid h-5 w-5 place-items-center rounded-full text-xs text-muted hover:bg-panel hover:text-foreground"
-                    >
-                      ×
-                    </button>
-                  )}
-                </span>
-              );
-            })}
-            <form onSubmit={addCustomVariant} className="inline-flex items-center gap-1">
-              <input
-                value={customVariant}
-                onChange={(e) => setCustomVariant(e.target.value)}
-                placeholder="+ Add variant"
-                className="focus-ring h-7 w-32 rounded-full border border-dashed border-border bg-background px-2.5 text-xs placeholder:text-muted"
-              />
-            </form>
-          </div>
-
-          {suggested.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-muted">From jobs you saved:</span>
-              {suggested.map((t) => (
-                <button
-                  key={`s-${t}`}
-                  type="button"
-                  onClick={() => addSuggested(t)}
-                  className="focus-ring rounded-full border border-dashed border-border px-2.5 py-1 text-xs font-medium text-muted hover:border-foreground/40 hover:text-foreground"
-                >
-                  + {t}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {autoOff.length > 0 && (
-            <p className="text-xs text-muted" role="status">
-              Switched off <b className="font-medium text-foreground">{autoOff.join(", ")}</b>: you skipped several of
-              {autoOff.length === 1 ? " its" : " their"} jobs and saved none. Switch {autoOff.length === 1 ? "it" : "them"} back on any time.
-              <button type="button" onClick={() => setAutoOff([])} className="ml-1.5 font-medium text-foreground underline underline-offset-2">
-                OK
-              </button>
-            </p>
-          )}
-
-          <p className="text-xs text-muted" aria-live="polite">
-            {aiState === "loading"
-              ? "Finding the titles employers use for your profile…"
-              : aiTitles.length
-                ? "Includes the titles employers use for your profile (worked out by AI from your roles and skills). Your switches are saved."
-                : "Switch titles on or off, or add your own: your choice is saved for next time."}
-          </p>
-          <p className="text-xs font-medium text-success">
-            {mode === "all"
-              ? "All Matches mode uses OR expansion only with zero strict AND gates — highest recall."
-              : "Focused mode tightens results with core skills from your settings + exclusions."}
-          </p>
-        </div>
-      </Card>
-
-      {/* Portal Tabs & Search */}
-      <section className="space-y-4">
-        <Tabs
-          label="Portal support tiers"
-          value={view}
-          onChange={setView}
-          tabs={VIEW_TABS.map((t) => ({
-            id: t.id,
-            label: `${t.label} (${counts[t.id]})`,
-          }))}
-        />
-
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="relative min-w-[220px] flex-1 max-w-md">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted" />
-            <input
-              value={nameQuery}
-              onChange={(e) => setNameQuery(e.target.value)}
-              placeholder="Find a portal"
-              className="focus-ring h-9 w-full rounded-xl border border-border bg-surface pr-3 pl-9 text-sm placeholder:text-muted"
-            />
-          </div>
-
-          {mustCheck.length > 0 && (
-            <div className="flex items-center gap-2.5 text-xs text-muted">
-              <span className="h-1.5 w-20 overflow-hidden rounded-full bg-surface-2">
-                <span
-                  className="block h-full rounded-full bg-success transition-all"
-                  style={{ width: `${Math.round((doneCount / mustCheck.length) * 100)}%` }}
-                />
-              </span>
-              <span className="tabular-nums">
-                <b className="font-semibold text-foreground">{doneCount}</b>/{mustCheck.length} checked today
-              </span>
-              {checked.size > 0 && (
-                <button
-                  type="button"
-                  onClick={() => (setChecked(new Set()), saveChecked(new Set()))}
-                  className="underline hover:text-foreground"
-                >
-                  Reset
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-
-        <p className="text-[13px] text-muted">{VIEW_TABS.find((t) => t.id === view)?.hint}</p>
-
-        {rows.length === 0 ? (
-          <p className="card border-dashed px-5 py-8 text-center text-sm text-muted shadow-none">
-            No portals match your filter.
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
-            {rows.map(({ p }, i) => {
-              const cv = cov(p);
-              // this site's own titles first: the ones the user saved or applied to here (not ones switched off)
-              const off = new Set(choices.removed.map((x) => x.toLowerCase()));
-              const siteTitles = (usage[p.id]?.titles ?? []).filter((t) => !off.has(t.toLowerCase()));
-              const siteVariants = siteTitles.length
-                ? [...siteTitles, ...effectiveVariants].filter((t, i, a) => a.findIndex((x) => x.toLowerCase() === t.toLowerCase()) === i)
-                : effectiveVariants;
-              const precision =
-                effectiveVariants.length > 0
-                  ? buildPortalPrecision(p, siteTitles.length ? { ...precisionInput, variants: siteVariants } : precisionInput)
-                  : null;
-              const href = precision?.url || p.home;
-              const done = checked.has(p.id);
-              const showQ = expandedQueries.has(p.id);
-              const hasPrecisionQuery = p.tier === "precision" && !!precision?.query;
-
-              return (
-                <article
-                  key={p.id}
-                  className={`card flex flex-col justify-between gap-3.5 p-4 transition sm:p-5 ${
-                    done ? "opacity-75" : ""
-                  } ${i >= PHONE_ROWS && !allRows ? "max-md:hidden" : ""}`}
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <span
-                          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xs font-bold text-white"
-                          style={{ backgroundColor: p.color || "var(--deep)" }}
-                          aria-hidden
-                        >
-                          {p.logo || p.name.slice(0, 2).toUpperCase()}
-                        </span>
-                        <div className="min-w-0">
-                          <h3 className={`truncate text-sm font-semibold ${done ? "line-through text-muted" : ""}`}>
-                            {p.name}
-                          </h3>
-                          <p className="mt-0.5 line-clamp-2 text-xs text-muted">{p.note}</p>
-                          {usage[p.id]?.searches ? (
-                            <p
-                              className={`mt-1 text-[11.5px] font-semibold ${
-                                (usage[p.id].results_match ?? 0) >= 60 ? "text-[var(--gdark)]" : "text-muted"
-                              }`}
-                              title="From the match % the extension showed on your search pages here, last 30 days"
-                            >
-                              Your searches here: {usage[p.id].results_match}% avg match · {usage[p.id].results_good} of{" "}
-                              {usage[p.id].results_cards} jobs strong ({usage[p.id].searches} search{usage[p.id].searches === 1 ? "" : "es"})
-                            </p>
-                          ) : null}
-                          {usage[p.id] && usage[p.id].saved > 0 && (
-                            <p className="mt-1 text-[11.5px] font-semibold text-[var(--gdark)]">
-                              You saved {usage[p.id].saved} here
-                              {usage[p.id].applied ? ` · applied to ${usage[p.id].applied}` : ""}
-                              {usage[p.id].avg_score !== null ? ` · avg match ${usage[p.id].avg_score}%` : ""}
-                              {siteTitles.length > 0 && p.tier === "precision" ? ` · searches “${siteTitles[0]}” first` : ""}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                      <Chip tone={cv === "in" ? "good" : p.tier === "precision" ? "good" : "neutral"}>
-                        {cv === "in"
-                          ? "Auto-fetched"
-                          : p.tier === "precision"
-                            ? p.id === "naukri"
-                              ? "Filters + Copy"
-                              : "Precision Ready"
-                            : p.tier === "basic"
-                              ? "Keyword links"
-                              : "Filter on site"}
-                      </Chip>
-                    </div>
-
-                    {precision && precision.paramsSummary.length > 0 && p.tier === "precision" && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {precision.paramsSummary.map((tag) => (
-                          <span
-                            key={tag}
-                            className="rounded-lg border border-border bg-surface-2/70 px-2.5 py-0.5 text-[11px] font-medium text-foreground"
-                          >
-                            {tag}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-
-                    {precision?.variantLinks && precision.variantLinks.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                        <span className="text-[11px] text-muted">Also open:</span>
-                        {precision.variantLinks.map((v) => (
-                          <a
-                            key={v.label}
-                            href={v.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={() => cv !== "in" && mark(p.id, true)}
-                            className="focus-ring rounded-full border border-border bg-surface-2/50 px-2.5 py-0.5 text-[11.5px] font-medium transition hover:border-foreground/50"
-                          >
-                            {v.label} ↗
-                          </a>
-                        ))}
-                      </div>
-                    )}
-
-                    {hasPrecisionQuery && showQ && (
-                      <div className="rounded-xl border border-border bg-surface-2/70 p-2.5 font-mono text-[11.5px] break-words select-all">
-                        {precision!.query}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <a
-                        href={href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={() => cv !== "in" && mark(p.id, true)}
-                        className={buttonClass(p.tier === "precision" ? "primary" : "secondary", "sm")}
-                      >
-                        {precision ? <Search className="h-3.5 w-3.5" /> : <ExternalLink className="h-3.5 w-3.5" />}
-                        {precision ? "Open Search" : "Open Site"}
-                      </a>
-
-                      {hasPrecisionQuery && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => copyQuery(p.id, precision!.query)}
-                            className={buttonClass("secondary", "sm")}
-                          >
-                            {copiedId === p.id ? <Check className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5" />}
-                            {copiedId === p.id ? "Copied" : "Copy query"}
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => toggleQuery(p.id)}
-                            aria-expanded={showQ}
-                            className="inline-flex items-center gap-1 px-1.5 py-1 text-xs text-muted hover:text-foreground"
-                          >
-                            <span>{showQ ? "Hide" : "View"}</span>
-                            <ChevronDown className={`h-3 w-3 transition-transform ${showQ ? "rotate-180" : ""}`} />
-                          </button>
-                        </>
-                      )}
-                    </div>
-
-                    {cv !== "in" && (
-                      <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted">
-                        <input
-                          type="checkbox"
-                          checked={done}
-                          onChange={(e) => mark(p.id, e.target.checked)}
-                          className="h-4 w-4 accent-current"
-                          aria-label={`Checked ${p.name} today`}
-                        />
-                        <span>Done</span>
-                      </label>
-                    )}
-                  </div>
-                </article>
-              );
-            })}
-          </div>
         )}
-        {rows.length > PHONE_ROWS && !allRows && (
-          <button type="button" onClick={() => setAllRows(true)} className={buttonClass("secondary", "md", "w-full md:hidden")}>
-            Show all {rows.length} sites
-          </button>
+
+        {allRows && (
+          <input
+            value={nameQuery}
+            onChange={(e) => setNameQuery(e.target.value)}
+            placeholder="Find a site"
+            aria-label="Find a site"
+            className={`${inputCls} mt-4 sm:max-w-[280px]`}
+          />
+        )}
+        <ul className="mt-4 grid grid-cols-1 items-start gap-x-7 md:grid-cols-2 xl:grid-cols-3">{shown.map(row)}</ul>
+        {rows.length === 0 && <p className="border-t border-border py-6 text-center text-[14px] text-muted">No site with that name.</p>}
+        {mine.length > FIRST && !nameQuery.trim() && (
+          <div className="border-t border-border pt-3 text-center">
+            <button type="button" onClick={() => setAllRows((v) => !v)} className={buttonClass("ghost", "sm")}>
+              {allRows ? "Show fewer sites" : `Show ${mine.length - FIRST} more sites`}
+            </button>
+          </div>
         )}
       </section>
-
-      <Accordion id="alerts" icon={<Inbox />} title="Import job-alert emails" desc="Naukri, LinkedIn and Indeed alerts">
-        <AlertImport />
-      </Accordion>
-
-      <p className="text-xs text-muted">
-        Tip: When you open any listing from these links, open the ApplyAlter Chrome extension to score your
-        resume match, highlight jobs you already applied to or skipped, tailor your resume PDF, and autofill forms.
-      </p>
     </div>
-  );
-}
-
-function QuickChip({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`focus-ring rounded-full border px-3 py-1 text-xs font-medium transition ${
-        active ? "border-foreground/60 bg-surface-2 text-foreground" : "border-border text-muted hover:text-foreground"
-      }`}
-    >
-      {children}
-    </button>
   );
 }

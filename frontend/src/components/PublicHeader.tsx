@@ -36,7 +36,7 @@ const DEFAULT_TOOL_LINKS: MenuLink[] = [
   { href: "/linkedin-profile-checker", label: "Profile Checker", note: "Score LinkedIn & Naukri" },
   { href: "/fake-job-checker", label: "Fake Job Checker", note: "Spot scam & red flags" },
   { href: "/resume-score", label: "Resume Score", note: "Benchmark vs real JDs" },
-  { href: "/chrome-extension", label: "Chrome Extension", note: "LinkedIn, Naukri & Workday autofill" },
+  { href: "/chrome-extension", label: "Chrome Extension", note: "LinkedIn, Indeed & Workday autofill" },
 ].map((t) => ({ ...t, icon: iconForHref(t.href) }));
 
 const DEFAULT_LEARN_LINKS: MenuLink[] = [
@@ -117,19 +117,19 @@ function mapCmsNav(items: CmsNavItem[], group: CmsNavItem["menu_group"]): MenuLi
 function MenuItemRow({ item, pathname, onSelect }: { item: MenuLink; pathname: string; onSelect: () => void }) {
   const active = isItemActive(pathname, item);
   return (
-    <Link
+    <Link prefetch={false}
       href={item.href}
       role="menuitem"
       target={item.newTab ? "_blank" : undefined}
       rel={item.newTab ? "noopener noreferrer" : undefined}
       aria-current={active ? "page" : undefined}
       onClick={onSelect}
-      className={`focus-ring flex items-start gap-3 rounded-[10px] px-3 py-2 transition hover:bg-[var(--mint)] ${active ? "bg-[var(--mint)]/60" : ""}`}
+      className={`focus-ring flex items-start gap-3 rounded-[12px] px-3 py-2 transition hover:bg-[var(--mint)] ${active ? "bg-[var(--mint)]/60" : ""}`}
     >
       {item.icon && <span className="mt-0.5 shrink-0 text-[var(--accent)]">{item.icon}</span>}
       <span className="min-w-0">
-        <span className="block text-[14.5px] leading-5 font-semibold text-[var(--foreground)]">{item.label}</span>
-        {item.note && <span className="block text-[12.5px] leading-[18px] text-muted">{item.note}</span>}
+        <span className="block text-[15px] leading-5 font-semibold text-[var(--foreground)]">{item.label}</span>
+        {item.note && <span className="block text-[13px] leading-[18px] text-muted">{item.note}</span>}
       </span>
     </Link>
   );
@@ -177,7 +177,7 @@ function MegaMenu({ label, open, active, groups, footer, pathname, onToggle, onS
         <div
           role="menu"
           aria-label={label}
-          className="absolute top-[calc(100%+21px)] left-1/2 z-10 w-[500px] -translate-x-1/2 overflow-hidden rounded-[14px] border border-[var(--line)] bg-[var(--surface)]"
+          className="absolute top-[calc(100%+21px)] left-1/2 z-10 w-[500px] -translate-x-1/2 overflow-hidden rounded-[16px] border border-[var(--line)] bg-[var(--surface)]"
           style={{ boxShadow: "var(--shadow-lg)" }}
         >
           <div className="grid grid-cols-2 gap-x-2 p-3 pt-4">
@@ -193,14 +193,14 @@ function MegaMenu({ label, open, active, groups, footer, pathname, onToggle, onS
             ))}
           </div>
           {footer && (
-            <Link
+            <Link prefetch={false}
               href={footer.href}
               role="menuitem"
               onClick={onSelect}
               className="focus-ring flex items-center gap-3 border-t border-[var(--line)] px-6 py-3.5 transition hover:bg-[var(--mint)]"
             >
               <span className="shrink-0 text-[var(--accent)]">{footer.icon}</span>
-              <span className="min-w-0 flex-1 truncate text-[13.5px] text-muted">
+              <span className="min-w-0 flex-1 truncate text-[14px] text-muted">
                 <b className="text-[14px] font-semibold text-[var(--foreground)]">{footer.label}</b>
                 {footer.note ? ` — ${footer.note}` : ""}
               </span>
@@ -315,7 +315,7 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
   }
 
   const navTabCls = (on: boolean) =>
-    `focus-ring inline-flex cursor-pointer items-center gap-1 rounded-lg px-1.5 py-1.5 text-[15px] font-medium whitespace-nowrap transition ${
+    `focus-ring inline-flex cursor-pointer items-center gap-1 rounded-[8px] px-1.5 py-1.5 text-[15px] font-medium whitespace-nowrap transition ${
       on ? "text-[var(--accent)]" : "text-body hover:text-[var(--foreground)]"
     }`;
 
@@ -323,10 +323,10 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
     <header className="sticky top-0 z-40 border-b border-[var(--line)]/80 bg-[var(--background)]/92 backdrop-blur-md supports-[backdrop-filter]:bg-[var(--background)]/85">
       {/* Three columns with equal sides, so the menu sits in the true middle whatever the logo and buttons measure. */}
       <div className={`mx-auto flex min-h-[60px] items-center justify-between gap-3 py-2.5 sm:min-h-[72px] sm:gap-6 sm:py-3.5 lg:grid lg:min-h-[78px] lg:grid-cols-[1fr_auto_1fr] lg:py-4 ${containerCls}`}>
-        <Link
+        <Link prefetch={false}
           href="/"
           onClick={handleLogoClick}
-          className="focus-ring flex w-fit shrink-0 items-center rounded-lg transition hover:opacity-85"
+          className="focus-ring flex w-fit shrink-0 items-center rounded-[8px] transition hover:opacity-85"
           aria-label={`${brandName} home`}
         >
           <BrandLockup brandName={brandName} variant="light" iconSize={34} textClassName="text-[20px] tracking-[-0.02em]" />
@@ -349,7 +349,7 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
           {mainLinks.map((item) => {
             const activeMain = isItemActive(pathname, item);
             return (
-              <Link
+              <Link prefetch={false}
                 key={`${item.href}-${item.label}`}
                 href={item.href}
                 target={item.newTab ? "_blank" : undefined}
@@ -377,9 +377,9 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
 
         <div className="flex shrink-0 items-center gap-2.5 justify-self-end">
           <div className="hidden lg:flex lg:items-center lg:gap-4">
-            <Link
+            <Link prefetch={false}
               href="/login"
-              className="focus-ring inline-flex items-center justify-center rounded-[10px] px-2.5 py-2 text-[15px] font-medium whitespace-nowrap text-[var(--foreground)] transition hover:bg-[var(--mint)]/60"
+              className="focus-ring inline-flex items-center justify-center rounded-[12px] px-2.5 py-2 text-[15px] font-medium whitespace-nowrap text-[var(--foreground)] transition hover:bg-[var(--mint)]/60"
             >
               Log in
             </Link>
@@ -389,7 +389,7 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
               href={CHROME_STORE_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="focus-ring inline-flex items-center justify-center gap-2 rounded-[10px] bg-[var(--green)] px-4 py-3 text-[15px] whitespace-nowrap font-semibold text-white transition hover:bg-[var(--green-hover)]"
+              className="focus-ring inline-flex items-center justify-center gap-2 rounded-[12px] bg-[var(--green)] px-4 py-3 text-[15px] whitespace-nowrap font-semibold text-white transition hover:bg-[var(--green-hover)]"
             >
               <Chrome className="h-[17px] w-[17px] shrink-0" aria-hidden />
               Add to Chrome
@@ -427,7 +427,7 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
             }`}
           >
             <div className="flex min-h-[60px] shrink-0 items-center justify-between gap-3 border-b border-[var(--line)] px-4 pt-[env(safe-area-inset-top)] sm:min-h-[72px] sm:px-5">
-              <BrandLockup brandName={brandName} variant="light" iconSize={30} textClassName="text-[18px] tracking-[-0.02em]" />
+              <BrandLockup brandName={brandName} variant="light" iconSize={30} textClassName="text-[20px] tracking-[-0.02em]" />
               <button
                 type="button"
                 onClick={() => setMenuOpen(false)}
@@ -462,12 +462,12 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
                           {toolLinks.map((item) => {
                             const activeItem = isItemActive(pathname, item);
                             return (
-                              <Link
+                              <Link prefetch={false}
                                 key={`${item.href}-${item.label}`}
                                 href={item.href}
                                 aria-current={activeItem ? "page" : undefined}
                                 onClick={() => setMenuOpen(false)}
-                                className={`focus-ring flex min-h-[44px] items-center gap-3 rounded-lg px-2.5 py-2 text-[15px] transition ${
+                                className={`focus-ring flex min-h-[44px] items-center gap-3 rounded-[8px] px-2.5 py-2 text-[15px] transition ${
                                   activeItem
                                     ? "bg-surface-2 font-semibold text-foreground"
                                     : "text-muted hover:bg-surface-2/50 hover:text-foreground"
@@ -486,7 +486,7 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
                   {mainLinks.map((item) => {
                     const activeMain = isItemActive(pathname, item);
                     return (
-                      <Link
+                      <Link prefetch={false}
                         key={`${item.href}-${item.label}`}
                         href={item.href}
                         target={item.newTab ? "_blank" : undefined}
@@ -533,12 +533,12 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
                                 {group.items.map((item) => {
                                   const activeItem = isItemActive(pathname, item);
                                   return (
-                                    <Link
+                                    <Link prefetch={false}
                                       key={`${item.href}-${item.label}`}
                                       href={item.href}
                                       aria-current={activeItem ? "page" : undefined}
                                       onClick={() => setMenuOpen(false)}
-                                      className={`focus-ring flex min-h-[44px] items-center rounded-lg px-2 py-1.5 text-[15px] transition ${
+                                      className={`focus-ring flex min-h-[44px] items-center rounded-[8px] px-2 py-1.5 text-[15px] transition ${
                                         activeItem
                                           ? "bg-surface-2 font-semibold text-foreground"
                                           : "text-muted hover:bg-surface-2/50 hover:text-foreground"
@@ -560,14 +560,14 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
                 {/* Account CTA directly below links */}
                 <div className="mt-auto border-t border-border/70 pt-4">
                   <div className="grid grid-cols-2 gap-2.5">
-                    <Link
+                    <Link prefetch={false}
                       href="/login"
                       onClick={() => setMenuOpen(false)}
                       className="focus-ring inline-flex min-h-[48px] items-center justify-center rounded-[12px] border-[1.5px] border-[var(--line)] bg-surface text-sm font-semibold text-foreground transition hover:bg-surface-2"
                     >
                       Log in
                     </Link>
-                    <Link
+                    <Link prefetch={false}
                       href="/signup"
                       onClick={() => setMenuOpen(false)}
                       className="focus-ring inline-flex min-h-[48px] items-center justify-center rounded-[12px] bg-[var(--green)] text-sm font-semibold text-white transition hover:bg-[var(--green-hover)]"

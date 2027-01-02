@@ -40,8 +40,7 @@ from . import feedback  # noqa: E402 - the router is included below
 from . import referral  # noqa: E402 - invite-a-friend bonus; router included below
 from . import auto_emails  # noqa: E402 - admin-written emails; router included below
 from . import activity  # noqa: E402 - what signed-in people do (admin Users -> Activity); router included below
-from .apply_ready import followups as ar_followups, routes as ar_routes, routes_work as ar_routes_work  # Auto apply
-from . import account, contact_email, mail_send, admin_api, apply, paths, alerts, billing, coins, db, email_otp, market, notify, errors, followup, social, funnel, interview, jobpage, liveness, oauth, pdf, resume_builder, resume_check, mailer, people, personalize, pipeline, platform_settings, routes_apply, routes_mail, routes_profile, routes_public, routes_talent, routes_tools, runs, scheduler, security, seo_jobs, seo_routes, sms_otp, trust, geo
+from . import roles as job_roles, account, contact_email, mail_send, outreach, admin_api, apply, paths, alerts, billing, coins, db, email_otp, market, notify, errors, followup, social, funnel, interview, jobpage, liveness, oauth, pdf, resume_builder, resume_check, mailer, people, personalize, pipeline, platform_settings, routes_apply, routes_mail, routes_profile, routes_public, routes_talent, routes_tools, runs, scheduler, security, seo_jobs, seo_routes, site_refresh, sms_otp, trust, geo
 from .account import AccountError
 from .config import ConfigError, blank_template_search, search_ready
 from .deps import COOKIE, admin_cost_fields, current_user, get_conn, soft_user
@@ -70,7 +69,7 @@ from .writer import (
     tailor_resume_verified,
     tailored_skill_match,
     write_application,
-    write_connection_note,
+    write_connection_note, write_linkedin_answer,
     write_cover_letter,
     write_hr_email,
 )
@@ -152,8 +151,7 @@ app.include_router(feedback.router)
 app.include_router(referral.router)
 app.include_router(auto_emails.router)
 app.include_router(activity.router)
-app.include_router(ar_routes.router)
-app.include_router(ar_routes_work.router)
+app.include_router(outreach.router)
 
 
 def _request_info(request: Request) -> dict:
@@ -181,6 +179,7 @@ async def remember_request(request: Request, call_next):
                 activity.note_login(info["user_id"], path, res.headers.getlist("set-cookie"))
         except Exception:  # noqa: BLE001 - never let analytics break a request
             log.exception("activity note failed")
+        site_refresh.after_request(request.method, request.url.path, res.status_code)
         # Clear any stale/invalid session cookie on 401 so Next.js middleware won't bounce /login back to /dashboard.
         if res.status_code == 401 and request.cookies.get(COOKIE):
             res.delete_cookie(COOKIE, path="/")
@@ -329,7 +328,6 @@ def cron_daily(request: Request):
         for name, fn in (("cron daily run", scheduler.tick), ("cron pause notices", scheduler.send_pause_notices),
                          ("cron coin reminders", scheduler.send_coin_reminders),
                          ("cron auto emails", auto_emails.run_due),
-                         ("cron auto apply follow-ups", ar_followups.tick),
                          ("cron email queue", mailer.flush_queue)):
             try:
                 fn()
@@ -488,6 +486,11 @@ class SignupBody(BaseModel):
     email_sure: bool | None = None  # False = may ask "did you mean gmail.com?", True = they said it's right, None = can't ask
 
 
+class EmailCheckBody(BaseModel):
+    email: str = Field(max_length=254)
+    email_sure: bool | None = None  # as in SignupBody
+
+
 class LoginBody(BaseModel):
     email: str = Field(max_length=254)
     password: str = Field(max_length=200)
@@ -549,13 +552,29 @@ def _me(conn, uid: int) -> dict:
             # sparks still owed from an AI action that cost more than the balance (paid back from daily sparks)
             "coins_owed": coins.owed(conn, uid),
             "interview_prep_enabled": bool(plat.get("interview_prep_enabled")),
-            "apply_ready": ar_routes.allowed(conn, u["role"]),  # Auto apply is open for this person
+            "linkedin_tools": bool(plat.get("linkedin_tools")),
             # the extension paints itself in the site's colour variant (Admin -> Email & site -> Brand theme)
             "brand_palette": plat.get("brand_palette") or "",
             # for the extension: what each AI button costs, today's spend, and daily gift status
             "coin_rates": coins.config(conn)["rates"],
             "coins_spent_today": coins.spent_today(conn, uid),
             "daily_coins": None if u["role"] == "admin" else coins.daily_status(conn, uid)}
+
+
+# "Does this email have an account?", asked by the log-in form. Many people share one address (mobile networks, offices),
+# so it is roomy for them and still far too slow for working through a list of emails.
+EMAIL_CHECK_LIMITER = LoginLimiter(max_fails=40, message="Too many tries from your network. Try again in 15 minutes.")
+
+
+@app.post("/api/auth/email-check")
+def email_check_step(body: EmailCheckBody, request: Request, conn=Depends(get_conn)):
+    ip = _client(request)
+    EMAIL_CHECK_LIMITER.check(ip)
+    EMAIL_CHECK_LIMITER.fail(ip)
+    try:
+        return {"account": account.login_step(conn, body.email, email_sure=body.email_sure)}
+    except AccountError as e:
+        raise HTTPException(400, str(e)) from e
 
 
 @app.post("/api/auth/signup")
@@ -1309,6 +1328,17 @@ def job_counts(uid: int = Depends(soft_user), conn=Depends(get_conn)):
     return {"counts": counts, "total": sum(counts.values())}
 
 
+@app.get("/api/jobs/start-list")
+def job_start_list(uid: int = Depends(soft_user), conn=Depends(get_conn)):
+    """The jobs "Start" goes through one by one, best first, with the user's roles and how many jobs each has
+    (dashboard.start_list). Declared before /api/jobs/{job_id}, as "counts" is."""
+    from . import dashboard
+
+    cfg = account.context(conn, uid).cfg
+    threshold = int((cfg.get("ai") or {}).get("show_min_score") or 60)
+    return dashboard.start_list(conn, uid, threshold, (cfg.get("search") or {}).get("keywords") or [], _jobs_out)
+
+
 @app.post("/api/jobs/find")
 def find_saved_job_post(body: FindJobBody, uid: int = Depends(soft_user), conn=Depends(get_conn)):
     """Is the job open in the extension's tab already saved? {"id": n} or {"id": null}. A POST body, so the page
@@ -1758,10 +1788,25 @@ def alert_settings(uid: int = Depends(soft_user), conn=Depends(get_conn)):
     domain = _inbound_domain(conn)
     verified = not account.gate(conn, db.user_by_id(conn, uid))
     address = f"alerts+{alerts.user_token(conn, uid)}@{domain}" if domain and verified else None
+    status = alerts.setup_status(conn, uid)
     recent = [dict(r) for r in conn.execute(
         "SELECT received_at, subject, found, added, confirmation FROM alert_inbox WHERE user_id = ? "
         "ORDER BY id DESC LIMIT 8", (uid,))]
-    return {"address": address, "recent": recent}
+    # `plan` = the alerts the guided setup makes on each portal; `from` = the Gmail filter (agent/alerts.py)
+    return {"address": address, "recent": recent, "plan": alerts.plan(account.context(conn, uid).cfg), **status,
+            "from": " OR ".join(alerts.FILTER_FROM)}
+
+
+class AlertSetup(BaseModel):
+    part: Literal["linkedin", "naukri", "indeed", "gmail"]
+    state: Literal["on", "skip", "later", "off"]
+
+
+@app.post("/api/alerts/setup")
+def note_alert_setup(body: AlertSetup, uid: int = Depends(soft_user), conn=Depends(get_conn)):
+    """The extension's guided setup says how far it got; "off" for Gmail = mail is thrown away from now on."""
+    alerts.setup_note(conn, uid, body.part, body.state)
+    return alerts.setup_status(conn, uid)
 
 
 INBOUND_PER_DAY = 60
@@ -1797,18 +1842,22 @@ async def inbound_alert(request: Request, conn=Depends(get_conn)):
     if declared > INBOUND_MAX_BYTES:
         raise HTTPException(413, "Too large")
     ctype = (request.headers.get("content-type") or "").lower()
-    recipient, subject, html_body, raw = "", "", "", b""
+    # Mail that Gmail forwards keeps its old "To" (the user's own address): the Worker says where it really went.
+    recipient, subject, html_body, raw = request.headers.get("x-recipient") or "", "", "", b""
+    from_line = ""
     if "application/json" in ctype:  # Postmark style
         data = await request.json()
         recipient = str(data.get("OriginalRecipient") or data.get("To") or data.get("recipient") or "")
         subject = str(data.get("Subject") or data.get("subject") or "")
         html_body = str(data.get("HtmlBody") or data.get("html") or "")
+        from_line = str(data.get("From") or data.get("from") or "")
         raw = (data.get("raw") or "").encode() if isinstance(data.get("raw"), str) else b""
     elif "form" in ctype:  # Mailgun style
         form = await request.form()
         recipient = str(form.get("recipient") or form.get("To") or "")
         subject = str(form.get("subject") or "")
         html_body = str(form.get("body-html") or "")
+        from_line = str(form.get("from") or form.get("From") or "")
     else:  # raw MIME (Cloudflare Email Worker posts message.raw); read in chunks, stop at the cap
         chunks, size = [], 0
         async for chunk in request.stream():
@@ -1821,15 +1870,15 @@ async def inbound_alert(request: Request, conn=Depends(get_conn)):
         raise HTTPException(413, "Too large")
     # Parsing, scoring and the database work are blocking: keep them off the event loop, or one big email stalls
     # every other request (and the health check) until it is done.
-    return await run_in_threadpool(_ingest_inbound, conn, recipient, subject, html_body, raw)
+    return await run_in_threadpool(_ingest_inbound, conn, recipient, subject, html_body, raw, from_line)
 
 
-def _ingest_inbound(conn, recipient: str, subject: str, html_body: str, raw: bytes) -> dict:
+def _ingest_inbound(conn, recipient: str, subject: str, html_body: str, raw: bytes, from_line: str = "") -> dict:
     if raw:
         msg = __import__("email").message_from_bytes(raw)
-        recipient = recipient or " ".join(str(msg.get(h) or "") for h in ("X-Original-To", "Delivered-To", "To"))
+        recipient = recipient or " ".join(str(msg.get(h) or "") for h in ("X-Original-To", "X-Forwarded-To", "Delivered-To", "To"))
         subject, items = alerts.parse_email(raw)
-        body_text = raw.decode("utf-8", "replace")
+        body_text = alerts.words_of(raw)
     else:
         items = alerts.parse_html(html_body)
         body_text = html_body
@@ -1842,13 +1891,28 @@ def _ingest_inbound(conn, recipient: str, subject: str, html_body: str, raw: byt
     today = datetime.now().strftime("%Y-%m-%d")
     if conn.execute("SELECT COUNT(*) FROM alert_inbox WHERE user_id = ? AND received_at >= ?", (uid, today)).fetchone()[0] >= INBOUND_PER_DAY:
         return {"ok": False, "reason": "daily limit"}
-    confirmation = alerts.gmail_confirmation(subject, body_text)
-    result = alerts.ingest(conn, uid, items) if items else {"found": 0, "added": 0}
-    conn.execute("INSERT INTO alert_inbox (user_id, received_at, subject, found, added, confirmation) VALUES (?,?,?,?,?,?)",
-                 (uid, datetime.now().isoformat(timespec="seconds"), subject[:200], result["found"], result["added"], confirmation))
+    # Only the portals themselves (and Gmail's own question) get in: anybody can write a "From" line.
+    try:
+        site = alerts.sender(raw, from_line)
+    except alerts.CantCheckNow as e:
+        raise HTTPException(503, "Could not check the sender, try again") from e
+    confirmation = alerts.gmail_confirmation(subject, body_text) if site == "google" else None
+    if not site or (site == "google" and not confirmation):
+        return {"ok": False, "reason": "not a job alert"}
+    if not confirmation and (alerts.setup_kept(conn, uid).get("gmail") or {}).get("state") == "off":
+        return {"ok": False, "reason": "stopped"}  # the user pressed Stop; their Gmail filter may still be there
+    result = {"found": 0, "added": 0, "left_out": 0}
+    if items and not confirmation:
+        result = alerts.ingest(conn, uid, items, account.context(conn, uid).cfg)
+    conn.execute("INSERT INTO alert_inbox (user_id, received_at, subject, found, added, left_out, site, confirmation) "
+                 "VALUES (?,?,?,?,?,?,?,?)",
+                 (uid, datetime.now().isoformat(timespec="seconds"), subject[:200], result["found"], result["added"],
+                  result["left_out"], site, confirmation))
     conn.execute("DELETE FROM alert_inbox WHERE user_id = ? AND id NOT IN "
-                 "(SELECT id FROM alert_inbox WHERE user_id = ? ORDER BY id DESC LIMIT 30)", (uid, uid))
+                 "(SELECT id FROM alert_inbox WHERE user_id = ? ORDER BY id DESC LIMIT 200)", (uid, uid))
     conn.commit()
+    if not confirmation:
+        alerts.note_unreadable(conn, site, result["found"])
     return {"ok": True, **result}
 
 
@@ -2144,6 +2208,16 @@ def generate_kit(job_id: int, uid: int = Depends(current_user), conn=Depends(get
     if row["status"] == "new":
         db.set_status(conn, uid, job_id, "shortlisted")
     return {"kit": kit, **admin_cost_fields(conn, uid, llm)}
+
+
+def _bank_facts(conn, uid: int, row) -> dict | None:
+    return jd_reqs.confirmations_from_bank(_read_requirements(row), db.skill_bank(conn, uid), row)
+
+
+def _resume_and_facts(conn, uid: int, resume: str, row) -> str:
+    """The resume plus what the user said they can do for this job, so the letter and email know it too."""
+    facts = jd_reqs.facts_text(_bank_facts(conn, uid, row))
+    return f"{resume}\n\nAlso true, told by the candidate:\n{facts}" if facts else resume
 
 
 def _create_doc(conn, uid: int, job_id: int, kind: str, write):
@@ -2573,8 +2647,8 @@ def create_job_resume(job_id: int, body: TailorResumeBody | None = Body(default=
         and existing.get("res_hash") == r_hash
     )
     confirmations = body.confirmations if (body and isinstance(body.confirmations, dict) and body.confirmations) else None
-    if confirmations is None:  # what the user told us beyond their resume (skill bank) for this job's requirements
-        confirmations = jd_reqs.confirmations_from_bank(_read_requirements(row), db.skill_bank(conn, uid))
+    # What the user told us beyond their resume (skill bank) for this job, under what was sent with this request
+    confirmations = {**(_bank_facts(conn, uid, row) or {}), **(confirmations or {})} or None
     master_text = _best_master_resume_text(conn, uid, ctx.resume)
     audit_obj = existing.get("audit") if isinstance(existing, dict) and isinstance(existing.get("audit"), dict) else None
     quality_holder: dict = {}
@@ -2772,7 +2846,7 @@ def reuse_resume(job_id: int, body: ReuseResumeBody, uid: int = Depends(current_
         except LLMError as e:
             raise HTTPException(400, str(e)) from e
         charge = _charge(conn, ctx, "resume_update", job_id)
-        bank = jd_reqs.confirmations_from_bank(_read_requirements(row), db.skill_bank(conn, uid)) or {}
+        bank = _bank_facts(conn, uid, row) or {}
         updates = {**bank, "custom_notes": (
             f"This resume was tailored for '{src['title']}' at {src['company']}. Adapt it to the job above: the "
             "headline, summary, skills order and the most relevant bullets, in this job's words. Keep every fact "
@@ -3095,7 +3169,7 @@ class CoverLetterBody(BaseModel):
 @app.post("/api/jobs/{job_id}/cover-letter")
 def create_cover_letter(job_id: int, uid: int = Depends(current_user), conn=Depends(get_conn)):
     text, cost = _create_doc(conn, uid, job_id, "cover_letter", lambda ai, ctx, row: write_cover_letter(
-        ai.llm, ai.writing_model, ctx.cfg, ctx.resume, row))
+        ai.llm, ai.writing_model, ctx.cfg, _resume_and_facts(conn, uid, ctx.resume, row), row))
     db.save_job_doc(conn, uid, job_id, "cover_letter", text)
     return {"cover_letter": text, **cost}
 
@@ -3115,7 +3189,7 @@ class EmailBody(BaseModel):
 @app.post("/api/jobs/{job_id}/email")
 def create_hr_email(job_id: int, uid: int = Depends(current_user), conn=Depends(get_conn)):
     email, cost = _create_doc(conn, uid, job_id, "email", lambda ai, ctx, row: write_hr_email(
-        ai.llm, ai.writing_model, ctx.cfg, ctx.resume, row))
+        ai.llm, ai.writing_model, ctx.cfg, _resume_and_facts(conn, uid, ctx.resume, row), row))
     db.save_job_doc(conn, uid, job_id, "hr_email", email)
     return {"hr_email": email, **cost}
 
@@ -3286,9 +3360,22 @@ class NoteBody(BaseModel):
     headline: str = Field(default="", max_length=200)
 
 
+class LinkedInAnswerBody(NoteBody):
+    said: str = Field(default="", max_length=1500)
+    draft: str = Field(default="", max_length=1500)
+
+
+@app.post("/api/jobs/{job_id}/linkedin-answer")
+def create_linkedin_answer(job_id: int, body: LinkedInAnswerBody, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """The answer to a recruiter in a LinkedIn chat, written again by AI. What they wrote is used here and not kept."""
+    text, cost = _create_doc(conn, uid, job_id, "linkedin_note", lambda ai, ctx, row: write_linkedin_answer(
+        ai.llm, ai.writing_model, ctx.cfg, ctx.resume, row, body.name.strip(), body.said.strip(), body.draft.strip()))
+    return {"message": text, **cost}
+
+
 @app.post("/api/jobs/{job_id}/linkedin-note")
 def create_linkedin_note(job_id: int, body: NoteBody, uid: int = Depends(current_user), conn=Depends(get_conn)):
-    """A LinkedIn connection-request note (max 300 characters) for this job, optionally to a named person."""
+    """A LinkedIn connection-request note (max 200 characters) for this job, optionally to a named person."""
     note, cost = _create_doc(conn, uid, job_id, "linkedin_note", lambda ai, ctx, row: write_connection_note(
         ai.llm, ai.writing_model, ctx.cfg, ctx.resume, row, body.name.strip(), body.headline.strip()))
     return {"note": note, **cost}
@@ -3948,11 +4035,41 @@ def put_config(cfg: dict, uid: int = Depends(soft_user), conn=Depends(get_conn))
             search = cfg.get("search") if isinstance(cfg.get("search"), dict) else {}
             if any(str(k).strip() for k in (search.get("keywords") or [])):
                 meta = {**meta, "search_reviewed": True}
+                _title_words_follow(account.context(conn, uid).cfg.get("search") or {}, search)
             cfg["meta"] = meta
         saved = account.save_config(conn, uid, cfg)
         return platform_settings.apply_ai_settings(saved, platform_settings.settings(conn))
     except ConfigError as e:
         raise HTTPException(400, str(e)) from e
+
+
+def _title_words_follow(before: dict, search: dict) -> None:
+    """New roles bring their own title words. Changing "Frontend Developer" to "Accountant" used to keep the old words, and
+    every accountant job was filtered out. Words the user typed themselves stay."""
+    was, now = before.get("keywords") or [], search.get("keywords") or []
+    words = search.get("title_must_include")
+    if not isinstance(words, list) or not isinstance(now, list) or sorted(map(str, was)) == sorted(map(str, now)):
+        return
+    if words != (before.get("title_must_include") or []):
+        return  # changed by hand in this same save
+    made = set(job_roles.title_words([str(k) for k in was]))
+    search["title_must_include"] = [*job_roles.title_words([str(k) for k in now]), *(w for w in words if w not in made and w not in _OLD_TITLE_WORDS)]
+
+
+# What resumes filled in before 2027-01-02 (personalize.ROLE_TITLES): ours, not the user's.
+_OLD_TITLE_WORDS = {w for ws in personalize.ROLE_TITLES.values() for w in ws} | set(job_roles.GENERIC_SOFTWARE)
+
+
+class RolesBody(BaseModel):
+    skills: list[str] = Field(default_factory=list, max_length=60)
+    current_title: str = Field(default="", max_length=120)
+
+
+@app.post("/api/roles/suggest")
+def suggest_roles(body: RolesBody, uid: int = Depends(soft_user), conn=Depends(get_conn)):
+    """The roles these skills fit, under every name employers use (free, no AI): `roles` are filled in, `more` offered."""
+    text = db.settings(conn, uid)["resume_text"] or ""
+    return job_roles.suggest(text[:60_000], [s.strip()[:60] for s in body.skills if s.strip()], body.current_title.strip())
 
 
 def _personalize_after_resume(conn, uid: int, text: str) -> dict | None:

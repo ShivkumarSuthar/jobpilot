@@ -3,6 +3,7 @@
 Read this before exploring. README.md has the feature tour, the "Project layout" (every backend module) and the
 table list; DEPLOY.md has hosting; ROADMAP.md has open items. Growth/SEO plans: GROWTH-PLAN.md,
 SEO-AUDIT-REPORT.md, COMPETITOR-AUTOAPPLYMAX.md (competitor audit + plan to beat it, 2026-12-15),
+PROFILE-CHECK-PLAN.md (profile check on LinkedIn/Naukri: what is marked and why, 2026-12-30; only "Update your profile" is built, not the marks),
 COMPETITOR-SEO-2026-12.md (why the landing pages rank only for the brand name + ordered plan, 2026-12-20). **Keep this file current: when a change makes a
 line here wrong or adds a new rule/flow worth knowing, update it in the same change.**
 
@@ -19,14 +20,14 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   P&L|Payments|Expenses|Plans; `Comms`: Emails|Templates|Announce; `Website`: Pages|Blog|Nav & Brand|Contact &
   Team|SEO [no hub]; `Ops`: Daily run|Errors|Audit log; `Settings`: General|Email|Auth & SMS [+ Phone rollout]|
   Payments|AI|Automation|Integrations [Job APIs + Auto-fix]). Old admin URLs/hashes go through `resolveLegacy`. `/account`
-  is tabbed too (admin: Profile & Security|Data & Account; user: Profile|Sparks & Billing|More; hash anchors route,
+  is tabbed too (admin: Profile & Security|Data & Account; user: inside Settings' left menu; hash anchors route,
   `?buy=` opens Sparks & Billing).
   A new admin tab goes in `lib/adminTabs.ts` AND in `ADMIN_GROUPS`.
 - **Chrome extension source = `frontend/extension/`** (manifest version there, styles in panel.css + ui.css;
   build: `npm run build:extension` in frontend/ = root `scripts/build-extension.mjs`, not part of `npm run build`; form-fill test `node extension/test/autofill.test.cjs`, needs jsdom).
   The root `applyalter-extension/` + `.zip` are an OLD build: never edit or upload them.
   Store name (≤75) + summary (≤132) come from manifest `name`/`description`; dashboard cannot edit them. Current
-  name "ApplyAlter AI-Powered Job Assistant: Resume Tailor, Cover Letter & Autofill" (2026-12-21; v3.14.0 now).
+  name "ApplyAlter AI-Powered Job Assistant: Resume Tailor, Cover Letter & Autofill" (2026-12-21; v4.0.1 now).
   "Is this page saved?" = `POST /api/jobs/find` (body, never a query string), only for pages that look like a job
   (`worthLookingUp`), with the address stripped to job-id params (`lookupUrl`); GET kept for old versions.
   Account check (3.12.4): `sameAccount()` trusts the `X-Account` header of any answer for 60 s (`noteAccount`,
@@ -52,6 +53,14 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   Zoho Recruit (`sources.fetch_zoho`, ident = `acme.zohorecruit.in/jobs/Careers`): jobs are JSON in the page's hidden
   inputs; never run a regex over those 2 MB pages (it hung for minutes). Admin adds these, users can't. Agencies use
   Zoho too, so it is never "verified" (`trust.SHARED_BOARDS`).
+- Roles from skills (user, 2027-01-02, `agent/roles.py`, `POST /api/roles/suggest`, no AI): `AREAS` = one entry per kind of work (software to nursing) with
+  its titles; skills + resume pick the area, `suggest` gives up to 8 titles. Work that isn't in the table = the person's own current title. New work = one
+  `Area`. In setup the roles follow the skills until the user changes one (`rolesAreOurs`), Settings offers the rest (`RoleIdeas`). `title_must_include` follows
+  the roles (`title_words`, `api._title_words_follow`); title checks are whole words (`prefilter._title_has`).
+- Few requests to job sites (2027-01-02): first the jobs any user's search already stored (`jobpool.matching`, 10 days) and the catalog, on screen in the first
+  second (`pipeline`), then sources. Every spelling of a role is one search (`roles.search_terms`), city names too (`sources._CITY`), so users share answers.
+  Limits per run = `jobpool.PER_RUN`, never asked first, then oldest. Remotive, RemoteOK, Jobicy: one shared request, not one per role. A search that brought
+  nothing new waits twice as long (`fetch_cache.quiet`).
 - User row: `db.user_by_id` selects explicit columns and `db.update_user` whitelists fields: add new columns to both.
 - Client IP: `geo.client_ip(request)` (api.py `_client` wraps it; tests monkeypatch `api._is_local`).
 - Loading (decided 2026-12-14): never hold a whole page behind one `Promise.all`; each card loads and shows its
@@ -59,6 +68,12 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   (`rememberMe`/`rememberedMe` in api.ts, cleared on logout/account switch) while `/me` refreshes; use `useUser()`,
   not another `api.me()`. `request()` shares identical GETs already in flight.
   `/api/stats` from components: `lib/statsCache.ts` (`statsFresh()` reuses < 60 s, `statsNow()` forces).
+- Public pages cost server time each time they are built (2027-01-01: Vercel paused the site, one rebuild a minute per page). Every
+  server-side read of a public endpoint goes through `siteFetch` (`frontend/src/lib/siteFetch.ts`: a day, an hour without
+  `SITE_REFRESH_SECRET`, 60 s when the backend didn't answer), page files say `revalidate = 86400`; never `no-store`, `force-dynamic`, a lower
+  number or reading the request in a public page. After an admin's save `agent/site_refresh.py` (hook in `remember_request`, list `SAVES`: a new admin
+  route whose data the public pages show goes there) calls the website's `/site-refresh`; also at start and when a scheduled post goes live. Public
+  header/footer links are `prefetch={false}` (each prefetch runs the middleware).
 - Market score (`market.py`): the job pool is kept parsed in memory per process (`_refresh_pool`, re-checked at most
   once a minute, at once after `tag_pool` tags new posts); the signed-in `/api/resume/market-score` uses
   `evaluate_saved` (result cache by resume + search + pool version). The public score never caches (promises nothing
@@ -70,7 +85,7 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   go through one worker pool of `auto_run_parallel`. `started_at` marks the jobs that run found: `/api/daily/jobs`
   is the in-app daily list (dashboard `DailySearchCard`), `/api/daily` GET/PUT = status + settings (also the
   Settings "Daily search" card and the extension Me row). Away 14 days: paused + one email (`send_pause_notices`).
-  After a search the user runs on the dashboard, `DailyPrompt` asks once in a popup (`swalChoose`, never a card on the page, user 2026-12-27; localStorage `aa_daily_prompt`) "want this
+  After a search the user runs on the dashboard, `DailyPrompt` asks once in a popup of its own (never a card on the page, user 2026-12-27; look + the time with −/+: user 2027-01-01, `dist/redesign/daily-popup-1.png`; localStorage `aa_daily_prompt`) "want this
   every day, ready by …?". Admin "Run now" (`run_pass`) still runs everyone at once.
 - First search (user, 2026-12-27): "Finish & find my jobs" in onboarding starts it by itself (`POST /api/run {first: true}`;
   not verified yet = `FIRST_SEARCH_KEY`, the dashboard starts it after the check). After the search `runs._score_best`
@@ -86,6 +101,7 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
 - Server clock = India time: `agent/__init__.py` sets `TZ=Asia/Kolkata` (`APP_TZ` overrides), so naive
   `datetime.now()` strings, `db.today()` / `db.month_start()` and the browser's display all agree (decided
   2026-12-14; rows written before that are UTC). Code that needs UTC uses `timezone.utc` explicitly (cms_blog).
+  On Windows the computer's own clock is used (it takes the name for UTC: "today" was 5:30 h off in local runs).
 - Deleting an account: `db.delete_user` (never a bare `DELETE FROM users`): payments and usage stay with
   `user_id` NULL so past revenue/AI cost don't change. Refunds store `refunded_paise` + `refunded_at`; Revenue
   counts sales by `paid_at`, refunds by `refunded_at`. "Paying" = a payment with status paid/partially_refunded
@@ -108,10 +124,31 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   after setup & 4.5s calm; `FeedbackPrompt` fires only on milestone events (`FEEDBACK_EVENT`).
   Resume file (upload/paste/preview, `ResumeFileCard`) and Get found (`GetFound`, tab `/score?tab=found`) are on
   the Resume page only; Job sources (`/portals`: `SourcesCard` + search links + alert import) holds all sources.
+  Layouts (user picked them 2027-01-02, `dist/redesign/layout-*.png`; keep them this plain): Jobs = one filter line with counts, then rows (`JobRow`: score, job,
+  skills you have / miss, date; Skip/Save/Open take the date's place on the mouse), no number boxes and no cards/table switch. Tracker = the board, follow-ups above it
+  only when one is due, `ResultsCard` behind "What works for you"; "Follow up" goes to the follow-ups, it never changes the stage. Resume = the sheet left; health (what to
+  fix first, the rest in one line, words in `CHECK_WORDS`), skills, tailored versions right; the file card opens from the line under the title. Job sources = one band
+  (career pages, remote, Indian cities [hidden while no such site has a key], alerts `#alerts`), every switch saves at once; then "Check yourself": one line of search, 12
+  sites in three columns, each site's other links and "Copy search" behind its "…". A new site in `lib/portals.ts` needs `short` (a few plain words, no "Boolean", "X-Ray").
+  Resume tabs (user, 2027-01-02, `dist/redesign/layout-resume-*.png`): Market score = `ScoreTab` (what to fix, best first; "Fix" opens that part of the builder; the AI review
+  is in it, `MarketScoreView` is only the public page), Builder = `ResumeBuilder` (left the parts, middle the form, right the preview; its buttons stand in the page's title
+  line), Get found = `GetFound`. Opened tabs stay in the page (`useOpened`), leaving with unsaved changes asks (`lib/useLeaveGuard.ts`, Settings too).
   `/share` and `/guide` are redirects only.
   No "Add a job" button (user, 2026-12-27: almost nobody used it; the extension saves a job on its own page). Only the
   Tracker has "+ Add application" (`AddJob`, `applied: true` = straight to Applied).
 - Long lists have page numbers (`components/Pager.tsx`: Jobs 25 a page with `?page=`, Admin Users 50), never infinite scroll (user, 2026-12-27).
+- Account menu (top right, `TopUserMenu`; user picked the third of `dist/redesign/account-menu-samples.png`, 2027-01-01): dark `.art-panel` top with the name and
+  Sparks left, then Account, Settings, Invite a friend (only while `coins.summary` `invites`), last line "Log out" (never red) + theme icons.
+- Speed of a click (2027-01-02): a page opened before shows its last content at once and refreshes behind it (`lib/kept.ts` `useKept`, emptied on log out);
+  Resume tabs change the address with `history.replaceState`; settings pages are built ahead (`settings/[[...tab]]/layout.tsx`); `npm run dev` = turbopack
+  (`scripts/dev-web.mjs`); it sometimes keeps giving open pages the old code after an edit (seen 2027-01-02): restart it before judging a change. Measure with `speed.cjs` in the `ui-walk` skill.
+- Page changes (user, 2027-01-02: the whole page turned into a skeleton and no tab was active): what two pages share stays, only the part that changes loads.
+  Settings and Account are one place: `SettingsFrame` (title + left menu: Profile, Apply profile, Job search | Account, Sparks & billing, Invite & your data),
+  drawn by `AppRouteViewport` around /settings/* and /account; the pages are only the right side, `SettingsSkeleton` too. Addresses stayed the same; which part is
+  open = `lib/settingsNav.ts` (`useSettingsTab`, `useAccountPart`). `pageKey` = pages whose tabs have their own address (/settings, /admin) are never drawn again on a tab.
+  Opened parts stay in the page hidden (`useOpened`), and leaving Settings with unsaved changes asks. Admin's /account keeps its own title + 2 tabs.
+  After a change to navigation, layout or loading run the `ui-walk` skill (`.claude/skills/ui-walk`): it clicks every menu and tab on an example backend.
+  Never call a screen good from a feeling (user, 2027-01-02): score it with the `layout-judge` skill (10 questions, measured, under 14 of 20 = new layout, samples first).
 - User app navigation = the top bar (user, 2026-12-27: a left sidebar was tried and removed the same day; do not bring it back unasked).
 - Bell (decided 2026-12-14, `notify.py`, table `notifications` + `notify_prefs`): only what is about this user, new
   and actionable, each with a link. One row per key (`push` replaces + marks unread; `once=True` keeps it),
@@ -251,6 +288,9 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
 - Setup can't be skipped (user, 2026-12-26: half-empty profiles send bad applications): no "Open dashboard anyway";
   `/me.setup` without `resume`, `target_role` or `details` (first name, mobile, city, years of experience; `api._setup`,
   same list as `missing` in `OnboardingFlow`) sends every non-admin from any app page but `/account` to `/onboarding`.
+  The extension does the same (user, 2026-12-27): `needsSetup`/`gated` in panel.js, `renderSetup` (`.su`, design B, full panel, no header, like the log-in screen; "Log out" only as small text at the bottom) = resume, only what it didn't give, then "Is this right?" (`SETUP_STEPS`: the same details as the website; at most 4 screens, user 2026-12-28 "too many steps": resume, what it didn't say [one screen], notice + salary, the list = `SETUP_SCREENS`; never add a screen, new details are lines on the list: also cities, email on forms,
+  current job, notice period, CTC, years per skill, address, education, links, yes/no answers: every `apply.FIELDS` key is there, a new one needs its box too; `opt` steps may stay empty, as on the website; typed text kept in `applyalterSetupDraft` across page changes). Nothing else opens until it's saved, only Log out. Admins exempt.
+  "Apply profile" counts as done by `setup.details` (`profileDone`), never by "something is saved". Test `test/setup.test.mjs`.
 - Frontend: `AccessGate` opens the dashboard (once set up) and mounts `VerifyModal` (just-in-time modal triggered on
   AI/Sparks clicks or `403 X-Next-Step`, auto-resuming queued actions after OTP). Extension keeps `renderVerifyPhone`
   / `GATE_STEPS` unchanged.
@@ -270,8 +310,8 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   max 2.5 s; only a definite "no" refuses, and only when email is set up) and "Did you mean gmail.com?" (`email_sure`:
   False = the form can ask, True = they insist, missing = old extension, never asked). Wrong address = corrected in the
   SAME account (`/api/auth/email-otp/change`, unconfirmed accounts only; kills old codes + reset links). The code screen
-  asks `/api/auth/email-otp/status` (`useCodeState`/`CodeHelp`/`ChangeEmail` in `EmailCodeHelp.tsx`: sign-up card and
-  VerifyModal). Opening VerifyModal sends a code by itself (`keep: true` = not when the last one still works or bounced), and it
+  asks `/api/auth/email-otp/status` (`useCodeState`/`CodeHelp`/`ChangeEmail` in `EmailCodeHelp.tsx`: sign-up screen has no ChangeEmail,
+  its email box does that; VerifyModal has). Opening VerifyModal sends a code by itself (`keep: true` = not when the last one still works or bounced), and it
   says "sent" only once it was. Resend's webhook `/api/email/resend-webhook` (key `resend_webhook_secret`, Settings -> Email) fills
   `email_queue.delivery`; a failed account email rings the admin bell (`mailer.tell_admins`, kind `admin_email`, gone at
   the next one that works), never an email about it.
@@ -302,6 +342,16 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
 - Email look (user, 2026-12-23): every email uses the one shell in `email_templates._shell` (real logo, dark hero with
   the headline, `brand_palette` colours copied in `COLORS`: keep in step with palettes.css). New email = a `template`
   of blocks; welcome has its own hero (`_welcome`). Block `otp` = one-time code, `code` = log/traceback.
+- One screen for log in and sign up, called "Join ApplyAlter" (user, 2026-12-28: never a separate "log in" or "create account" screen, heading or button; the
+  password box opens under the email, everything else stays put, the button is always "Continue", the extension's Join and code screens (`authBrand`, user picked "A") = dark top like the intro with a small example job + slogan, the form on a light sheet to the bottom, no logo or name, changing the email closes the password box; website `AuthForm` on /login + /signup, extension `authForm`): email first, `POST /api/auth/email-check`
+  (`account.login_step`: `password` | `new` | `google`; limited by `EMAIL_CHECK_LIMITER`), then the password to log in, a new password, or the Google button.
+  Only a new account gets the emailed code. No name asked (it comes from the resume). A Terms tick kept from an earlier log-in never counts for a new
+  account: it is asked again. No "create account" links, no line under the heading on the email step and no "Check again" (user, 2026-12-28). The code is typed on the same screen (website + extension
+  `renderVerifyEmail`, user 2026-12-28): its box opens where the password box was; once a code is sent the address is locked, "Change" opens the email box alone (extension; the website still has an open email box, to do with its redesign). No separate "Check your inbox" page.
+  Website look (user, 2026-12-31, from their picture; `dist/redesign/login-website.png`): dark panel on the left in every theme (`.auth-art` + `Ribbon`, slogan words `.auth-word`,
+  glass example card `.auth-glass` that says "Example"; on /signup the real jobs preview), the form in a card on the right (`.auth-card`): Google first, then "or continue with email".
+  Its two lights are `--art-1`/`--art-2` in each palette (palettes.css). No "Already have an account? Log in" link: one screen does both. The extension has the same look
+  since 2027-01-01 (`authBrand`, Google first, `dist/redesign/login-extension.png`).
 - Frontend: `components/AccessGate.tsx` (PhoneStep/VerifyStep), `components/PhoneVerify.tsx`
   (form, Account card, ProfileCompletion). Extension: `renderVerifyPhone` (OTP typed in the panel) / `GATE_STEPS`.
 
@@ -330,21 +380,29 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   wording ("AI-powered job assistant": never plain "AI", never "job search assistant"; AI helps, the user decides and presses Submit), the slogan stays the big
   H1 line. Every card/FAQ line must be something the product does today (interview prep is off: don't promise it).
   Defaults in `cms_seo` (HOME_*/EXT_*, moved once by `_seed_2026_12_landing_copy`), descriptions <= 155 chars.
-- Panel menu (decided 2026-12-14): signed in and panel >= 340px wide (`RAIL_MIN_WIDTH`), the `.tabbar` is a slim
-  64px icon strip on the left (`body.rail-slim`, `applyRail()`); "Hide" (`#rail-pin`, saved as
-  `applyalterRailHidden` in chrome.storage.local) folds it back to the ☰ slide-out menu, whose "Keep open" brings it
-  back. Narrow panels always use ☰. Keep "This tab" (current page) first. "Daily jobs" view (`renderDaily`, from
-  `/api/daily` + `/api/daily/jobs`): today's list first, then setup (hour, on/off, email); the badge counts new jobs
-  until the view is opened (`applyalterDailySeen`).
+- Panel look (user, 2026-12-28, their own PNGs; the setup screens `.su` stay as they were): last section of ui.css ("The
+  redesign") wins over everything above it; colours only from tokens, and "good" things (ticks, matched, verified) use
+  `--success`, never `--green` (that is red in riso). Check 340px and dark too: text wraps, nothing runs under a pill.
+- Home, Tracker and the open job (user, 2026-12-28, they picked the pictures: "exactly like this, nothing else"; last section "One clean look"
+  of ui.css: `.cl-*` lists, `.jp-*` the job, `body.plain`): white page, one column, thin lines, no cards, no pills, one button. Never add to them unasked.
+  Four tabs at the bottom: Home | Tracker | Resume | Account, no badge; an open job has none, only its own button. Home has no top bar (`body.home`; user, 2026-12-29; Sparks are on Account). Home (`renderHome`) = what is on this tab,
+  the best 4 jobs of the start list (Show all) with one button "Start", the job sites; "Search settings" = a sheet (`openDailyPrefsSheet`). Tracker = Do today, Applied, Saved, search behind the icon.
+- The open job = `jobpage.js` (plain script between panel.js and getready.js): one page (`jobMain`): its name and company in the top bar between the arrow and the stage (`body.jobtop`, the bar grows with it: `headerHeight`; user, 2026-12-29), the match small (`jpMatch`: number, word, bar, one line; user
+  picked it over the big card, 2026-12-28; ring, Main | Tailored and all skills = `matchCard` on "Why?"), four lines in the popup's order (Resume, Find the recruiter, Mail the recruiter, Form; user, 2026-12-29; a Cover letter line only when the form asks for one or there is one: the mail is the letter) and ONE button that is always the next thing to do (`mainDock`; an open form comes before a message still to write). No tabs in a job (user again, 2026-12-28): a line
+  opens its own page (`JOB_PAGES` by `state.tab`), the header's arrow goes back (`jobBack`). An unsaved job looks the same (`renderForm`).
+  Resume page = score line, the resume, one question at a time (`resumeQuestion`), then lines to What changed, Skills this job asks for, Make it stronger,
+  Projects. "Why?" = `matchCard` + the full report (`matchTab`). A tick only for what is really done: a filled, unsent form and a message without a person get a dot (`part`).
+  LinkedIn company/city come from the job's header, never the "About the company" box (`test/linkedin.test.cjs`; `db.company_name` cuts "91 followers").
+  Message page = one person, Email | LinkedIn note; "Someone else" = `openPeopleSheet`. We never send it ourselves.
 - Intro before the first sign-in (user, 2026-12-22, `openIntro`, `.in-*` in ui.css): first time the panel opens logged
   out after install, a full-panel screen (deep brand colour, the slogan, 3 swipe cards) then
-  "Get started" = sign up, "Log in" = login. Once per install (`applyalterIntroSeen`); any sign-in marks it seen.
-- First sign-in (user, 2026-12-22): no welcome screen; `maybeOpenOnboarding` marks it seen and starts the 5-tab tour
+  "Get started" = the one Join screen, no "Log in" anywhere on it (user, 2026-12-28). Once per install (`applyalterIntroSeen`); any sign-in marks it seen.
+- First sign-in (user, 2026-12-22): no welcome screen; `maybeOpenOnboarding` marks it seen and starts the 4-tab tour, only right after a log-in or sign-up in the panel (`TOUR_DUE_KEY`; user, 2026-12-29: never on just opening it; on Home only, never over an open job)
   (`startTabTour`, `TOUR_STEPS`; "End tour" skips, Guide -> "Replay tour"). The setup checklist / rate card wait
   until the tour ends (`mount`), and the daily gift after it. Tour text = what the code does (daily search reads job
   boards + company career pages, not LinkedIn/Naukri; follow-ups are shown, the user sends them).
 - The box on the page (user, 2026-12-27: "remove the side panel, put all of ApplyAlter on the page"; no `sidePanel`
-  permission any more): `box.js` = closed shadow root + iframe of `panel.html` (400px, top right; – folds it to a small
+  permission any more): `box.js` = closed shadow root + iframe of `panel.html` (400px, top right until the user drags its bar or an edge: `applyalterBoxPlace`, all sites, double click = back; – folds it to a small
   button, × closes). Opened by the icon, Alt+A or the small "Open ApplyAlter" button (`JOB_PAGE` addresses only, never
   LinkedIn or our own site; × there = `applyalterPillOff`). It reads nothing but "is there a form", for its words.
   ONE panel per tab, and a page load destroys it: background.js keeps the open tabs (`applyalterOpenTabs`) and draws the
@@ -356,12 +414,99 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   Inside one page (single-page sites) `onPageChange`/`trackNavigation` as before: the page moving by itself ASKS first
   (`askSwitch`), what the user did re-reads unless work is open; a form's next page asks "Fill this page too?"
   (`askFormStep`). `detect` opens the opener tab's job on the Apply tab (`jobFromOpener`).
+- "Get this job ready" (`getready.js`, plain script after panel.js; user, 2026-12-29: sparks must not go on what nobody needs yet): four steps, always in
+  this order and shown as a numbered list in both popups (`readySteps`): 1 match the job, 2 resume, 3 find the recruiter, 4 mail the recruiter.
+  Popup 1 (`askReady`, once per job: its number, address and title+company, `readyNames`) = 1 + 2: `beginReady` scores the job (`matchFirst`; under 40%
+  asks before the resume), asks the missing skills one by one (`askSkills`, max 5, the live Fix tab's step look, in a sheet; closing it makes nothing;
+  the choices are the companies of the resume [`workPlaces`: asked from the server, a job has them only after its resume], side project, course; answers go to the skill bank, never asked twice, `_bank_facts` puts them in resume, letter and mail), then writes the resume ONLY (`startReady`).
+  Popup 2 (`askWho`, after the resume, not while a form is open) = 3: `findWho` finds people, then a checked email (up to 3 people). A mail is written only
+  when there is an address (`noMail` otherwise: type one, or the LinkedIn note); an address the post gives for applying is used free (`postMail`).
+  The mail step starts by itself (user, 2026-12-29): when the last person was asked to connect, the LinkedIn tab goes back to the job after 2.5 s (`goHome`, flow `finished`)
+  and the job's tab asks "Mail the recruiter?" once (`mailAfterConnect` -> `askMail`; also right after `findWho` when nobody is left to connect with); yes = look up the email if
+  needed, then Gmail opens at once (below), no page of ours in between. No address and no way to look (no Hunter key), or looked and none found = the same popup asks for one, never another page. "No, next step" is an answer
+  and is kept (`skipMail`); without an answer it comes again each time the job is opened, and a press on the line without an address always asks (`openMail`; user, 2026-12-29).
+  Skipped = its line says so (`skipMail`), and a form that isn't there says why (`noFormWords`: closed, Naukri, not open yet), both with a grey dash
+  (`jp-mk off`; the form's line is then grey and can't be pressed, `dim`), so nothing looks forgotten (user, 2026-12-29). One leftover person doesn't hold the mail back (`askedSome`).
+  A job opened again on its own page goes on with the step that is next (`readyNext`; from a list it asks nothing). Who was asked comes from the server, who was skipped from `applyalterReady`.
+  The end (`finish.js`, after gmail.js; user, 2026-12-29, picked from `dist/redesign/apply-bacha-aur-done.png`): resume there and recruiter + mail done or skipped
+  (`onlyApply`) = popup "Only Apply is left" once per job (`saidApply`), and the same words above the job's lines; the form's line is then "Apply" and can be pressed.
+  "Show me Apply" puts a green line on the page's own button (`linkedInApply(true)`), never presses it. Applied (form seen as sent, or the stage set to Applied on the open job) =
+  popup "Applied. This job is done" (`jobDone`) + the best job not applied to yet (`findNext`: the next one of the list "Start" goes through, else the best of all, never under 40%; none = "Applied. Find more jobs?"); "Close" = the toast
+  with Undo, and the applied job's button is "Go to next job". It says "nothing left" only when that is true (mail sent, everybody asked).
+  Cover letter = only when the user opens its line. "Mail the recruiter" (`gmail.js` after followup.js; user, 2026-12-29: "directly open Gmail, then start"): `startMail` opens Gmail's compose window with the
+  address in a new tab; beside it (`state.view` "mail", session storage `applyalterMailing` by job) the mail is written (a page load in the middle never pays twice),
+  put in above the signature, once (`gmailStep`, runs in the page), the resume attached (`putInGmail`, else downloaded), a green line on Gmail's Send. Send is the user's,
+  always. Seen as sent = Gmail's "Message sent" (the mail stays on the page beside it: real Gmail, 2026-12-29), or Send was pressed and the mail closed; then the job's line says "Sent to ..." and the job's tab comes back after 2 s. Gmail leaves the sent mail standing in its editor: `gmailAway` hides it at
+  once (user, 2026-12-29), keeps the Undo bar, and opens the Sent folder in that tab after 35 s; never leave the page earlier, Gmail may still hold the mail. Gone without
+  either = "Did the mail go?"; never opened again by itself (it could go twice). Gmail account = the address on the resume (`gmailOf`). Only our own mail is
+  looked at, never the inbox. Other app (Outlook, email app) = the mail page's "Other app". Test `test/gmail.test.cjs`; filling, the resume and the green line worked on the user's real Gmail (2026-12-29).
+  What exists is never made again; person, notes and typed emails are kept in local storage `applyalterReady` (the newest 150 jobs; "once per job" outlives the browser); a page change mid-run waits 2 min for
+  the server. A cut-off post (Adzuna) gets the open page's full text first. Submit, Send and Connect stay the user's. LinkedIn notes are max 200
+  characters (free accounts). Test: `node --test extension/test/getready.test.mjs`.
+  It is tied to the form (user, 2026-12-27): the same yes (`run.yes`, kept per job) fills the form too, once, as soon as the resume exists and the
+  form is open (`readyFill`; the popup says so). Only when the job is certain (`readySure`: its own page, or a tab opened from it whose post has the
+  same title); a guess (last job looked at) keeps the button.
+  On LinkedIn the open form is asked about first (popup "Fill this form?", user 2026-12-27: LinkedIn is strict); that yes covers its next steps. What goes in is worked out at the
+  press (`applyChoice`), never fixed when the tab was first drawn. A form filled with the main resume offers "Put it in the form" later:
+  our own older file is replaced (`wantsFile`), a file the user picked never is; a site that hides its file box = "Remove it on the page, then Fill again".
+- "Start connecting" (`connect.js`, after getready.js; user, 2026-12-29): the link under "Find the recruiter" opens the list (`connectPage`) and starts: the list shows what happens to each person (`personRow`: loader + the guide's words, then a tick), LinkedIn loads behind it and comes to the front when ready, and beside LinkedIn it is the same list; the current person's line says what to press, under it two lines of the note with "Edit note" and "Write again" (picked from pictures 2026-12-29: no big box, no full note), "I sent it" only after 20 s on one person. The job's line shows it too (`connectBusy`); its arrow only opens the list. One LinkedIn
+  tab goes through the people one by one (`state.view` "connect", `connectHere` in `start()`; state in session storage `applyalterConnect`). `linkedInStep` runs in
+  the page and its frames every 0.35 s, also while it still loads (`injectImmediately`; never wait for LinkedIn to finish loading, that takes many seconds; `connectEarly` shows the guide before the login check): sees the step, draws a green line around the button to press, puts the note in the box the user opened (or, for a 1st-degree
+  contact, the message + resume in that person's chat), and sees that it went. It NEVER presses anything: Connect, Add a note and Send are the user's; the next profile opens by itself about a second after one was sent, no Stop button (`goOn`; user, 2026-12-29: four seconds were too long)
+  (LinkedIn bans accounts whose invites are sent by software). LinkedIn's own window greys out the whole page and a click on our box closes it (seen on the real site 2026-12-29), so nothing may be needed from the box then: the note is on the clipboard before (`copyWords` on Start/Next/Skip, again on the user's press on Connect in the page) and the box says "Copied". The real window had no mark of a window we know, so it is found by its button "Add a note" (`around`). It also looks inside LinkedIn's own frames and web components, and again right after each press, so the note goes in at once. Notes come from the job without AI (`connectNote` by recruiter / manager / alumni, max 200,
+  only true things: "emailed you" only after that mail was opened); "Write with AI" = the paid note.
+  Who gets it (user, 2026-12-29, picked list "A"): a free LinkedIn account has 3 notes a month (LinkedIn help a563153; Premium unlimited), so one
+  person a job (`noteTo`), the others "Send without a note" (`plainFor`, green line on that button; "Send a note too" = `wants`). Order =
+  `personLevel` in getready.js, for the mail too: HR executives and recruiters first, then senior ones, then leads and people they know, heads/directors/
+  founders last; someone already mailed gets no note. Once LinkedIn says no notes are left, none is offered for the rest of that month (`applyalterNotesOver`).
+  Requests are limited too: heads/directors, a "recruiter" whose role isn't in hiring and everybody after the best 5 sit at the bottom under "Better to
+  skip" with "Not recommended: ..." (`withAdvice`, `p.no`); the guide never opens them unless the user presses "Send anyway". `connectRows` draws the
+  parts the same on the job's page and beside LinkedIn.
+  "I sent it" and "Skip" always work when the page isn't
+  understood. Test `test/connect.test.cjs`; its pages are written from memory, NOT checked on the real LinkedIn yet.
+- "Follow up" (`followup.js` after connect.js, `agent/outreach.py`, table `outreach`; user, 2026-12-29, pictures `dist/redesign/follow-up-*.png`): everyone
+  the user asked to connect is kept per job (`fuRecord`), with how far it is (sent, accepted, replied, messaged, answered, closed). Reminders only on working days: 1, 4 and 10
+  after the request, one nudge 5 days after our message; the person never leaves the list, so one who accepts after weeks still gets an answer (its words follow the job:
+  open, closed, interview; `fuAnswer`). Question once a day (`askFollow`, Home/Tracker/that job, after the Sparks popup); one yes goes through ALL jobs without asking again, then
+  "Done for today". The reminder is part of the daily jobs email (never a mail of its own) + the bell (`notify.sync_outreach`); both open `/tracker?followup=1`, where
+  background.js opens the box on the list. A check opens two LinkedIn pages (connections, messages), only on the user's press, never in the background; what can't be read is
+  said so, isn't counted as checked, and works by hand (press a person). Send is always the user's. A recruiter's words never reach our server (only for "Write again" on a press, not
+  stored; the kind of question is kept: `asked`). Facts come from the Apply profile; a missing one stands in [brackets] and can't be sent. `linkedin_tools` (Admin -> Settings, on by
+  default) switches connect + follow-up off everywhere. Test `test/followup.test.cjs`, `tests/test_outreach.py`; both LinkedIn pages are written from memory, NOT checked on the real site.
+  A tab the extension opens itself doesn't name its opener in `tabs.onCreated`: ask for the box by `{type: "applyalter-box", do: "open", tabId}`.
+- "Update your profile" (`profile.js` after finish.js; user, 2026-12-30, picture `dist/redesign/profile-check-flow.png`): asked at the first Start, then once a week
+  (`updateDue`, next point; nothing to do = no popup). One tab goes through LinkedIn (headline, About,
+  skills one by one) and Naukri (key skills, notice period): `state.view` "update", run in session storage `applyalterProfileRun`, no tabs at the bottom, no score, no copy. The page's own
+  edit box opens with our text in it and a green line on Save; Save is ALWAYS the user's press, then the next opens by itself. What is already right isn't touched: `POST /api/profile/plan`
+  (`profile_audit.plan`) is asked with what the edit box really holds. Our box moves aside when it covers Save. × ends it (`stopUpdate` in background.js). The first AI-written
+  headline + About of an account is free (`_first_rewrite`). `with_resume_skills` = the resume's own Skills section, since our word list knows software only; `social._role` adds "developer" only to a
+  bare technology. Tests `test/profile.test.cjs`, `tests/test_profile_audit.py`; both sites' edit boxes are written from memory, NOT checked on the real LinkedIn/Naukri.
+- "Set up your job sites" (user, 2027-01-01, `alerts.js` after profile.js + `agent/alerts.py`): right after the details are saved, one guided run: LinkedIn
+  (profile, then job alerts) -> Naukri (profile, alerts) -> Indeed (alerts) -> Gmail connected once -> the jobs; the first search runs behind it. Website:
+  a popup over the details just saved (`SetupSites.tsx`, computers only; never a page of its own, user 2027-01-01), extension: view `portals`, later from Account / Job sources (`AlertSites.tsx`). It is the same run as
+  "Update your profile" (`AA.startSetup` -> `startUpdate`, steps with `alerts: true`). Alerts come ONLY from the roles, cities and years the user typed (`alerts.plan`), never
+  the resume. Old wrong LinkedIn alerts get a red line, the user deletes or keeps them. Every switch, Delete, Save, Create, Confirm is the user's press; in Gmail only the
+  settings and filter windows, never the inbox. `POST /api/alerts/setup {part, state}` keeps what was done; "Working" only after a real email came (`setup_status`).
+  The website's popup stays while the run goes on in the other tab and shows each site's state (messages `run`/`show`); the dashboard opens only at the end or on
+  "See my jobs" (user, 2027-01-01: it used to go there at once). Its button always opens both profiles (`profiles: true`), the once-a-week rule is only for what we ask unasked.
+  No extension = the same box becomes "Add ApplyAlter to Chrome" (`AddToChrome.tsx`, picture `dist/redesign/add-to-chrome-3-v2.png`; alone for "Start": `askToAdd`), never a popup over a popup.
+  Asked again at most once a week per site (`askAlerts`): nothing for 7 days, or most jobs left out. No forwarding domain set = the alert steps aren't offered.
+  Incoming mail: the worker's `x-recipient` says whose it is, DKIM must be LinkedIn's/Naukri's/Indeed's/Google's (dkimpy), `left_out_for` drops other roles/cities/levels; the
+  sender addresses in `FILTER_FROM` and all four sites' pages are from memory, NOT checked on the real ones.
+  Page functions that look into closed web components must skip our own box (it hangs on `<html>` and is a `role="dialog"`), or they take it for the site's window.
+  Mail of applyalter.in is at Hostinger: Cloudflare routing only on a subdomain (DEPLOY.md). Test `test/alerts.test.cjs`, `tests/test_alerts.py`.
+- "Start" goes through a list of jobs one by one (user, 2026-12-30, pictures `dist/redesign/flow-1-website-se.png`, `flow-2-seedha-extension.png`, `flow-3-job-pehle-se-khuli.png`): list first, profile at Start,
+  then each job on its own page with the box beside it. One list everywhere: `GET /api/jobs/start-list` (`dashboard.start_list`: best first, max 100, only jobs that can still be applied to, with the user's roles).
+  `share.js` (loaded by background.js AND panel.html, uses no globals of theirs) = when the profile is due (`updateDue`: at the first Start, then once a week; skipped = a week, begun and not finished = the next day; never per job),
+  its run, and the list (session storage `applyalterList`, `nextInList`, `openInList`: always in the list's own tab). `startlist.js` = Home's list + Start, `listedHere` (which list job this page is, also after a redirect), "Job 3 of 24 · Next job",
+  the first search by itself on an empty Home (`firstSearch`, `drawSearch`), "Applied. Find more jobs?" (`askMore`). A job that was open already: the profile popup comes once before "Get this job ready?" (`askReady` -> `updateFirst`; the job's tab comes back after it).
+  Website: `lib/startJobs.ts` (`useStartJobs`) on `SearchReady` (role chips, Start per row), the dashboard header and the Jobs page (the list as filtered there); `lg` and up only. It talks to the extension by window messages:
+  `site.js`, put only on our own website by background.js (`meetSite`, also right after install, so "Add to Chrome" goes on by itself), checked again in `fromSite`. An extension from before this doesn't answer = "Add ApplyAlter to Chrome":
+  the new version must be in the store BEFORE this website goes live. Tests `test/start.test.mjs`, `test/getready.test.mjs`, `tests/test_dashboard.py`.
 - Panel layout (2026-12-22): only `.panel-body` scrolls (fixed between the header and the tab bar; `html, body`
   overflow clip). Reset scroll with `scrollMainTop()`, never `window.scrollTo`. Sticky bars inside: `bottom: 0`,
-  never a tab-bar offset. On a job site with no job open: `portalHome()` only ("Open any job on <site>" + 3 steps).
-  Live run screens (fit check / tailoring) hide everything under them (`hideBelow`); short of sparks (402) =
-  popup only, never the fail screen (`lastActStatus`). People tab ✉ always opens the email sheet (To/Subject/
-  Message editable, AI "Write it for me", copy, send); with a Hunter key it looks the address up first.
+  never a tab-bar offset. Short of sparks (402) =
+  popup only, never the fail screen (`lastActStatus`).
 - Search pages: OFF for now (`SEARCH_BADGES = false` in panel.js, user 2026-12-22: LinkedIn's /jobs/ home was taken
   for a search and showed "0 jobs" before loading; plan = find the job list from the page, not the URL). When on
   (`annotateSearchCardsInTab`): untracked cards get "New" / "Seen" (opened once; job keys kept in
@@ -383,13 +528,9 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   closing it by hand also returns. No payment links / UPI QR (user wants the website's payment flow only).
 - Account in the panel (2026-12-19, user: no need to open the website): Me tab `accountSections()` = profile (name,
   email confirm), mobile (`renderVerifyPhone`), password (current or emailed code),
-  sparks history + payments (`/api/billing`), feedback, data export/delete. No account avatar and no sparks chip in
-  the header (both in Me); an open job's stage + ⋯ menu sit there instead (`headerJobTools`, every job page), and
-  Overview has no stage card. Job tabs = Overview | Resume | (Apply) | People | (Prep): no Fit tab, the full report
-  (`matchTab({ inline: true })`) opens under Overview's fit card (`state.fitOpen`); `state.tab = "fit"` still works
-  and redirects there. Every job page, Overview included, mounts `jobSubNav()`. Reach tab = one card per person
-  (LinkedIn, find email, note); the note/email is written in a sheet (`openMessageSheet`), never inline; we never
-  send LinkedIn invites ourselves (copy note + open profile). The outreach tab is labelled "People", its step "Message the hiring team" (user: "Reach out" was wrong).
+  sparks history + payments (`/api/billing`), feedback, data export/delete. No account avatar in
+  the header; sparks chip on Home; an open job's stage + ⋯ menu sit there instead (`headerJobTools`). We never
+  send LinkedIn invites ourselves (copy note + open profile).
 - What users read when we break (user, 2026-12-19): only the calm "Our server is under heavy load right now. Please
   try again in a minute." (`api.CALM_ERROR`, `MSG.broken`/`MSG.busy`), never the real cause. The admin gets all of
   it (admins, not in user mode, get the real error + traceback in the popup via `admin_detail`, "Copy details", and
@@ -408,9 +549,10 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   Error list status (`autofix.with_status`, on every `/api/admin/errors` load, GitHub answers cached 60 s): badge
   sending/working/pr_open/needs_human/closed/came_back/unknown; a merged PR marks the error fixed by itself and its
   fingerprint is kept 3 days (`autofix_merged` setting): if it comes back meanwhile, no new issue, badge "came back".
-- Messages (user, 2026-12-26, from their own reference pictures). WEBSITE: "saved", errors, waits = a coloured card top
-  right (`Toast.tsx`, `.toast-card`: tint + coloured edge + solid round icon + title + text + X; green done, blue info,
-  yellow = the user can fix it, red = our fault, with "Report this problem"; `busyToast` = "Logging you out…"). Every
+- Messages. WEBSITE (user, 2027-01-01, `dist/redesign/toast-v2-2-dark-neeche-beech.png`): "saved", errors, waits = a dark bar at the
+  top right, under the header (user, 2027-01-02: "not the centre"; max 420px wide; `Toast.tsx`, `.toast-card`, corners 20 like the cards; only the icon is coloured: green done, blue info, yellow = the user can
+  fix it, red = our fault, with "Report this problem"). A button only when AI work ended while the user was on another page: "See cover letter", never "Open".
+  Never at the bottom ("too low", user); `busyToast` = "Logging you out…"). Every
   path (`toast(msg, "error")`, `swalError`, `ErrorBox`) ends there; only an admin's traceback is a popup. Questions
   (delete, log out) = `swalConfirm`. EXTENSION: errors and questions = SweetAlert (`showErrorModal(msg, title, ours,
   kind)`, `confirmModal`), "saved" = its small bottom `toast`. Never a red/amber box inside the page; only whole-view
@@ -422,7 +564,8 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   `.applyalter-swal-popup` in globals.css = `.applyalter-ext-popup` in ui.css, keep in step.
   Every action shows it's working (user, 2026-12-26). Website: `Button`, or `AsyncButton` for a plain-looking one (`swap`
   for icon-only); the handler must RETURN its promise (`() => save()`, never `() => void save()`). Extension: `act()`,
-  or any `h("button", { onclick })` whose handler returns a promise (`showBusy`, `.is-busy`); Auto apply = its own `act`.
+  or any `h("button", { onclick })` whose handler returns a promise (`showBusy`, `.is-busy`).
+  A form that was sent = the popup "Applied. This job is done" (finish.js, 2026-12-29), then the toast with Undo; never a bar on the job page (user, 2026-12-28).
   Exception, a field breaking its own rule (empty, email without @, too short; user 2026-12-22): a red bubble
   under that field instead of Chrome's grey one (`noValidate` + website `lib/fieldTips.ts` `useFieldTips`,
   extension `withFieldTips`; same words in both, `.ft-tip` CSS in globals.css + ui.css). Login/signup/2FA use it.
@@ -447,6 +590,7 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   (`refreshCoins`) and the "What things cost" list in its sparks sheet. Not enough sparks for a click: ONE question
   "Not enough sparks · Add sparks / Not now" (extension `needSparks` on a 402, website `confirmCoinAction`), then the
   normal buy options (extension `openSparks`, website `openBuyCoins`) with NOTHING preset: the user picks how many
+  Two buttons do show it, as in the user's design (2026-12-28): "Get this job ready" and "Write answers with AI".
   (user: nobody buys just the 1 they're short). Marketing/pricing pages still list prices.
 
 - Invite a friend (2026-12-20, `agent/referral.py`): link `/?ref=CODE` (`users.referral_code`, made on first
@@ -457,32 +601,52 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   `referral_max_month` for the inviter (friend still paid). Settings in `coins.REFERRAL_DEFAULTS` (Admin -> Sparks).
   UI: Account `InviteCard`, extension Me "Invite friends". Bell kind `referral`. Manual test: TEST-REFERRAL.md.
 
-## Auto apply (2026-12-26, not deployed, never run on a real company form yet)
-- Name for users: "Auto apply". Off for everyone but admins until Admin -> Settings -> AI "Auto apply"
-  (`apply_ready_enabled`, default off); `/me.apply_ready` says who sees it, `/api/ar/*` answers 404 otherwise.
-- Backend `agent/apply_ready/` (tables `ar_*`, schema in its `store.py`, run by `db.connect` after `_migrate`): `routes.py`
-  setup / jobs / sessions, `routes_work.py` opened jobs, proof, follow-ups, report; `rank.py` groups jobs without AI.
-  Jobs = the user's own new + saved jobs. Its AI work goes through the normal endpoints, so sparks work as always.
-- Extension `frontend/extension/ready/` (ES modules after panel.js, using its globals): 6th tab. Goes from job to job by itself
-  (user, 2026-12-27; setup `mode` auto, the default): one Start -> `startRound` gets 5 jobs ready ahead (`run.js` `pickRound`: own roles,
-  good fit, never `low`; scored under the admin's `good` = skipped before its resume, the next job takes its place) -> opens
-  the best ready one, follows its one plain "Apply" link (`pageState`), fills the form as soon as it opens (`look`, every
-  1.5 s, only on the job's own tab), AI answers open questions -> the USER presses Submit -> 5 s -> next job. `s.live` =
-  the user pressed Start/Continue; without it nothing opens by itself. `sameJob` checks the page is about this job before
-  any filling (a resume for one company was offered on another's page). Mode manual = the old step by step screens.
-  Only plain links are followed (`mayFollow`, not on LinkedIn/Naukri/Indeed...), never a button, Next or Submit; never read or fill LinkedIn pages here, never answer personal questions.
-  A form this tab filled is recorded by it alone (`ApplyReady.owns`, checked by panel.js's submit listener).
-- From the list to applying (user, 2026-12-27): when the first list is ready the website ASKS by itself (SweetAlert, `StartAutoApply` with
-  `ask`), the button stays beside "Review one by one" (also in the dashboard header). Computers only, only with `/me.apply_ready`. "Start" ->
-  `lib/extensionBridge.ts` -> `extension/bridge.js` (content script on our site only) -> background opens the box in that
-  tab and leaves the note `applyalterStartAuto` (with the `tabId`) -> panel.js `autoApplyAsked` -> `ApplyReady.go()` starts the round.
-  No answer from the bridge = no extension or an old one (before 3.13; the store version never answers on localhost): the popup says how to get the newest. `/api/ar/jobs` has the website list's order.
-- Website `/auto-apply`: tabs Today (sent, follow-ups `#followups`, last 30 days) | Roles & skills. Applying is in the extension only.
-- Across tabs (2026-12-27): the round lives in session storage (`saveRun`/`saveForms`, `resume` after each page load); opening the next job
-  hands it to that tab's box (`handTo`, `goLive`); only the tab that holds the round goes on, the old one says so (`s.handed`).
-- Follow-ups (`followups.tick`, every scheduler tick): max 2 per job, the first mail is always sent by the user, announced a day before.
-- The old separate prototype (`apply-ready/`) was removed 2026-12-26; its plans stay in APPLY-READY-PLAN.md and APPLY-READY-DEV-PLAN.md.
-- Tests: `backend/tests/auto_apply/`, `frontend/extension/test/ready.test.mjs`. Manual: TEST-AUTO-APPLY.md.
+## Form filling: accuracy first (user, 2026-12-27: ahead of Simplify in quality and accuracy)
+- What a field asks for is decided in ONE place, `keyFromLabel` in `applyForm` (panel.js): `RULES` + `RULED_OUT` (not the plain detail), `FOLLOW_UP`
+  ("if yes, ..."), `ASKS_YES_NO`. Any doubt = leave it empty; it then shows as a question for the user. Numbers into ranges = `pickNumber`.
+  Work permission/sponsorship answers are only for the user's own country (`abroad`, uses the job's place from `/apply/fill` `location`).
+- `test/questions.json` = real questions from 480 public Greenhouse/Lever forms of jobs in India; `questions.test.cjs` (in `test:autofill`) checks each.
+  Changing a rule: run it, and read what changed. A real form filled wrong = add its question there.
+- Saved answers (`apply.remember`/`match`): a question about work permission, visa or "this location" that doesn't name the place is never saved or
+  reused (`one_place_only`): Germany's answer must not fill a US form. Apply profile has `current_fixed_lpa` + `relevant_experience_years` (a part, never
+  more than its total); empty = the question goes to the user.
+- Workday (2026-12-27; `test/forms/workday-real*.html` copy how it really behaves, never the easier older ones): the question is the
+  legend of its `formField-` box; search boxes (`PROMPT`, `choosePrompt`) search only on Enter and show a pill; long lists draw only the
+  rows in view (`pickFromLong` reads all before choosing); a date's parts go in together (`putDateParts`); skills come from
+  `work_history` `skills`, exact matches only; a bot trap (`TRAP`, "beecatcher") is never filled. Not yet run on a live Workday form.
+- Zoho Recruit and Keka (2026-12-27, measured on live public forms with every send blocked; `test/forms/zoho-recruit.html`, `keka.html`):
+  Zoho's question is `cx-prop-label` on the component, the resume goes in its "Resume" box, never the reader at the top. Keka writes
+  its own reading of the resume over the form, so there the resume goes in first and our details after. A salary box with ₹/INR
+  gets full rupees. Every number is read back at the end: a box that turned "4.5" into 45 gets 4, or is emptied. Past jobs and
+  education are tables on both (`TABLE_ROW`, `settleKeka`): one row per job from the resume, a row the user typed is never lost, Keka's
+  misread rows go. Keka needs a month for each date: none known = left empty and named under "Still empty", never made up. Darwinbox blocks
+  automated browsers (don't work around it): only checkable in a person's own Chrome.
+- A half-filled Apply profile (user, 2026-12-27: name and email stayed empty): `routes_apply.form_profile` takes name, email and phone from the account
+  and resume for the form (not saved); the email is the resume's before the login's (user, 2026-12-28), and setup asks which one when they differ.
+  The Form page's "Your details" line shows the address that goes in and opens `openDetails` (setup's questions again, in the panel, only what is empty). "Fill again" then rewrites only boxes we filled ourselves and nobody touched (`data-applyalter-put`). Anything else it lacks is named under "Still empty" (`lacks`) with a way to add it. An AI answer the form calls
+  "too long" loses its last sentences until it fits (`makeItFit`).
+- The check before Submit (2026-12-27) = the Form page after a fill (`filledPage` in jobpage.js; applyForm mode `review`): what is still empty and what
+  deserves a look are questions answered right there, then "Put these in the form" (`injectAnswers(..., "user")`: may overwrite, and counts as the
+  user's own from then on); all else is two folded lines. After Submit = `jobDone` (finish.js), on the job's page. Always read from the page itself every 3 s, never from what we think we wrote. "Take a look" only with a reason
+  (`lookAt`: AI wrote it, differs from the profile, form refuses it, cut off, no pay unit, old long answer): never mark ordinary boxes. Nothing of
+  it goes to the server; passwords are never read. Test `test/review.test.cjs`.
+- Ashby (2026-12-27, 17 live forms with every send blocked; `forms/ashby.html`): the question is the title of its `[data-field-path]` box (`ashbyTitle`);
+  yes/no is two buttons (`matesOf`, `isOn`: never read `.checked` or `name` for a group directly); the resume goes in "Resume", never "Autofill from
+  resume" at the top (`onlyReads`). Text/WhatsApp consent is the user's. Choices with numbers or cities ("30 days", "Pune") are picked from the profile.
+  SmartRecruiters shows a bot check to an automated browser (don't work around it): only checkable in a person's own Chrome. Not checked yet.
+- iCIMS, Taleo, SuccessFactors (2026-12-27): the application form is behind an account (seen on Tata Motors, Qatar Airways, Hong Kong's HA), so it is
+  NOT checked and the website doesn't name them any more; don't make accounts to look. Seen: their login/register pages (`login` = never filled by
+  itself; passwords never), Taleo's ". Required" in labels (`SAID_REQUIRED`), SuccessFactors' job list filter (`inSearch`). iCIMS sites didn't open.
+- LinkedIn and Naukri (2026-12-27): never opened by an automated browser or with a login of ours; a real form comes only from a page the user saved.
+  LinkedIn = only an open dialog (`noForm`), also inside a web component (`deepAll`, `home(el)` for ids and names, `watchInside` for steps); the page
+  behind it is never filled. Naukri asks in a chat that keeps old questions on screen: nothing is filled there yet (`noForm`), and no page may say we
+  do. The site's own job search (`inSearch`) is never filled anywhere. `dialog-steps.html`/`dialog-shadow.html` are written from memory, not from LinkedIn.
+- New page of the same form: asked once, then `session.follow` fills the next pages by itself (never a sign-in page, never Next/Submit).
+
+## Auto apply: removed (user, 2026-12-27)
+- The round that went from job to job by itself is gone everywhere (extension tab, `/auto-apply`, `agent/apply_ready`, `bridge.js`, the admin
+  switch): too many jobs don't open a plain form, and it was never wanted that way. "Get this job ready" replaces it. Don't bring it back
+  unasked. The code is in git at 692c1f7. An old local database still has empty-use `ar_*` tables; nothing reads them.
 
 ## Phones and the Terms record (2026-12-26, INDUSTRY-MOBILE-AUDIT-2026-12.md)
 - A window over a page (`JobDrawer`, `AddJob`) uses `lib/useBackCloses.ts`: the phone's Back closes it; links inside call
@@ -494,7 +658,7 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
 - Terms line look (user, 2026-12-26, from their reference): ONE line "I agree to the Terms of Service and Privacy Policy",
   brand-colour links with a thin underline, thin rounded box (`.agree-box` = extension `.au-agree input`); nothing under
   the Google button, its small grey line sits last on the page. The page is called "Terms of Service".
-  The box is on sign-up AND log in (user, 2026-12-26), website + extension, required on both; log in keeps it ticked once
+  The box is on the email step (user, 2026-12-26: for log in too), website + extension, required; log in keeps it ticked once
   the person ticked it in that browser. Only sign-up is written to `terms_consents`.
 - Agreeing to the Terms is kept in `terms_consents` (`account.record_terms`): `signup` = ticked, `google` = the line at the
   button. Editing /terms or /privacy: change the page's "Last updated" AND `TERMS_VERSION`/`PRIVACY_VERSION` in account.py.
@@ -508,10 +672,28 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   consent-gated) and sent after sign-up to `/api/auth/first-touch` -> `users.signup_source/medium/campaign/...`.
 - Admin: `/api/admin/signup-insights` -> `components/admin/SignupInsightsCard.tsx`; users list shows location/source.
 
+## Look (user, 2027-01-01: one premium look, the Join screen's)
+- Text sizes 11, 12, 13, 14, 15, 16, 20, 24, 28, 32, 40, 48, 52; corners 8, 12, 16, 20 or fully round (website + extension; the resume
+  preview keeps the PDF's own sizes). One filled button per screen, for the next thing to do; all others are outlined or plain.
+  Title first, its small line under it. Numbers that belong together = one band with thin lines, never a row of boxes; no box inside a box.
+  `--mint` only where something is really to be collected or noticed, never as the normal background of a tag or card.
+- Picked = dark (`--deep`), or the raised part of a grey track for one of a few; tags you can remove, company initials and icon tiles = `surface-2`;
+  soft buttons are grey. Missing things are said in words ("Not added"), never a dash. The setup's last step is a plain list (`reviewRows`).
+- No bare or half-made pages (user, 2027-01-01). A page between two others (email confirmed, payment closed, old link, page crashed) =
+  `ResultCard` in `SmallPage` (`components/ResultCard.tsx`): the title says what happened, one line, ONE real button for the next step; no site menu
+  or big footer. Nothing there yet = `EmptyState` (`bare` inside a card): one button, and no zeros, filters or second "Find jobs now" around it
+  (Dashboard, Jobs, Tracker). In the extension = `bigMessage` (offline, server busy, `viewError`, empty Tracker) and a real button on an empty Home.
+  A payment Razorpay took but we couldn't confirm (`useCheckout().unsure`) never offers to pay again.
+- Setup on the website (user, 2027-01-01): form 1160px wide, four boxes a row from `xl`, two on tablets, one on phones, so a laptop hardly scrolls.
+  A short step gets three true facts under it (`StepNotes`), only where the window has room. `OnboardingSkeleton` keeps the same width.
+- Dark cards (match on the job page, best match, the landing page's end) = `.art-panel`, the same light as `.auth-art`.
+- `components/PanelMock.tsx` = the extension's box on the home page and /chrome-extension. It must look like the real panel: change both.
+- Extension pictures at 340px: compare before and after when the sizes in ui.css change.
+
 ## Theme
 - Palettes riso | slate | forest in `frontend/src/app/palettes.css` + `lib/palette.ts` (default from
   `NEXT_PUBLIC_PALETTE`, `.env.example` = slate). Admin choice = setting `brand_palette`; root layout reads it from
-  the public bootstrap (revalidates every 60 s); `/api/auth/me` also returns it. No reload button (user said no):
+  the public bootstrap (refreshed after the save, `siteFetch`); `/api/auth/me` also returns it. No reload button (user said no):
   `applyPalette()` in AccessGate paints it from /me, `broadcastPalette()` on admin save + `ThemeSync` (root layout)
   repaint other open tabs; the extension applies it at start.
 - Future (not now): custom brands from one primary colour + automatic contrast, see ROADMAP.md.

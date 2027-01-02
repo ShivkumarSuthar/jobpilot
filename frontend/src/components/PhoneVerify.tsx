@@ -130,7 +130,7 @@ export function PhoneVerifyForm({
       <input
         id="otp"
         ref={codeRef}
-        className={`${INPUT} mt-1.5 text-center font-mono text-[22px] tracking-[0.5em]${badCls(badField(error) === "code")}`}
+        className={`${INPUT} mt-1.5 text-center font-mono text-[24px] tracking-[0.5em]${badCls(badField(error) === "code")}`}
         aria-invalid={badField(error) === "code" || undefined}
         type="text"
         inputMode="numeric"

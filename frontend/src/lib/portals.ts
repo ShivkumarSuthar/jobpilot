@@ -20,6 +20,8 @@ export type Portal = {
   name: string;
   home: string;
   note: string;
+  /** What a person finds there, in a few plain words (the line under its name). */
+  short: string;
   coverage: Coverage;
   tier: PortalTier;
   /** Monogram + accent hex for clean card badges. */
@@ -27,7 +29,7 @@ export type Portal = {
   color?: string;
   /** Google search limited to this site's job pages, for sites without a search URL we can trust. */
   xray?: string;
-  /** Plain single-keyword fallback search URL (used by basic links & SourcesPanel/tests). */
+  /** Plain single-keyword fallback search URL (used by basic links). */
   search?: (kw: string, city: string) => string;
 };
 
@@ -157,6 +159,7 @@ export const PORTAL_GROUPS: PortalGroup[] = [
         logo: "in",
         color: "#0a66c2",
         note: "Cleanest Boolean search, freshness filter, work mode & date sorting.",
+        short: "All your titles, newest first",
         search: (kw, city) =>
           `https://www.linkedin.com/jobs/search/?keywords=${enc(kw)}&location=${enc(city || "India")}&f_TPR=r604800&sortBy=DD`,
       },
@@ -169,6 +172,7 @@ export const PORTAL_GROUPS: PortalGroup[] = [
         logo: "N",
         color: "#275df5",
         note: "Freshness, experience and WFH filters in the link, plus the titles to paste into Naukri's search box.",
+        short: "We copy your titles to paste",
         search: (kw, city) => `https://www.naukri.com/${naukriPath(kw, city)}?jobAge=7`,
       },
       {
@@ -180,6 +184,7 @@ export const PORTAL_GROUPS: PortalGroup[] = [
         logo: "i",
         color: "#2557a7",
         note: "Supports OR terms, -exclusions, date sorting & freshness (up to 14 days).",
+        short: "All your titles, newest first",
         search: (kw, city) => `https://in.indeed.com/jobs?q=${enc(kw)}&l=${enc(city || "India")}&fromage=7&sort=date`,
       },
       {
@@ -191,6 +196,7 @@ export const PORTAL_GROUPS: PortalGroup[] = [
         logo: "G",
         color: "#1a73e8",
         note: "Aggregates listings from multiple boards in one view.",
+        short: "Many sites in one list",
         search: (kw, city) => `https://www.google.com/search?q=${enc(`${kw} jobs${city ? ` in ${city}` : ""}`)}&udm=8`,
       },
       {
@@ -202,6 +208,7 @@ export const PORTAL_GROUPS: PortalGroup[] = [
         logo: "F",
         color: "#6d28d9",
         note: "Accepts basic keyword + city query; use variant chips for broader reach.",
+        short: "Jobs across India",
         search: (kw, city) => `https://www.foundit.in/srp/results?query=${enc(kw)}&locations=${enc(city)}`,
       },
       {
@@ -213,6 +220,7 @@ export const PORTAL_GROUPS: PortalGroup[] = [
         logo: "S",
         color: "#ea580c",
         note: "Path-based keyword search (use single-term variant chips).",
+        short: "Jobs across India",
         search: (kw, city) => `https://www.shine.com/job-search/${inCity(kw, city)}`,
       },
       {
@@ -224,6 +232,7 @@ export const PORTAL_GROUPS: PortalGroup[] = [
         logo: "T",
         color: "#be123c",
         note: "Classic keyword & city search.",
+        short: "Jobs across India",
         search: (kw, city) =>
           `https://www.timesjobs.com/candidate/job-search.html?searchType=personalizedSearch&from=submit&txtKeywords=${enc(kw)}&txtLocation=${enc(city)}`,
       },
@@ -236,6 +245,7 @@ export const PORTAL_GROUPS: PortalGroup[] = [
         logo: "A",
         color: "#0d9488",
         note: "Apna has no keyword search link, so this searches Apna's job pages through Google.",
+        short: "Local and entry-level jobs",
         xray: "site:apna.co/job",
         search: xraySearch("site:apna.co/job"),
       },
@@ -248,6 +258,7 @@ export const PORTAL_GROUPS: PortalGroup[] = [
         logo: "SH",
         color: "#4f46e5",
         note: "Searches SimplyHired's job pages through Google.",
+        short: "Many sites in one list",
         xray: "site:simplyhired.co.in",
         search: xraySearch("site:simplyhired.co.in"),
       },
@@ -260,6 +271,7 @@ export const PORTAL_GROUPS: PortalGroup[] = [
         logo: "W",
         color: "#0284c7",
         note: "Uses in-app role & city dropdowns (no URL search params). Select city on site.",
+        short: "Local jobs, pick the city there",
         search: (_kw, city) => (city ? `https://www.workindia.in/jobs-in-${slug(city)}/` : "https://www.workindia.in/"),
       },
       {
@@ -271,6 +283,7 @@ export const PORTAL_GROUPS: PortalGroup[] = [
         logo: "GD",
         color: "#0caa41",
         note: "Requires sign-in for full search; also great for salary & company reviews.",
+        short: "Jobs, salaries and reviews",
       },
       {
         id: "adzuna",
@@ -281,6 +294,7 @@ export const PORTAL_GROUPS: PortalGroup[] = [
         logo: "Az",
         color: "#16a34a",
         note: "Fetched automatically by ApplyAlter (when Adzuna key is enabled).",
+        short: "Many sites in one list",
         search: (kw, city) => `https://www.adzuna.in/search?q=${enc(kw)}&w=${enc(city)}`,
       },
       {
@@ -292,6 +306,7 @@ export const PORTAL_GROUPS: PortalGroup[] = [
         logo: "J",
         color: "#334155",
         note: "Basic keyword + region link.",
+        short: "Many sites in one list",
         search: (kw, city) => `https://in.jooble.org/SearchResult?ukw=${enc(kw)}&rgns=${enc(city)}`,
       },
     ],
@@ -310,6 +325,7 @@ export const PORTAL_GROUPS: PortalGroup[] = [
         logo: "H",
         color: "#0369a1",
         note: "Tech-only portal. Searches Hirist's job pages through Google (Hirist has no search link).",
+        short: "Tech jobs only",
         xray: "site:hirist.tech/j",
         search: xraySearch("site:hirist.tech/j"),
       },
@@ -322,6 +338,7 @@ export const PORTAL_GROUPS: PortalGroup[] = [
         logo: "IH",
         color: "#059669",
         note: "Profile-matched inside your logged-in Instahyre account.",
+        short: "Matches jobs to your profile there",
       },
       {
         id: "cutshort",
@@ -332,6 +349,7 @@ export const PORTAL_GROUPS: PortalGroup[] = [
         logo: "C",
         color: "#7c3aed",
         note: "Startup jobs. Searches Cutshort's job pages through Google; log in there for its own matching.",
+        short: "Startup jobs",
         xray: "site:cutshort.io/job",
         search: xraySearch("site:cutshort.io/job"),
       },
@@ -344,6 +362,7 @@ export const PORTAL_GROUPS: PortalGroup[] = [
         logo: "Wf",
         color: "#18181b",
         note: "Opens Wellfound's closest role page (India or remote). It has fixed role pages, not keyword search.",
+        short: "Startup jobs, India and remote",
         search: (kw) => `https://wellfound.com/role/l/${wellfoundRole(kw)}/india`,
       },
       {
@@ -355,9 +374,10 @@ export const PORTAL_GROUPS: PortalGroup[] = [
         logo: "Y",
         color: "#ea580c",
         note: "Monthly startup & remote thread (fetched automatically by ApplyAlter).",
+        short: "Monthly thread, startups and remote",
       },
-      { id: "uplers", name: "Uplers", home: "https://www.uplers.com", coverage: "no", tier: "onsite", logo: "Up", color: "#0284c7", note: "Profile vetting for global remote roles." },
-      { id: "turing", name: "Turing", home: "https://www.turing.com/jobs", coverage: "no", tier: "onsite", logo: "Tu", color: "#1d4ed8", note: "Remote US roles via skill tests." },
+      { id: "uplers", name: "Uplers", home: "https://www.uplers.com", coverage: "no", tier: "onsite", logo: "Up", color: "#0284c7", note: "Profile vetting for global remote roles.", short: "Remote jobs abroad" },
+      { id: "turing", name: "Turing", home: "https://www.turing.com/jobs", coverage: "no", tier: "onsite", logo: "Tu", color: "#1d4ed8", note: "Remote US roles via skill tests.", short: "Remote US jobs, by skill test" },
     ],
   },
   {
@@ -374,6 +394,7 @@ export const PORTAL_GROUPS: PortalGroup[] = [
         logo: "U",
         color: "#1d4ed8",
         note: "Fresher jobs. Searches Unstop's job pages through Google (Unstop has no search link).",
+        short: "Freshers and internships",
         xray: "site:unstop.com/jobs",
         search: xraySearch("site:unstop.com/jobs"),
       },
@@ -386,6 +407,7 @@ export const PORTAL_GROUPS: PortalGroup[] = [
         logo: "I",
         color: "#334155",
         note: "Management, product, finance & marketing roles. Searches iimjobs' job pages through Google.",
+        short: "Management, finance, product",
         xray: "site:iimjobs.com/j",
         search: xraySearch("site:iimjobs.com/j"),
       },
@@ -398,6 +420,7 @@ export const PORTAL_GROUPS: PortalGroup[] = [
         logo: "FW",
         color: "#4338ca",
         note: "Fresher jobs. Searches Freshersworld through Google.",
+        short: "Freshers",
         xray: "site:freshersworld.com",
         search: xraySearch("site:freshersworld.com"),
       },
@@ -410,6 +433,7 @@ export const PORTAL_GROUPS: PortalGroup[] = [
         logo: "IS",
         color: "#008bdc",
         note: "Uses sidebar category & WFH filters rather than custom query strings.",
+        short: "Internships and fresher jobs",
       },
     ],
   },
@@ -418,7 +442,7 @@ export const PORTAL_GROUPS: PortalGroup[] = [
     title: "Remote job boards (worldwide)",
     hint: "Most are already fetched directly by ApplyAlter.",
     portals: [
-      { id: "remotive", name: "Remotive", home: "https://remotive.com/remote-jobs/software-dev", coverage: "in", tier: "onsite", logo: "Rm", color: "#15803d", note: "Fetched automatically by ApplyAlter." },
+      { id: "remotive", name: "Remotive", home: "https://remotive.com/remote-jobs/software-dev", coverage: "in", tier: "onsite", logo: "Rm", color: "#15803d", note: "Fetched automatically by ApplyAlter.", short: "Remote jobs" },
       {
         id: "remoteok",
         name: "Remote OK",
@@ -428,10 +452,11 @@ export const PORTAL_GROUPS: PortalGroup[] = [
         logo: "RO",
         color: "#dc2626",
         note: "Fetched automatically by ApplyAlter.",
+        short: "Remote jobs",
         search: (kw) => `https://remoteok.com/remote-${slug(kw)}-jobs`,
       },
-      { id: "jobicy", name: "Jobicy", home: "https://jobicy.com", coverage: "in", tier: "onsite", logo: "Jb", color: "#0284c7", note: "Fetched automatically by ApplyAlter." },
-      { id: "himalayas", name: "Himalayas", home: "https://himalayas.app/jobs", coverage: "in", tier: "onsite", logo: "Hm", color: "#4f46e5", note: "Fetched automatically by ApplyAlter." },
+      { id: "jobicy", name: "Jobicy", home: "https://jobicy.com", coverage: "in", tier: "onsite", logo: "Jb", color: "#0284c7", note: "Fetched automatically by ApplyAlter.", short: "Remote jobs" },
+      { id: "himalayas", name: "Himalayas", home: "https://himalayas.app/jobs", coverage: "in", tier: "onsite", logo: "Hm", color: "#4f46e5", note: "Fetched automatically by ApplyAlter.", short: "Remote jobs" },
       {
         id: "wwr",
         name: "We Work Remotely",
@@ -441,6 +466,7 @@ export const PORTAL_GROUPS: PortalGroup[] = [
         logo: "WW",
         color: "#18181b",
         note: "Fetched automatically by ApplyAlter.",
+        short: "Remote jobs",
         search: (kw) => `https://weworkremotely.com/remote-jobs/search?term=${enc(kw)}`,
       },
       {
@@ -452,6 +478,7 @@ export const PORTAL_GROUPS: PortalGroup[] = [
         logo: "WN",
         color: "#0f766e",
         note: "Remote roles. Searches Working Nomads' job pages through Google.",
+        short: "Remote jobs",
         xray: "site:workingnomads.com/jobs",
         search: xraySearch("site:workingnomads.com/jobs"),
       },
@@ -464,47 +491,51 @@ export const PORTAL_GROUPS: PortalGroup[] = [
     portals: [
       {
         id: "boards",
-        name: "Greenhouse, Lever & Ashby (X-Ray)",
+        name: "Greenhouse, Lever, Ashby",
         home: "https://www.google.com/search?q=site%3Ajob-boards.greenhouse.io",
         coverage: "partly",
         tier: "precision",
         logo: "AT",
         color: "#0f766e",
         note: "Direct startup & SaaS ATS openings with zero middleman agencies.",
+        short: "Startups' own career pages",
         search: (kw, city) =>
           `https://www.google.com/search?q=${enc(`(site:boards.greenhouse.io OR site:job-boards.greenhouse.io OR site:jobs.lever.co OR site:jobs.ashbyhq.com) "${kw}" "${city || "India"}"`)}&tbs=qdr:w`,
       },
       {
         id: "workday",
-        name: "Workday career sites (X-Ray)",
+        name: "Workday career sites",
         home: "https://www.google.com/search?q=site%3Amyworkdayjobs.com",
         coverage: "no",
         tier: "precision",
         logo: "Wd",
         color: "#0369a1",
         note: "Large MNCs, banks & enterprises on Workday (searchable cleanly via Google).",
+        short: "Banks and large companies",
         search: (kw, city) => `https://www.google.com/search?q=${enc(`site:myworkdayjobs.com "${kw}" "${city || "India"}"`)}&tbs=qdr:w`,
       },
       {
         id: "smartrecruiters",
-        name: "SmartRecruiters (X-Ray)",
+        name: "SmartRecruiters",
         home: "https://www.google.com/search?q=site%3Ajobs.smartrecruiters.com",
         coverage: "no",
         tier: "precision",
         logo: "SR",
         color: "#15803d",
         note: "Swiggy, Freshworks and Indian tech companies.",
+        short: "Companies' own career pages",
         search: (kw, city) => `https://www.google.com/search?q=${enc(`site:jobs.smartrecruiters.com "${kw}" "${city || "India"}"`)}&tbs=qdr:w`,
       },
       {
         id: "darwinbox",
-        name: "Darwinbox / Keka (X-Ray)",
+        name: "Darwinbox and Keka",
         home: "https://www.google.com/search?q=site%3Adarwinbox.in",
         coverage: "no",
         tier: "precision",
         logo: "DB",
         color: "#7c3aed",
         note: "Indian startups & enterprise career portals.",
+        short: "Indian companies' career pages",
         search: (kw, city) =>
           `https://www.google.com/search?q=${enc(`(site:darwinbox.in OR site:keka.com) "${kw}" "${city || "India"}"`)}&tbs=qdr:w`,
       },
@@ -517,25 +548,27 @@ export const PORTAL_GROUPS: PortalGroup[] = [
     portals: [
       {
         id: "linkedin-posts",
-        name: "LinkedIn Hiring Posts",
+        name: "LinkedIn hiring posts",
         home: "https://www.linkedin.com/feed/",
         coverage: "no",
         tier: "precision",
         logo: "in",
         color: "#0284c7",
         note: "Founders & recruiters sharing direct emails / DMs.",
+        short: "Recruiters posting on LinkedIn",
         search: (kw, city) =>
           `https://www.linkedin.com/search/results/content/?keywords=${enc(`hiring ${kw}${city ? ` ${city}` : ""}`)}&datePosted=${enc('"past-24h"')}&sortBy=${enc('"date_posted"')}`,
       },
       {
         id: "x",
-        name: "X (Twitter) Live Hiring",
+        name: "X (Twitter)",
         home: "https://x.com",
         coverage: "no",
         tier: "precision",
         logo: "𝕏",
         color: "#18181b",
         note: "Latest startup hiring posts sorted chronologically.",
+        short: "Hiring posts, newest first",
         search: (kw, city) => `https://x.com/search?q=${enc(`hiring ${kw}${city ? ` ${city}` : ""}`)}&f=live`,
       },
       {
@@ -547,6 +580,7 @@ export const PORTAL_GROUPS: PortalGroup[] = [
         logo: "r/",
         color: "#ea580c",
         note: "Community hiring threads and referrals.",
+        short: "Hiring threads and referrals",
         search: (kw) => `https://www.reddit.com/r/developersIndia/search/?q=${enc(`hiring ${kw}`)}&sort=new`,
       },
     ],
@@ -556,9 +590,9 @@ export const PORTAL_GROUPS: PortalGroup[] = [
     title: "Government jobs",
     hint: "Official portals only. Never pay anyone promising a government job.",
     portals: [
-      { id: "ncs", name: "National Career Service", home: "https://www.ncs.gov.in", coverage: "no", tier: "onsite", logo: "NC", color: "#15803d", note: "Government of India job portal." },
-      { id: "upsc", name: "UPSC", home: "https://upsc.gov.in", coverage: "no", tier: "onsite", logo: "UP", color: "#334155", note: "Civil services and central exams." },
-      { id: "ssc", name: "SSC", home: "https://ssc.gov.in", coverage: "no", tier: "onsite", logo: "SS", color: "#334155", note: "Staff Selection Commission exams." },
+      { id: "ncs", name: "National Career Service", home: "https://www.ncs.gov.in", coverage: "no", tier: "onsite", logo: "NC", color: "#15803d", note: "Government of India job portal.", short: "Government of India job portal" },
+      { id: "upsc", name: "UPSC", home: "https://upsc.gov.in", coverage: "no", tier: "onsite", logo: "UP", color: "#334155", note: "Civil services and central exams.", short: "Civil services exams" },
+      { id: "ssc", name: "SSC", home: "https://ssc.gov.in", coverage: "no", tier: "onsite", logo: "SS", color: "#334155", note: "Staff Selection Commission exams.", short: "Staff Selection Commission exams" },
     ],
   },
 ];

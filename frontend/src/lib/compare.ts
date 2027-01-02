@@ -36,7 +36,7 @@ export const COMPARE_PAGES: ComparePage[] = [
     rows: [
       { label: "Built for", us: "Job seekers in India", them: "Mainly US, Canada and UK; 7 languages" },
       { label: "Auto-apply", us: "No. It fills the form; you check it and press Submit", them: "Yes, on LinkedIn Easy Apply; autofill elsewhere" },
-      { label: "Naukri", us: "Reads Naukri jobs and fills Naukri forms", them: "Does not apply on Naukri (stated on its site)" },
+      { label: "Naukri", us: "Scores Naukri jobs and helps put your tailored resume on your Naukri profile", them: "Does not apply on Naukri (stated on its site)" },
       { label: "Resume score", us: "Compared with real job posts in India for your role", them: "Fixed rules and word lists (same score every time)" },
       { label: "Tailored resume", us: "Only from facts in your resume; edit every line", them: "AI rewrite tailored to a job description" },
       { label: "Daily job matches", us: "Fresh, scam-checked jobs in India every morning", them: "Personalised job picks" },
@@ -144,7 +144,7 @@ export const COMPARE_PAGES: ComparePage[] = [
       "You prefer a flat monthly plan instead of per-action Spark credits.",
     ],
     weAreBetter: [
-      "You want a Chrome extension that scores jobs beside the post and autofills Workday, Greenhouse, Lever, LinkedIn and Naukri application forms.",
+      "You want a Chrome extension that scores jobs beside the post (Naukri included) and autofills Workday, Greenhouse, Lever and LinkedIn application forms.",
       "You prefer a tool that never asks for or stores your LinkedIn or Naukri login credentials.",
       "You want a tailored resume built strictly from facts already in your resume.",
       "You prefer paying once in ₹ for Sparks that never auto-renew, with free daily matches, tracker and form filling.",
@@ -225,11 +225,11 @@ export const COMPARE_PAGES: ComparePage[] = [
       "ApplyAlter vs Simplify Copilot for job seekers in India: Naukri and LinkedIn support, honest tailored resumes, daily matches in India and autofill.",
     h1: "ApplyAlter vs Simplify",
     intro:
-      "Simplify is a popular free autofill extension with a job tracker, AI resumes and a paid Autopilot that submits on company career sites. Its pages don't mention India or Naukri. ApplyAlter is built for job seekers in India: daily matches from Indian employers, Naukri and LinkedIn support, and you always press Submit.",
-    checked: "20 Dec 2026",
+      "Simplify is a popular free autofill extension with a job tracker, AI resumes and a paid Autopilot that submits on company career sites. Its job matches cover several countries, India included; we found no mention of Naukri. ApplyAlter is built only for job seekers in India: Naukri and LinkedIn support, CTC and notice period on forms, and you always press Submit.",
+    checked: "27 Dec 2026",
     source: "https://simplify.jobs",
     rows: [
-      { label: "Built for", us: "Job seekers in India", them: "No country stated; company career sites and ATS forms (Workday, iCIMS, Taleo...)" },
+      { label: "Built for", us: "Job seekers in India", them: "Job seekers in the US, India and other listed countries; company career sites and ATS forms (Workday, iCIMS, Taleo...)" },
       { label: "Naukri", us: "Fit score, tailored resume onto your Naukri profile, profile check", them: "Not mentioned on its site or store listing" },
       { label: "Who presses Submit", us: "You, after checking the filled form", them: "You with Copilot; Autopilot submits jobs you select (one credit each)" },
       { label: "Autofill", us: "Free from your saved details; AI answers to new questions use Sparks", them: "Free, with no limit on applications autofilled (stated on its store listing)" },
@@ -254,7 +254,7 @@ export const COMPARE_PAGES: ComparePage[] = [
     faqs: [
       {
         q: "Is ApplyAlter a Simplify alternative for India?",
-        a: "Yes. Both autofill applications, track jobs and tailor resumes. ApplyAlter adds Naukri support, daily matches from employers in India and resume scoring against Indian job posts.",
+        a: "Yes. Both autofill applications, track jobs and tailor resumes. Simplify's matches cover India too. ApplyAlter adds Naukri support, CTC and notice period on forms, and resume scoring against Indian job posts.",
       },
       {
         q: "Does Simplify work on Naukri?",

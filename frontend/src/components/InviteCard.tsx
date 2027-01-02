@@ -23,7 +23,7 @@ export function InviteCard() {
   }, []);
 
   if (failed || (r && (!r.enabled || !r.link))) return null;
-  if (!r) return <Skeleton className="h-20 !rounded-2xl" />;
+  if (!r) return <Skeleton className="h-20 !rounded-[16px]" />;
 
   const link = r.link!;
   const message =

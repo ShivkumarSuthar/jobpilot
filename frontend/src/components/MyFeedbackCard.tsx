@@ -73,7 +73,7 @@ export function MyFeedbackCard() {
                   type="button"
                   onClick={() => remove(f)}
                   aria-label="Delete this feedback"
-                  className="focus-ring rounded-md p-1.5 text-muted hover:text-foreground"
+                  className="focus-ring rounded-[8px] p-1.5 text-muted hover:text-foreground"
                 >
                   <Trash2 className="h-4 w-4" />
                 </AsyncButton>

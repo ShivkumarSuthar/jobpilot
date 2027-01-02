@@ -57,7 +57,7 @@ export default function ResumeBuilderPreviewPage() {
           <div className="flex flex-wrap items-center gap-3">
             <Link
               href="/resume-builder"
-              className="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium text-muted hover:text-foreground"
+              className="focus-ring inline-flex items-center gap-1.5 rounded-[8px] border border-border px-2.5 py-1.5 text-xs font-medium text-muted hover:text-foreground"
             >
               <ArrowLeft className="h-3.5 w-3.5" /> Builder
             </Link>
@@ -65,7 +65,7 @@ export default function ResumeBuilderPreviewPage() {
               <p className="text-sm font-semibold text-foreground">
                 {resume?.name || "Resume"} — Full A4 Preview
                 {isSample && (
-                  <span className="ml-2 rounded-md bg-surface-2 px-2 py-0.5 text-[11px] font-normal text-muted">
+                  <span className="ml-2 rounded-[8px] bg-surface-2 px-2 py-0.5 text-[11px] font-normal text-muted">
                     Sample
                   </span>
                 )}
@@ -76,13 +76,13 @@ export default function ResumeBuilderPreviewPage() {
 
           {resume && (
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex flex-wrap gap-1 rounded-xl border border-border bg-surface-2/60 p-1">
+              <div className="flex flex-wrap gap-1 rounded-[12px] border border-border bg-surface-2/60 p-1">
                 {RESUME_TEMPLATES.map((t) => (
                   <button
                     key={t.id}
                     type="button"
                     onClick={() => setTemplate(t.id)}
-                    className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                    className={`rounded-[8px] px-2.5 py-1 text-xs font-medium transition ${
                       template === t.id
                         ? "bg-foreground text-background"
                         : "text-muted hover:text-foreground"
@@ -95,7 +95,7 @@ export default function ResumeBuilderPreviewPage() {
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="focus-ring inline-flex items-center gap-1.5 rounded-xl bg-foreground px-3.5 py-2 text-xs font-semibold text-background transition hover:opacity-90"
+                className="focus-ring inline-flex items-center gap-1.5 rounded-[12px] bg-foreground px-3.5 py-2 text-xs font-semibold text-background transition hover:opacity-90"
               >
                 <Printer className="h-3.5 w-3.5" /> Print / Save PDF
               </button>
@@ -110,11 +110,11 @@ export default function ResumeBuilderPreviewPage() {
             <Loader2 className="h-6 w-6 animate-spin text-muted" />
           </div>
         ) : error ? (
-          <div className="mx-auto max-w-md rounded-2xl border border-border bg-surface p-6 text-center text-sm">
+          <div className="mx-auto max-w-md rounded-[16px] border border-border bg-surface p-6 text-center text-sm">
             <p className="font-medium text-foreground">{error}</p>
             <Link
               href="/resume-builder"
-              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-foreground px-4 py-2 text-xs font-semibold text-background"
+              className="mt-4 inline-flex items-center gap-1.5 rounded-[12px] bg-foreground px-4 py-2 text-xs font-semibold text-background"
             >
               Go to Resume Builder
             </Link>

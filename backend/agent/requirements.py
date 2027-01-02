@@ -17,6 +17,7 @@ two at read time (0 AI calls), so the match moves as the user answers:
 """
 from __future__ import annotations
 
+import json
 import re
 from datetime import datetime
 
@@ -343,16 +344,39 @@ def clean_answer(a: dict) -> dict:
 _SOURCE_LABEL = {"work": "at work", "freelance": "freelance", "project": "own project", "course": "course"}
 
 
-def confirmations_from_bank(doc: dict | None, bank_rows) -> dict | None:
+def _named_in_job(row, bank: dict[str, dict]) -> list[dict]:
+    """Bank skills this job asks for, by its own words or the scorer's missing list: a job without a requirements
+    report still gets what the user said before their resume was written."""
+    if row is None:
+        return []
+    text = f"{row['title'] or ''}\n{row['description'] or ''}"
+    norm, found = _norm(text), skills.extract(text)
+    try:
+        missing = {skill_key(str(x)) for x in json.loads(row["missing"] or "[]")}
+    except (TypeError, ValueError):
+        missing = set()
+    return [{"kind": "skill", "text": a["label"], "terms": [a["label"]]} for k, a in bank.items()
+            if a.get("kind") == "skill" and int(a.get("has") or 0) and (k in missing or _has_term(norm, a["label"], found))]
+
+
+def facts_text(confirmations: dict | None) -> str:
+    """The same answers as plain lines, for the letter and the email."""
+    c = confirmations or {}
+    return "\n".join([f"- {x['skill']}" + (f": {x['context']}" if x.get("context") else "") for x in c.get("confirmed_skills") or []]
+                     + [f"- {x['label']}: {x['answer']}" for x in c.get("experience_notes") or []])
+
+
+def confirmations_from_bank(doc: dict | None, bank_rows, row=None) -> dict | None:
     """The user's "yes" answers that fit this job, as tailoring confirmations (writer._format_confirmations).
     "Used a little" stays in Skills; work and freelance go into Experience bullets, own projects into Projects.
     None when nothing applies."""
-    if not doc:
-        return None
     bank = bank_index(bank_rows)
     skills_out: list[dict] = []
     notes: list[dict] = []
-    for r in doc.get("requirements") or []:
+    asked = list((doc or {}).get("requirements") or [])
+    known = {k for r in asked for k in req_keys(r)}
+    asked += [r for r in _named_in_job(row, bank) if known.isdisjoint(req_keys(r))]
+    for r in asked:
         if r.get("status") == "found":
             continue
         a = next((bank[k] for k in req_keys(r) if k in bank), None)
@@ -365,7 +389,8 @@ def confirmations_from_bank(doc: dict | None, bank_rows) -> dict | None:
             detail,
         ) if x)
         if r.get("kind") == "skill":
-            placement = ("skills_only" if level == "basic" or src == "course"
+            # no place told = only the Skills list: a line under the wrong job would be made up
+            placement = ("skills_only" if level == "basic" or src == "course" or not (src or place)
                          else "project" if src == "project" else "experience")
             label = (r.get("terms") or [r.get("text")])[0]
             skills_out.append({"skill": label, "placement": placement, "target": place, "context": context})

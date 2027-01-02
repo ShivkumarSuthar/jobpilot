@@ -5,6 +5,8 @@
 
 /* ---------------- A · Riso poster: cream paper, teal ink, vermilion (2026-12-07 → 2026-12-10) */
 :root[data-palette="riso"] {
+  --art-1: #f2a88f; /* the two lights on the Join page (.auth-art) */
+  --art-2: #4f93a6;
   --deep: #24414a;
   --green: #b9482f;
   --gdark: #9a3a25;
@@ -186,6 +188,8 @@
 
 /* ---------------- B · Slate: cool white, ink, indigo (current) */
 :root[data-palette="slate"] {
+  --art-1: #a5b4fc; /* the two lights on the Join page (.auth-art) */
+  --art-2: #7a63e0;
   --deep: #151a23;
   --green: #4f46e5;
   --gdark: #4338ca;
@@ -367,6 +371,8 @@
 
 /* ---------------- C · Forest: off-white, deep green, lime highlight */
 :root[data-palette="forest"] {
+  --art-1: #4fd39b; /* the two lights on the Join page (.auth-art) */
+  --art-2: #7a63d2;
   --deep: #1c2b22;
   --green: #1f7a4d;
   --gdark: #17623d;

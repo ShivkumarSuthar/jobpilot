@@ -68,7 +68,7 @@ export function InterviewPrep({ enabled = false, ...props }: InterviewPrepProps 
 function InterviewPrepComingSoon() {
   return (
     <div className="flex flex-col items-center py-8 text-center">
-      <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-border bg-surface-2 text-foreground">
+      <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-[16px] border border-border bg-surface-2 text-foreground">
         <MessagesSquare className="h-6 w-6" />
       </div>
 
@@ -84,7 +84,7 @@ function InterviewPrepComingSoon() {
       </p>
 
       <div className="mt-6 grid w-full max-w-xl gap-3 text-left sm:grid-cols-2">
-        <div className="rounded-xl border border-border bg-surface-2/60 p-4">
+        <div className="rounded-[12px] border border-border bg-surface-2/60 p-4">
           <p className="flex items-center gap-2 text-sm font-semibold text-foreground">
             <Sparkles className="h-4 w-4 text-muted" /> Tailored prep pack
           </p>
@@ -92,7 +92,7 @@ function InterviewPrepComingSoon() {
             Likely round-by-round questions with answer outlines from your resume, weak-spot checks, and smart questions to ask the interviewer.
           </p>
         </div>
-        <div className="rounded-xl border border-border bg-surface-2/60 p-4">
+        <div className="rounded-[12px] border border-border bg-surface-2/60 p-4">
           <p className="flex items-center gap-2 text-sm font-semibold text-foreground">
             <Swords className="h-4 w-4 text-muted" /> Live mock interview
           </p>
@@ -294,14 +294,14 @@ function LiveInterviewPrep({
   }
 
   if (promptError) return <p className="text-sm text-muted">{promptError}</p>;
-  if (!prompts) return <Skeleton className="h-64 !rounded-xl" />;
+  if (!prompts) return <Skeleton className="h-64 !rounded-[12px]" />;
 
   const mockActive = currentQuestion !== null || turns.length > 0 || finalReport !== null;
 
   return (
     <div className="space-y-6">
       {!prompts.has_resume && (
-        <div className="flex gap-3 rounded-xl border border-dashed border-foreground p-4 text-sm">
+        <div className="flex gap-3 rounded-[12px] border border-dashed border-foreground p-4 text-sm">
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
           <p>
             Upload your resume on the{" "}
@@ -315,11 +315,11 @@ function LiveInterviewPrep({
 
       {/* Mode switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-xl border border-border bg-surface-2/60 p-1 text-sm font-medium">
+        <div className="inline-flex rounded-[12px] border border-border bg-surface-2/60 p-1 text-sm font-medium">
           <button
             type="button"
             onClick={() => setMode("prep")}
-            className={`flex items-center gap-2 rounded-lg px-3.5 py-1.5 transition ${
+            className={`flex items-center gap-2 rounded-[8px] px-3.5 py-1.5 transition ${
               mode === "prep" ? "bg-surface-2 font-semibold text-foreground" : "text-muted hover:text-foreground"
             }`}
           >
@@ -328,7 +328,7 @@ function LiveInterviewPrep({
           <button
             type="button"
             onClick={() => setMode("mock")}
-            className={`flex items-center gap-2 rounded-lg px-3.5 py-1.5 transition ${
+            className={`flex items-center gap-2 rounded-[8px] px-3.5 py-1.5 transition ${
               mode === "mock" ? "bg-surface-2 font-semibold text-foreground" : "text-muted hover:text-foreground"
             }`}
           >
@@ -355,12 +355,12 @@ function LiveInterviewPrep({
                 ]}
                 intervalMs={3200}
               />
-              <Skeleton className="h-24 !rounded-xl" />
-              <Skeleton className="h-24 !rounded-xl" />
+              <Skeleton className="h-24 !rounded-[12px]" />
+              <Skeleton className="h-24 !rounded-[12px]" />
             </div>
           ) : !prep ? (
-            <div className="flex flex-col items-center rounded-2xl border border-border bg-surface-2/40 px-6 py-10 text-center">
-              <div className="gradient-accent mb-4 flex h-12 w-12 items-center justify-center rounded-2xl text-white">
+            <div className="flex flex-col items-center rounded-[16px] border border-border bg-surface-2/40 px-6 py-10 text-center">
+              <div className="gradient-accent mb-4 flex h-12 w-12 items-center justify-center rounded-[16px] text-white">
                 <Lightbulb className="h-5 w-5" />
               </div>
               <h3 className="text-base font-semibold">Tailored interview prep pack</h3>
@@ -389,7 +389,7 @@ function LiveInterviewPrep({
                 </Button>
               </div>
 
-              <div className="divide-y divide-border rounded-2xl border border-border">
+              <div className="divide-y divide-border rounded-[16px] border border-border">
                 {prep.questions.map((q, idx) => {
                   const isOpen = openQ === idx;
                   return (
@@ -401,7 +401,7 @@ function LiveInterviewPrep({
                         aria-expanded={isOpen}
                       >
                         <div className="min-w-0 flex-1">
-                          <span className="mb-1 inline-block rounded-md bg-surface-2 px-2 py-0.5 text-[11px] font-medium uppercase text-muted">
+                          <span className="mb-1 inline-block rounded-[8px] bg-surface-2 px-2 py-0.5 text-[11px] font-medium uppercase text-muted">
                             {q.category}
                           </span>
                           <p className="text-sm font-semibold leading-snug">{q.question}</p>
@@ -421,7 +421,7 @@ function LiveInterviewPrep({
                             </p>
                           )}
                           {q.star_outline && (
-                            <div className="rounded-xl bg-surface-2/70 p-3 text-xs leading-relaxed whitespace-pre-line">
+                            <div className="rounded-[12px] bg-surface-2/70 p-3 text-xs leading-relaxed whitespace-pre-line">
                               <b className="mb-1 block text-foreground">Answer outline (from your resume)</b>
                               {q.star_outline}
                             </div>
@@ -438,7 +438,7 @@ function LiveInterviewPrep({
                   <h4 className="mb-2.5 text-xs font-semibold tracking-wide text-muted uppercase">Skill gaps &amp; prep plan</h4>
                   <div className="grid gap-3 sm:grid-cols-2">
                     {prep.weak_spots.map((w, i) => (
-                      <div key={i} className="rounded-xl border border-border p-3.5 text-xs space-y-1.5">
+                      <div key={i} className="rounded-[12px] border border-border p-3.5 text-xs space-y-1.5">
                         <p className="text-sm font-semibold">{w.topic}</p>
                         <p className="text-muted">
                           <b className="text-foreground">How to answer honestly:</b> {w.honest_angle}
@@ -454,7 +454,7 @@ function LiveInterviewPrep({
 
               <div className="grid gap-4 sm:grid-cols-2">
                 {prep.questions_to_ask.length > 0 && (
-                  <div className="rounded-xl border border-border p-4">
+                  <div className="rounded-[12px] border border-border p-4">
                     <h4 className="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">Questions you can ask</h4>
                     <ul className="list-disc space-y-1.5 pl-4 text-xs leading-relaxed">
                       {prep.questions_to_ask.map((q, i) => (
@@ -464,7 +464,7 @@ function LiveInterviewPrep({
                   </div>
                 )}
                 {prep.research_checklist.length > 0 && (
-                  <div className="rounded-xl border border-border p-4">
+                  <div className="rounded-[12px] border border-border p-4">
                     <h4 className="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">Company research checklist</h4>
                     <ul className="list-disc space-y-1.5 pl-4 text-xs leading-relaxed">
                       {prep.research_checklist.map((item, i) => (
@@ -485,9 +485,9 @@ function LiveInterviewPrep({
           <ErrorBox message={mockError} />
 
           {!mockActive && !mockBusy ? (
-            <div className="rounded-2xl border border-border bg-surface-2/40 p-6">
+            <div className="rounded-[16px] border border-border bg-surface-2/40 p-6">
               <div className="flex items-start gap-3.5">
-                <div className="gradient-accent flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-white">
+                <div className="gradient-accent flex h-11 w-11 shrink-0 items-center justify-center rounded-[16px] text-white">
                   <MessageSquare className="h-5 w-5" />
                 </div>
                 <div className="min-w-0 flex-1">
@@ -500,7 +500,7 @@ function LiveInterviewPrep({
                     <Select
                       value={round}
                       onChange={(e) => setRound(e.target.value as Round)}
-                      className="focus-ring h-9 rounded-xl border border-border bg-surface px-3 text-sm"
+                      className="focus-ring h-9 rounded-[12px] border border-border bg-surface px-3 text-sm"
                       aria-label="Interview round"
                     >
                       <option value="mixed">Mixed round</option>
@@ -510,7 +510,7 @@ function LiveInterviewPrep({
                     <Select
                       value={totalQuestions}
                       onChange={(e) => setTotalQuestions(Number(e.target.value))}
-                      className="focus-ring h-9 rounded-xl border border-border bg-surface px-3 text-sm"
+                      className="focus-ring h-9 rounded-[12px] border border-border bg-surface px-3 text-sm"
                       aria-label="Number of questions"
                     >
                       {[3, 5, 8].map((n) => (
@@ -529,7 +529,7 @@ function LiveInterviewPrep({
           ) : (
             <div className="space-y-4">
               {/* Progress header */}
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface-2/50 px-4 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-border bg-surface-2/50 px-4 py-2.5 text-xs">
                 <span className="font-medium capitalize">
                   {round} round ·{" "}
                   {finalReport
@@ -545,7 +545,7 @@ function LiveInterviewPrep({
                         if (found) loadSession(found);
                       }}
                       aria-label="Past mock sessions"
-                      className="focus-ring rounded-lg border border-border bg-surface px-2 py-1 text-xs"
+                      className="focus-ring rounded-[8px] border border-border bg-surface px-2 py-1 text-xs"
                     >
                       {sessions.map((s, idx) => (
                         <option key={s.id} value={s.id}>
@@ -578,10 +578,10 @@ function LiveInterviewPrep({
 
               {/* Completed turns */}
               {turns.map((t, i) => (
-                <div key={i} className="space-y-3 rounded-2xl border border-border p-4">
+                <div key={i} className="space-y-3 rounded-[16px] border border-border p-4">
                   <p className="text-xs font-semibold text-muted uppercase">Question {i + 1}</p>
                   <p className="text-sm font-semibold">{t.question}</p>
-                  <div className="rounded-xl bg-surface-2 px-3.5 py-2.5 text-sm">
+                  <div className="rounded-[12px] bg-surface-2 px-3.5 py-2.5 text-sm">
                     <span className="mb-0.5 block text-[11px] font-medium text-muted uppercase">Your answer</span>
                     {t.answer}
                   </div>
@@ -604,7 +604,7 @@ function LiveInterviewPrep({
                         </p>
                       )}
                       {t.feedback.better_answer && (
-                        <div className="rounded-xl border border-border bg-surface-2/40 p-3">
+                        <div className="rounded-[12px] border border-border bg-surface-2/40 p-3">
                           <b className="mb-1 block">Stronger sample answer</b>
                           {t.feedback.better_answer}
                         </div>
@@ -616,7 +616,7 @@ function LiveInterviewPrep({
 
               {/* Active question */}
               {currentQuestion && !finalReport && (
-                <div className="rounded-2xl border-2 border-foreground p-4 sm:p-5 space-y-3">
+                <div className="rounded-[16px] border-2 border-foreground p-4 sm:p-5 space-y-3">
                   <p className="text-xs font-semibold uppercase text-muted">
                     Question {turns.length + 1} of {totalQuestions}
                   </p>
@@ -627,7 +627,7 @@ function LiveInterviewPrep({
                     rows={4}
                     disabled={mockBusy}
                     placeholder="Type your answer here (bullet points or conversational)..."
-                    className="focus-ring w-full rounded-xl border border-border bg-background p-3 text-sm leading-relaxed"
+                    className="focus-ring w-full rounded-[12px] border border-border bg-background p-3 text-sm leading-relaxed"
                   />
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <Button
@@ -685,7 +685,7 @@ function LiveInterviewPrep({
 
               {/* Final Report */}
               {finalReport && (
-                <div className="rounded-2xl border-2 border-foreground p-5 space-y-4">
+                <div className="rounded-[16px] border-2 border-foreground p-5 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5">
                       <Flag className="h-5 w-5" />
@@ -697,7 +697,7 @@ function LiveInterviewPrep({
                   </div>
                   <p className="text-sm leading-relaxed text-muted">{finalReport.summary}</p>
                   <div className="grid gap-4 sm:grid-cols-2 text-xs">
-                    <div className="rounded-xl bg-surface-2/60 p-3.5 space-y-1.5">
+                    <div className="rounded-[12px] bg-surface-2/60 p-3.5 space-y-1.5">
                       <p className="font-semibold uppercase text-muted">Strengths</p>
                       <ul className="space-y-1">
                         {finalReport.strengths.map((s, i) => (
@@ -707,7 +707,7 @@ function LiveInterviewPrep({
                         ))}
                       </ul>
                     </div>
-                    <div className="rounded-xl bg-surface-2/60 p-3.5 space-y-1.5">
+                    <div className="rounded-[12px] bg-surface-2/60 p-3.5 space-y-1.5">
                       <p className="font-semibold uppercase text-muted">Areas to improve</p>
                       <ul className="list-disc space-y-1 pl-4">
                         {finalReport.improvements.map((s, i) => (
@@ -717,7 +717,7 @@ function LiveInterviewPrep({
                     </div>
                   </div>
                   {finalReport.practice_plan && (
-                    <div className="rounded-xl border border-border p-3.5 text-xs leading-relaxed">
+                    <div className="rounded-[12px] border border-border p-3.5 text-xs leading-relaxed">
                       <b className="mb-1 block">What to practice before the real interview</b>
                       {finalReport.practice_plan}
                     </div>
@@ -730,7 +730,7 @@ function LiveInterviewPrep({
       )}
 
       {/* Optional external AI prompt export (collapsed by default) */}
-      <details className="rounded-2xl border border-border">
+      <details className="rounded-[16px] border border-border">
         <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-xs font-medium text-muted hover:text-foreground">
           <span>Prefer running prompts in ChatGPT, Gemini, or Claude? (Optional export)</span>
           <ChevronDown className="h-3.5 w-3.5" />
@@ -776,9 +776,12 @@ export function PromptBlock({
   prompt,
   options,
   tip,
+  bare = false,
 }: {
-  step: number;
-  icon: ReactNode;
+  step?: number;
+  icon?: ReactNode;
+  /** Inside a card already: no box and no number of its own. */
+  bare?: boolean;
   title: string;
   body: string;
   note?: string;
@@ -800,11 +803,11 @@ export function PromptBlock({
   }
 
   return (
-    <section className="rounded-2xl border border-border p-5">
+    <section className={bare ? "" : "rounded-[16px] border border-border p-5"}>
       <div className="flex items-start gap-3">
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-foreground text-sm font-bold text-background">
+        {!bare && <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-foreground text-sm font-bold text-background">
           {step}
-        </span>
+        </span>}
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-2 text-[15px] font-semibold">
             {icon} {title}
@@ -840,7 +843,7 @@ export function PromptBlock({
           value={text}
           onChange={(e) => setText(e.target.value)}
           rows={14}
-          className="focus-ring mt-2 w-full rounded-xl border border-border bg-background p-3 font-mono text-xs leading-relaxed"
+          className="focus-ring mt-2 w-full rounded-[12px] border border-border bg-background p-3 font-mono text-xs leading-relaxed"
           aria-label={`${title} prompt`}
         />
       )}

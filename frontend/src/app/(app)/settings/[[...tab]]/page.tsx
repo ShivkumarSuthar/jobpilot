@@ -1,7 +1,8 @@
 "use client";
 
-import { Check, ClipboardList, FileText, Radar, RotateCcw, Search, User } from "lucide-react";
+import { Check, FileText, Radar, RotateCcw, User } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApplyProfileCard } from "@/components/ApplyProfileCard";
 import { SettingsSkeleton } from "@/components/PageSkeletons";
@@ -14,27 +15,20 @@ import type { AppConfig, DailyStatus } from "@/lib/types";
 import { DailySearchCard, scheduleOf } from "@/components/DailySearchCard";
 import { TipsSetting } from "@/components/TipsEmails";
 import { SafeSection } from "@/components/SafeSection";
+import { RoleIdeas } from "@/components/RoleIdeas";
 import { TagInput } from "@/components/TagInput";
-import { displayName, useUser } from "@/components/Nav";
-
-type SettingsTab = "profile" | "apply" | "search";
-
-const isSettingsTab = (v: string): v is SettingsTab => v === "profile" || v === "apply" || v === "search";
-
-const TABS: { id: SettingsTab; label: string; icon: ReactNode }[] = [
-  { id: "profile", label: "Profile", icon: <User className="h-4 w-4" /> },
-  { id: "apply", label: "Apply profile", icon: <ClipboardList className="h-4 w-4" /> },
-  { id: "search", label: "Job Search", icon: <Search className="h-4 w-4" /> },
-];
+import { useLeaveGuard } from "@/lib/useLeaveGuard";
+import { isSettingsPath, settingsTabOf, showSettingsTab, useOpened, useSettingsTab } from "@/lib/settingsNav";
 
 export default function SettingsPage() {
-  const me = useUser();
+  const tab = useSettingsTab();
+  const opened = useOpened(tab);
+  const router = useRouter();
   const [cfg, setCfg] = useState<AppConfig | null>(null);
   const [savedCfg, setSavedCfg] = useState<AppConfig | null>(null);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [tab, setTab] = useState<SettingsTab>("profile");
   const toast = useToast();
 
   useEffect(() => {
@@ -50,32 +44,17 @@ export default function SettingsPage() {
   // Every section has its own address (/settings/apply) so it can be shared, refreshed and reached with back/forward.
   // Old /settings#apply-style links are rewritten to the new address.
   useEffect(() => {
-    const sync = () => {
-      const { pathname, hash } = window.location;
-      if (hash === "#billing") return window.location.replace("/account#coins"); // coins and payments moved to Account
-      if (hash === "#sources") return window.location.replace("/portals"); // job sources have their own page
-      const seg = pathname.replace(/^\/settings\/?/, "").split("/")[0];
-      const legacy: Record<string, SettingsTab> = { "#apply": "apply", "#search": "search" };
-      const t: SettingsTab = isSettingsTab(seg) ? seg : legacy[hash] ?? "profile";
-      const keepHash = legacy[hash] ? "" : hash;
-      if (pathname !== `/settings/${t}` || keepHash !== hash) {
-        window.history.replaceState(window.history.state, "", `/settings/${t}${keepHash}`);
-      }
-      setTab(t);
-    };
-    sync();
-    window.addEventListener("popstate", sync);
-    window.addEventListener("hashchange", sync);
-    return () => {
-      window.removeEventListener("popstate", sync);
-      window.removeEventListener("hashchange", sync);
-    };
-  }, []);
+    const { pathname, hash } = window.location;
+    if (hash === "#billing") return router.replace("/account#coins"); // coins and payments moved to Account
+    if (hash === "#sources") return router.replace("/portals"); // job sources have their own page
+    const t = settingsTabOf(pathname, hash);
+    const keepHash = hash === "#apply" || hash === "#search" ? "" : hash;
+    if (pathname !== `/settings/${t}` || keepHash !== hash)
+      window.history.replaceState(window.history.state, "", `/settings/${t}${keepHash}`);
+  }, [router]);
 
-  function openTab(t: SettingsTab) {
-    setTab(t);
-    if (window.location.pathname !== `/settings/${t}`) window.history.pushState(window.history.state, "", `/settings/${t}`);
-  }
+  // Leaving with unsaved changes asks first: a link in the app, and closing or reloading the tab.
+  useLeaveGuard(dirty, "Settings", isSettingsPath, () => setDirty(false));
 
   useEffect(() => {
     if (!cfg || !window.location.hash) return;
@@ -137,38 +116,16 @@ export default function SettingsPage() {
   const scoreMin = cfg.ai?.show_min_score ?? 60;
 
   return (
-    <div className="space-y-5 pb-20">
-      {/* Header matching 12_App_Settings */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="min-w-0">
-          <p className="m-0 truncate text-[13px] text-[var(--grey)] sm:text-[16px]">
-            {me
-              ? [displayName(me.name, me.email), me.email].filter(Boolean).join(" · ")
-              : cfg.profile.name || "Your profile"}
-          </p>
-          <h1 className="mt-0.5 text-[28px] font-semibold leading-[1.1] tracking-[-0.03em] text-[var(--ink)] sm:text-[30px] lg:text-[32px] min-[1440px]:text-[36px]">Settings</h1>
-        </div>
-        {dirty && (
-          <div className="flex items-center gap-2.5">
-            <Button variant="secondary" size="sm" onClick={discard} disabled={saving}>
-              <RotateCcw className="h-3.5 w-3.5" /> Cancel
-            </Button>
-            <Button variant="primary" size="sm" onClick={save} loading={saving}>
-              <Check className="h-3.5 w-3.5" /> Save changes
-            </Button>
-          </div>
-        )}
-      </div>
-
+    <div className="space-y-[14px]">
       <ErrorBox message={error} />
 
       {!cfg.meta?.search_reviewed && (
-        <div className="rounded-[18px] border border-[var(--green)]/30 bg-[var(--mint)] p-4 text-[14px] text-[var(--ink)] dark:bg-accent-soft/60">
+        <div className="rounded-[16px] border border-[var(--green)]/30 bg-[var(--mint)] p-4 text-[14px] text-[var(--ink)] dark:bg-accent-soft/60">
           {cfg.meta?.from_resume ? (
             <>
               <b>Your search was filled from your resume</b> (role, skills and experience). Check it under{" "}
-              <button type="button" onClick={() => openTab("search")} className="font-semibold underline">
-                Job Search
+              <button type="button" onClick={() => showSettingsTab("search")} className="font-semibold underline">
+                Job search
               </button>
               , add your cities, and press <b>Save changes</b>.
             </>
@@ -179,8 +136,8 @@ export default function SettingsPage() {
                 Resume page
               </Link>{" "}
               to auto-fill your role and skills, or adjust them under{" "}
-              <button type="button" onClick={() => openTab("search")} className="font-semibold underline">
-                Job Search
+              <button type="button" onClick={() => showSettingsTab("search")} className="font-semibold underline">
+                Job search
               </button>{" "}
               and press <b>Save changes</b>.
             </>
@@ -188,48 +145,8 @@ export default function SettingsPage() {
         </div>
       )}
 
-      {/* 12-col Bento matching 12_App_Settings */}
-      <div className="grid grid-cols-12 gap-[14px]">
-        {/* Left s3 navigation card */}
-        <nav
-          aria-label="Settings sections"
-          className="col-span-12 flex gap-1.5 self-start overflow-x-auto rounded-[20px] bg-[var(--surface)] p-1.5 shadow-[0_0_0_1px_var(--line)] sm:rounded-[22px] sm:p-2 lg:sticky lg:top-0 lg:col-span-3 lg:block lg:p-5"
-        >
-          {TABS.map((t) => {
-            const active = tab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => openTab(t.id)}
-                className={`focus-ring block w-auto shrink-0 rounded-[12px] px-3 py-2 text-left text-[14px] whitespace-nowrap sm:py-2.5 sm:text-[15px] transition lg:w-full ${
-                  active
-                    ? "bg-[var(--mint)] font-bold text-[var(--deep)] dark:bg-accent-soft dark:text-accent"
-                    : "text-[var(--anav-text)] hover:bg-[var(--panel)] dark:text-[var(--grey)]"
-                }`}
-              >
-                {t.label}
-              </button>
-            );
-          })}
-          <Link
-            href="/account#coins"
-            className="focus-ring block w-auto shrink-0 rounded-[12px] px-3 py-2 text-[14px] whitespace-nowrap sm:py-2.5 sm:text-[15px] text-[var(--anav-text)] transition hover:bg-[var(--panel)] lg:w-full dark:text-[var(--grey)]"
-          >
-            Sparks &amp; billing
-          </Link>
-          <Link
-            href="/account"
-            className="focus-ring block w-auto shrink-0 rounded-[12px] px-3 py-2 text-[14px] whitespace-nowrap sm:py-2.5 sm:text-[15px] text-[var(--anav-text)] transition hover:bg-[var(--panel)] lg:w-full dark:text-[var(--grey)]"
-          >
-            Account &amp; data
-          </Link>
-        </nav>
-
-        {/* Right s9 main column */}
-        <div className="col-span-12 flex flex-col gap-[14px] lg:col-span-9">
-          {tab === "profile" && (
-            <div className="space-y-[14px]">
+          {opened("profile") && (
+            <div hidden={tab !== "profile"} className="space-y-[14px]">
               <MovedCard
                 icon={<FileText />}
                 title="Your resume"
@@ -293,10 +210,10 @@ export default function SettingsPage() {
             </div>
           )}
 
-          {tab === "search" && (
-            <div className="space-y-[14px]">
+          {opened("search") && (
+            <div hidden={tab !== "search"} className="space-y-[14px]">
               {cfg.search.keywords.length === 0 && cfg.search.skills.length === 0 && (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-[22px] border border-dashed border-[var(--line)] bg-[var(--surface)] p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-[20px] border border-dashed border-[var(--line)] bg-[var(--surface)] p-5">
                   <div className="min-w-0">
                     <p className="text-[15px] font-semibold text-[var(--ink)]">Your search is empty</p>
                     <p className="mt-0.5 text-[13px] text-[var(--grey)]">
@@ -313,13 +230,14 @@ export default function SettingsPage() {
               )}
 
               {/* Card 1: What you're looking for — exact 12_App_Settings */}
-              <section className="rounded-[20px] bg-[var(--surface)] p-4 shadow-[0_0_0_1px_var(--line)] sm:rounded-[22px] sm:p-5">
-                <h2 className="m-0 text-[15px] font-semibold text-[var(--ink)] sm:text-[17px] lg:text-[16px] min-[1440px]:text-[17px]">What you&apos;re looking for</h2>
+              <section className="rounded-[20px] bg-[var(--surface)] p-4 shadow-[0_0_0_1px_var(--line)] sm:rounded-[20px] sm:p-5">
+                <h2 className="m-0 text-[15px] font-semibold text-[var(--ink)] sm:text-[16px] lg:text-[16px] min-[1440px]:text-[16px]">What you&apos;re looking for</h2>
                 <p className="mt-1 text-[13px] text-[var(--grey)]">Your daily search and match scores use these.</p>
                 <div className="mt-1 grid gap-x-4 sm:grid-cols-2">
                   <div className="mt-3.5 flex flex-col gap-1.5">
                     <label className="text-[14px] font-semibold text-[var(--ink)]">Roles &amp; search keywords</label>
                     <TagInput value={cfg.search.keywords} onChange={(v) => update("search", "keywords", v)} placeholder="e.g. Frontend Engineer, React Developer" />
+                    <RoleIdeas roles={cfg.search.keywords} skills={cfg.search.skills} onAdd={(v) => update("search", "keywords", v)} />
                   </div>
                   <div className="mt-3.5 flex flex-col gap-1.5">
                     <label className="text-[14px] font-semibold text-[var(--ink)]">Cities</label>
@@ -360,7 +278,7 @@ export default function SettingsPage() {
                   </div>
                   <div className="mt-3.5 flex flex-col gap-1.5">
                     <label className="text-[14px] font-semibold text-[var(--ink)]">Skip titles containing</label>
-                    <TagInput value={cfg.search.title_exclude} onChange={(v) => update("search", "title_exclude", v)} tone="bad" />
+                    <TagInput value={cfg.search.title_exclude} onChange={(v) => update("search", "title_exclude", v)} />
                   </div>
                 </div>
 
@@ -370,10 +288,10 @@ export default function SettingsPage() {
                     <label htmlFor="min-match-range" className="text-[14px] font-semibold text-[var(--ink)]">
                       Show jobs above this match
                     </label>
-                    <span className="text-[22px] font-light tracking-[-0.03em] text-[var(--gdark)] tabular-nums">{scoreMin}</span>
+                    <span className="text-[24px] font-semibold tracking-[-0.03em] text-[var(--gdark)] tabular-nums">{scoreMin}</span>
                   </div>
-                  <div className="relative mt-3.5 h-2 rounded-[6px] bg-[var(--line)] dark:bg-[var(--surface-2)]">
-                    <div className="absolute inset-y-0 left-0 rounded-[6px] bg-[var(--green)]" style={{ width: `${scoreMin}%` }} />
+                  <div className="relative mt-3.5 h-2 rounded-[8px] bg-[var(--line)] dark:bg-[var(--surface-2)]">
+                    <div className="absolute inset-y-0 left-0 rounded-[8px] bg-[var(--green)]" style={{ width: `${scoreMin}%` }} />
                     <div
                       className="pointer-events-none absolute top-[-7px] h-[22px] w-[22px] -ml-[11px] rounded-full bg-white shadow-[0_0_0_2px_var(--green)]"
                       style={{ left: `${scoreMin}%` }}
@@ -392,8 +310,8 @@ export default function SettingsPage() {
               </section>
 
               {/* Card 2: Daily search — exact 12_App_Settings */}
-              <section className="rounded-[20px] bg-[var(--surface)] p-4 shadow-[0_0_0_1px_var(--line)] sm:rounded-[22px] sm:p-5">
-                <h2 className="m-0 text-[15px] font-semibold text-[var(--ink)] sm:text-[17px] lg:text-[16px] min-[1440px]:text-[17px]">Daily search</h2>
+              <section className="rounded-[20px] bg-[var(--surface)] p-4 shadow-[0_0_0_1px_var(--line)] sm:rounded-[20px] sm:p-5">
+                <h2 className="m-0 text-[15px] font-semibold text-[var(--ink)] sm:text-[16px] lg:text-[16px] min-[1440px]:text-[16px]">Daily search</h2>
                 <div className="mt-2">
                   <DailySearchCard variant="settings" onChange={syncSchedule} />
                   <TipsSetting />
@@ -460,8 +378,8 @@ export default function SettingsPage() {
             </div>
           )}
 
-          {tab === "apply" && (
-            <div className="space-y-[14px]">
+          {opened("apply") && (
+            <div hidden={tab !== "apply"} className="space-y-[14px]">
               <SafeSection name="Apply profile">
                 <ApplyProfileCard />
               </SafeSection>
@@ -470,14 +388,12 @@ export default function SettingsPage() {
               </SafeSection>
             </div>
           )}
-        </div>
-      </div>
 
       {/* sticky save bar */}
       <div
         className={`fixed inset-x-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-30 transition-all lg:right-8 lg:bottom-6 lg:left-[calc(6rem+2rem)] ${dirty ? "translate-y-0 opacity-100" : "pointer-events-none invisible translate-y-4 opacity-0"}`}
       >
-        <div className="mx-auto flex max-w-xl flex-wrap items-center justify-between gap-3 rounded-[22px] bg-[var(--surface)] px-5 py-3 shadow-[0_12px_36px_rgba(36,65,74,0.16),0_0_0_1px_var(--line)]">
+        <div className="mx-auto flex max-w-xl flex-wrap items-center justify-between gap-3 rounded-[20px] bg-[var(--surface)] px-5 py-3 shadow-[0_12px_36px_rgba(36,65,74,0.16),0_0_0_1px_var(--line)]">
           <span className="text-[14px] text-[var(--grey)]">You have unsaved changes</span>
           <div className="flex items-center gap-2">
             <Button variant="secondary" size="sm" onClick={discard} disabled={saving}>
@@ -499,10 +415,10 @@ function MovedCard({ id, icon, title, desc, href, cta }: { id?: string; icon: Re
   return (
     <section
       id={id}
-      className="flex flex-wrap items-center justify-between gap-3 rounded-[20px] bg-[var(--surface)] p-4 shadow-[0_0_0_1px_var(--line)] sm:rounded-[22px] sm:p-5"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-[20px] bg-[var(--surface)] p-4 shadow-[0_0_0_1px_var(--line)] sm:rounded-[20px] sm:p-5"
     >
       <div className="flex min-w-0 items-start gap-3">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[var(--mint)] text-[var(--ink)] [&>svg]:h-4 [&>svg]:w-4">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] bg-surface-2 text-foreground [&>svg]:h-4 [&>svg]:w-4">
           {icon}
         </span>
         <div className="min-w-0">

@@ -47,7 +47,7 @@ def test_plan_uses_keys_and_caps_paid_queries():
     for q in queries:
         by_source.setdefault(q.source, []).append(q)
     assert not notes
-    assert len(by_source["jsearch"]) == sources.JSEARCH_MAX_QUERIES
+    assert len(by_source["jsearch"]) == 12  # all of them planned; jobpool.PER_RUN sends a few a run, in turns
     assert all(q.ttl_hours == 24 for q in by_source["jsearch"])
     assert len(by_source["adzuna"]) == 9 and len(by_source["jooble"]) == 9  # 3 keywords x 3 cities
     assert len(by_source["careerjet"]) == 9

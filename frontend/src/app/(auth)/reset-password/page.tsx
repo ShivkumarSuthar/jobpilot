@@ -6,7 +6,8 @@ import { Suspense, useState, type FormEvent } from "react";
 import { AuthShell, Field, inputCls } from "@/components/AuthForm";
 import { resetUserCache } from "@/components/Nav";
 import { FormError, badCls, badField } from "@/components/FormError";
-import { Button } from "@/components/ui";
+import { ResultCard, SmallPage } from "@/components/ResultCard";
+import { Button, buttonClass } from "@/components/ui";
 import { api, setAccount } from "@/lib/api";
 import { HOME_AFTER_LOGIN } from "@/lib/siteMode";
 
@@ -80,13 +81,24 @@ function ResetForm() {
     }
   }
 
-  if (!token) {
+  const expired = /link is invalid|expired/i.test(error ?? "") && mfaToken === null;
+  if (!token || expired) {
     return (
-      <AuthShell title="Link incomplete" subtitle="Open the full link from the email, or ask for a new one.">
-        <Link href="/forgot-password" className="font-medium text-accent hover:underline">
-          Send a new reset link
-        </Link>
-      </AuthShell>
+      <SmallPage>
+        <ResultCard
+          tone="stopped"
+          title={expired ? "This link has expired" : "This link didn't work"}
+          action={
+            <Link href="/forgot-password" className={buttonClass("primary", "lg", "w-full")}>
+              Email me a new link
+            </Link>
+          }
+        >
+          {expired
+            ? "A reset link works once, for 1 hour. Your password hasn't changed."
+            : "Part of the link is missing. Open it again from the email, or get a new one."}
+        </ResultCard>
+      </SmallPage>
     );
   }
 
@@ -122,7 +134,7 @@ function ResetForm() {
           </button>
           <FormError message={error} />
           <Button type="submit" variant="primary" size="lg" loading={loading} className="w-full">
-            Verify &amp; log in
+            Log in
           </Button>
         </form>
       </AuthShell>
@@ -158,11 +170,6 @@ function ResetForm() {
           />
         </Field>
         <FormError message={error} />
-        {error?.includes("expired") && (
-          <Link href="/forgot-password" className="block text-sm font-medium text-accent hover:underline">
-            Send a new reset link
-          </Link>
-        )}
         <Button type="submit" variant="primary" size="lg" loading={loading} className="w-full">
           Save new password
         </Button>

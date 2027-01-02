@@ -1,8 +1,9 @@
 "use client";
 
-import { CheckCircle2, Loader2 } from "lucide-react";
+import { Loader2, Zap } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { CUSTOM, useCheckout } from "@/components/Coins";
+import { ResultCard, SmallPage } from "@/components/ResultCard";
 import { Button } from "@/components/ui";
 import { sparks } from "@/lib/sparks";
 
@@ -20,7 +21,7 @@ function goBack() {
 export default function ExtensionPayPage() {
   const [paid, setPaid] = useState<number | null>(null);
   const [opened, setOpened] = useState(false);
-  const { b, busy, buy } = useCheckout((n) => setPaid(n));
+  const { b, busy, error: failed, unsure, buy } = useCheckout((n) => setPaid(n));
   const started = useRef(false);
   const [item, setItem] = useState<string | null>(null);
   const [count, setCount] = useState(0);
@@ -54,47 +55,77 @@ export default function ExtensionPayPage() {
     return () => clearTimeout(t);
   }, [paid]);
 
-  return (
-    <main className="mx-auto flex min-h-dvh max-w-sm flex-col items-center justify-center gap-4 p-6 text-center">
-      {paid != null ? (
-        <>
-          <CheckCircle2 className="h-12 w-12 text-success" aria-hidden="true" />
-          <h1 className="text-xl font-semibold">{sparks(paid)} added</h1>
-          <p className="text-sm text-muted">Payment received. Taking you back to your job…</p>
-          <Button variant="secondary" onClick={goBack}>
-            Go back now
-          </Button>
-        </>
-      ) : !b ? (
-        <Loader2 className="h-8 w-8 animate-spin text-muted" aria-label="Loading" />
-      ) : !b.enabled ? (
-        <p className="text-sm">Buying sparks isn&apos;t open yet. Check back soon.</p>
-      ) : !valid ? (
-        <p className="text-sm">This payment link isn&apos;t valid any more. Go back to the extension and press Buy again.</p>
-      ) : (
-        <>
-          <h1 className="text-lg font-semibold">Buy sparks</h1>
-          <p className="text-sm text-muted">{what}</p>
-          {busy ? (
-            <p className="flex items-center gap-2 text-sm text-muted">
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Opening the payment…
-            </p>
-          ) : (
-            <>
-              {opened && <p className="text-sm">The payment was closed. No money was taken.</p>}
-              <div className="flex gap-2">
-                <Button variant="primary" onClick={start}>
-                  {opened ? "Pay again" : "Pay"}
-                </Button>
-                <Button variant="secondary" onClick={goBack}>
-                  Go back
-                </Button>
-              </div>
-            </>
-          )}
-          <p className="text-xs text-muted">UPI, cards or net banking through Razorpay. One payment, nothing renews.</p>
-        </>
-      )}
-    </main>
+  const back = (variant: "primary" | "secondary") => (
+    <Button variant={variant} size="lg" className="w-full" onClick={goBack}>
+      Go back to my job
+    </Button>
   );
+
+  let card;
+  if (paid != null)
+    card = (
+      <ResultCard tone="done" title={`${sparks(paid)} added`} action={back("secondary")}>
+        Payment received. Taking you back to your job.
+      </ResultCard>
+    );
+  else if (unsure)
+    card = (
+      <ResultCard tone="wait" title="Payment not confirmed yet" action={back("primary")}>
+        If money was taken, your sparks are added by themselves within a few minutes. Otherwise it is refunded. You
+        don&apos;t need to pay again.
+      </ResultCard>
+    );
+  else if (!b)
+    card = failed ? (
+      <ResultCard
+        tone="stopped"
+        title="The payment page didn't open"
+        action={
+          <>
+            <Button variant="primary" size="lg" className="w-full" onClick={() => window.location.reload()}>
+              Try again
+            </Button>
+            {back("secondary")}
+          </>
+        }
+      >
+        Nothing was paid.
+      </ResultCard>
+    ) : (
+      <ResultCard icon={Loader2} title="Getting your order ready" className="[&_svg]:animate-spin">
+        This takes a second.
+      </ResultCard>
+    );
+  else if (!b.enabled)
+    card = (
+      <ResultCard icon={Zap} title="You can't buy sparks yet" action={back("primary")}>
+        Payments aren&apos;t open right now. Your free daily sparks keep coming.
+      </ResultCard>
+    );
+  else if (!valid)
+    card = (
+      <ResultCard tone="stopped" title="This payment link is old" action={back("primary")}>
+        Nothing was paid. Go back to ApplyAlter on the job page and press Buy again.
+      </ResultCard>
+    );
+  else
+    card = (
+      <ResultCard
+        icon={Zap}
+        title={opened && !busy ? "Payment closed" : "Buy sparks"}
+        action={
+          <>
+            <Button variant="primary" size="lg" className="w-full" loading={!!busy} onClick={start}>
+              {busy ? "Opening the payment" : opened ? "Try again" : "Pay"}
+            </Button>
+            {!busy && back("secondary")}
+          </>
+        }
+        more="UPI, cards or net banking through Razorpay. One payment, nothing renews."
+      >
+        {opened && !busy && <p>No money was taken.</p>}
+        <p className="font-semibold text-foreground">{what}</p>
+      </ResultCard>
+    );
+  return <SmallPage>{card}</SmallPage>;
 }

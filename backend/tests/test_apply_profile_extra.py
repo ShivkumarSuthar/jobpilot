@@ -71,4 +71,11 @@ def test_work_history_for_repeat_sections():
     e1, e2 = h["education"]
     assert (e1["level"], e1["field"], e1["start_year"], e1["end_year"]) == ("Bachelor", "Computer Science", 2016, 2020)
     assert (e2["level"], e2["start_year"], e2["end_year"]) == ("Master", None, 2023)
-    assert apply.work_history(None) == {"experience": [], "education": []}
+    assert apply.work_history(None) == {"experience": [], "education": [], "skills": []}
+
+
+def test_skills_for_a_forms_skills_box():
+    """Workday's "Type to add skills": the resume's own skills, each once, at most 15."""
+    h = apply.work_history({"skills": [{"group": "Languages", "items": ["Python", "python", " SQL ", ""]}, "odd",
+                                       {"items": [f"Tool {i}" for i in range(20)]}]})
+    assert h["skills"][:3] == ["Python", "SQL", "Tool 0"] and len(h["skills"]) == 15

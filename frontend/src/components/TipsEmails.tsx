@@ -35,7 +35,7 @@ export function TipsPrompt() {
   const { me, saving, answer } = useTipsAnswer();
   if (!me || me.role === "admin" || me.tips_emails !== null) return null;
   return (
-    <section className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]">
+    <section className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-[20px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]">
       <div className="min-w-0 flex-1 basis-[280px]">
         <h2 className="m-0 flex items-center gap-2 text-[16px] font-semibold text-[var(--ink)]">
           <Mail className="h-4 w-4 text-[var(--green)]" aria-hidden="true" /> May we email you?

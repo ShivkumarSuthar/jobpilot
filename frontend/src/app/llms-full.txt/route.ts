@@ -1,12 +1,11 @@
 import { aboutForLlms, fetchPublicBlogPage, fetchPublicBootstrap } from "@/lib/seo";
+import { siteFetch } from "@/lib/siteFetch";
 import { CHROME_STORE_URL, SITE, SITE_URL } from "@/lib/site";
 import { sparks } from "@/lib/sparks";
 
 /* /llms-full.txt: extended structured reference of ApplyAlter for AI search & answer engines. */
-// Cached and rebuilt in the background (ISR); see PUBLIC_REVALIDATE in lib/seo.ts.
-export const revalidate = 60;
-
-const BACKEND_URL = process.env.BACKEND_URL ?? "http://127.0.0.1:8000";
+// Cached and rebuilt in the background (ISR); see lib/siteFetch.ts.
+export const revalidate = 86400;
 
 async function fetchLegal(): Promise<{
   operator_name?: string;
@@ -25,38 +24,21 @@ async function fetchLegal(): Promise<{
     custom?: { enabled?: boolean; min_inr?: number; min_coins?: number; max_coins?: number };
   };
 } | null> {
-  try {
-    const res = await fetch(`${BACKEND_URL}/api/public/legal`, {
-      cache: "no-store",
-      signal: AbortSignal.timeout(1800),
-    });
-    if (!res.ok) return null;
-    return (await res.json()) as NonNullable<Awaited<ReturnType<typeof fetchLegal>>>;
-  } catch {
-    return null;
-  }
+  const res = await siteFetch("/api/public/legal", 2000);
+  if (!res?.ok) return null;
+  return (await res.json()) as NonNullable<Awaited<ReturnType<typeof fetchLegal>>>;
 }
 
-export async function GET(req: Request) {
+// No request in here: reading it would build this file again for every crawler.
+export async function GET() {
   const [boot, legal, blog] = await Promise.all([
     fetchPublicBootstrap(),
     fetchLegal(),
     fetchPublicBlogPage({ perPage: 20 }),
   ]);
 
-  let reqOrigin = "";
-  try {
-    const u = new URL(req.url);
-    if (u.hostname && u.hostname !== "localhost" && u.hostname !== "127.0.0.1") {
-      reqOrigin = u.origin.replace(/\/+$/, "");
-    }
-  } catch {
-    /* ignore */
-  }
-
   const baseUrl =
     boot?.global.resolved_base_url ||
-    reqOrigin ||
     (SITE_URL.includes("localhost") ? "https://applyalter.in" : SITE_URL);
 
   const b = legal?.billing;
@@ -110,7 +92,7 @@ ${aboutForLlms(boot, baseUrl)}
 3. **Honest Resume Tailoring & Free ATS Resume Builder:** Reorders and strengthens summaries and bullets using strictly facts already in the user's resume (never invents experience or employers). Exports A4 PDFs. The free ATS Resume Builder (3 templates) works without login; the PDF download needs a free account.
 4. **Free checkers:** Resume score (benchmark against recent Indian job posts), ATS resume checker, resume keyword checker, fake job checker and LinkedIn & Naukri profile checker. Without an account they show the headline result; the full report needs a free account. They use no Sparks.
 5. **Recruiter, Hiring Manager & Alumni Finder:** Surfaces likely recruiters, hiring managers, alumni, and ex-colleagues at target companies with ready-to-copy emails and LinkedIn connection notes.
-6. **Manifest V3 Chrome Extension:** Works on job posts on LinkedIn, Naukri, Indeed, Greenhouse, Lever, Ashby, Recruitee, Workday, SuccessFactors, iCIMS, and Taleo. Fills empty form fields from the user's Apply profile, attaches tailored/base PDFs, reuses saved answers, and never auto-submits or clicks Next.
+6. **Manifest V3 Chrome Extension:** Works on job posts on LinkedIn, Naukri, Indeed, Greenhouse, Lever, Ashby, Recruitee, Workday, Zoho Recruit, and Keka. Fills empty form fields (not Naukri's chat questions: Naukri applies with the resume on the user's Naukri profile) from the user's Apply profile, attaches tailored/base PDFs, reuses saved answers, and never auto-submits or clicks Next.
 7. **Application Tracker & Reply Analytics:** Tracks Saved, Applied, Interview, Offer, and Rejected stages with 7-day follow-up reminders and personal reply/interview rate breakdowns.
 
 ## Pricing & Spark System (No Subscriptions)

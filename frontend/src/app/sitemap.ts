@@ -3,8 +3,8 @@ import { fetchJobMarketSitemap, fetchPublicBootstrap } from "@/lib/seo";
 import { COMPARE_PAGES } from "@/lib/compare";
 import { SITE_URL } from "@/lib/site";
 
-// Cached and rebuilt in the background (ISR); see PUBLIC_REVALIDATE in lib/seo.ts.
-export const revalidate = 60;
+// Cached and rebuilt in the background (ISR); see lib/siteFetch.ts.
+export const revalidate = 86400;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const [boot, market] = await Promise.all([fetchPublicBootstrap(), fetchJobMarketSitemap()]);

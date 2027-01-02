@@ -12,7 +12,8 @@ import type { User } from "@/lib/types";
 import { primeUserCache } from "./Nav";
 import { AppShellSkeleton } from "./PageSkeletons";
 import { useToast } from "./Toast";
-import { Button, EmptyState } from "./ui";
+import { ResultCard, SmallPage } from "./ResultCard";
+import { Button } from "./ui";
 import { VerifyModal } from "./VerifyModal";
 
 /* Soft entry gate (Value First, Gate at AI Action):
@@ -113,24 +114,23 @@ export function AccessGate({ children }: { children: React.ReactNode }) {
 
   if (!user && failed)
     return (
-      <main className="flex min-h-dvh items-center justify-center p-5">
-        <div className="w-full max-w-md">
-          <EmptyState
-            title="ApplyAlter didn't open"
-            action={
-              <Button variant="primary" onClick={retry}>
-                Try again
-              </Button>
-            }
-          >
-            {MSG.busy}
-          </EmptyState>
-        </div>
-      </main>
+      <SmallPage>
+        <ResultCard
+          tone="stopped"
+          title="ApplyAlter didn't open"
+          action={
+            <Button variant="primary" size="lg" className="w-full" onClick={retry}>
+              Try again
+            </Button>
+          }
+        >
+          {MSG.busy}
+        </ResultCard>
+      </SmallPage>
     );
   if (!user) return <AppShellSkeleton pathname={pathname} />;
   if (adminMode && userPage) return <AppShellSkeleton pathname={pathname} />;
-  if (unfinished) return <AppShellSkeleton pathname={pathname} />;
+  if (unfinished) return <AppShellSkeleton pathname="/onboarding" />; // what opens next, not the page they came from
   if (webBlocked) return <AppShellSkeleton pathname={pathname} />;
   return (
     <>

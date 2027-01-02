@@ -36,7 +36,7 @@ export function ResumeField({
         <button
           type="button"
           onClick={() => fileRef.current?.click()}
-          className="focus-ring flex w-full flex-col items-center rounded-2xl border-2 border-dashed border-border px-6 py-8 text-center transition hover:border-foreground"
+          className="focus-ring flex w-full flex-col items-center rounded-[16px] border-2 border-dashed border-border px-6 py-8 text-center transition hover:border-foreground"
         >
           <FileUp className="mb-2 h-6 w-6" aria-hidden />
           <span className="text-sm font-medium">{file ? file.name : "Choose your resume (PDF, TXT or MD, up to 5 MB)"}</span>

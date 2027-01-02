@@ -47,7 +47,6 @@ ALLOWED_MODELS = {"claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"}
 PROVIDERS = ("claude", "gemini")
 GEMINI_MODEL_RE = re.compile(r"^gemini-[a-z0-9.\-]{1,60}$")
 
-GENERIC_TITLES = ["software engineer", "software developer", "developer", "engineer"]
 
 MAX_CONNECTIONS = 5  # colleges / past companies used by the referral finder
 
@@ -145,7 +144,8 @@ def validate_config(cfg: dict) -> dict:
     # No role yet is allowed (a new user saving their name before adding a resume); searches wait for one
     # (see search_ready).
     if search["keywords"] and not search["title_must_include"]:  # only a role given: accept titles naming it + generic ones
-        search["title_must_include"] = list(dict.fromkeys([*(k.lower() for k in search["keywords"]), *GENERIC_TITLES]))
+        from .roles import title_words
+        search["title_must_include"] = title_words(search["keywords"])
     # Hide jobs above the user's experience (title level and "X+ years"); needs profile.experience_years.
     cfg["search"]["seniority_filter"] = bool(cfg["search"].get("seniority_filter", True))
     if not isinstance(src.get("adzuna"), dict):

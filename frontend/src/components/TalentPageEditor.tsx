@@ -9,7 +9,7 @@ import { SITE_URL } from "@/lib/site";
 import type { TalentOwnerView, TalentSettings } from "@/lib/types";
 
 const MAX_PROJECTS = 4;
-const field = "focus-ring w-full rounded-xl border border-border bg-background px-3 text-sm";
+const field = "focus-ring w-full rounded-[12px] border border-border bg-background px-3 text-sm";
 
 /** Get found: the opt-in public talent page. Private until "Publish"; Google may list it only with "Let search
  *  engines find it". Everything on it is backed by the resume (the server checks project cards and skills). */
@@ -124,7 +124,7 @@ export function TalentPageEditor({ onlyIfPublished = false }: { onlyIfPublished?
       <div className="space-y-5">
         <label className="block">
           <span className="mb-1.5 block text-sm font-medium">Page address</span>
-          <div className="flex items-center overflow-hidden rounded-xl border border-border bg-background">
+          <div className="flex items-center overflow-hidden rounded-[12px] border border-border bg-background">
             <span className="shrink-0 pl-3 text-sm text-muted">{SITE_URL.replace(/^https?:\/\//, "")}/talent/</span>
             <input
               value={s.slug}
@@ -136,7 +136,7 @@ export function TalentPageEditor({ onlyIfPublished = false }: { onlyIfPublished?
           </div>
         </label>
 
-        <div className="rounded-xl bg-[var(--off)] p-3 text-sm">
+        <div className="rounded-[12px] bg-[var(--off)] p-3 text-sm">
           <p className="font-semibold">{view.preview.name}</p>
           <p className="text-muted">
             {[view.preview.role, view.preview.experience, view.preview.city, view.preview.notice].filter(Boolean).join(" · ") ||
@@ -157,7 +157,7 @@ export function TalentPageEditor({ onlyIfPublished = false }: { onlyIfPublished?
                   aria-pressed={on}
                   onClick={() => set({ skills: on ? s.skills.filter((x) => x !== k) : [...s.skills, k] })}
                   className={`focus-ring rounded-full border px-3 py-1 text-[13px] font-semibold ${
-                    on ? "border-[var(--green)] bg-[var(--mint)] text-[var(--foreground)]" : "border-border text-muted"
+                    on ? "border-[var(--deep)] bg-[var(--deep)] text-white" : "border-border text-muted"
                   }`}
                 >
                   {k}
@@ -185,7 +185,7 @@ export function TalentPageEditor({ onlyIfPublished = false }: { onlyIfPublished?
           <p className="mb-1.5 text-sm font-medium">Proof of work (up to {MAX_PROJECTS})</p>
           <div className="space-y-3">
             {s.projects.map((p, i) => (
-              <div key={i} className="space-y-2 rounded-xl border border-border p-3">
+              <div key={i} className="space-y-2 rounded-[12px] border border-border p-3">
                 <div className="flex gap-2">
                   <input
                     value={p.title}
@@ -199,7 +199,7 @@ export function TalentPageEditor({ onlyIfPublished = false }: { onlyIfPublished?
                     type="button"
                     onClick={() => set({ projects: s.projects.filter((_, j) => j !== i) })}
                     aria-label={`Remove project ${i + 1}`}
-                    className="focus-ring shrink-0 rounded-lg px-2 text-muted hover:text-foreground"
+                    className="focus-ring shrink-0 rounded-[8px] px-2 text-muted hover:text-foreground"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
@@ -268,7 +268,7 @@ export function TalentPageEditor({ onlyIfPublished = false }: { onlyIfPublished?
           )}
         </div>
 
-        <div className="space-y-2 rounded-xl border border-border p-3">
+        <div className="space-y-2 rounded-[12px] border border-border p-3">
           <label className="flex items-start gap-2.5 text-sm">
             <input
               type="checkbox"

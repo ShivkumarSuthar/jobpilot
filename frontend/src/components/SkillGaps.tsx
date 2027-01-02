@@ -1,12 +1,13 @@
 "use client";
 
 import { BookOpen, Check, X } from "lucide-react";
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useToast } from "@/components/Toast";
 import { Button, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { SkillGap } from "@/lib/types";
+
+const SHOW_FIRST = 4; // most asked first; it stands beside the resume, not under it
 
 /**
  * Skills the user's good matches ask for that the resume lacks, most asked first. "I have it" goes to the skill
@@ -15,6 +16,7 @@ import type { SkillGap } from "@/lib/types";
 export function SkillGaps() {
   const [data, setData] = useState<{ total_jobs: number; items: SkillGap[] } | null>(null);
   const [failed, setFailed] = useState(false);
+  const [all, setAll] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const toast = useToast();
 
@@ -38,17 +40,9 @@ export function SkillGaps() {
   if (failed) return null;
 
   return (
-    <section className="rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)] sm:p-6">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-[16px] font-semibold text-[var(--ink)] min-[1440px]:text-[17px]">Skills your matches ask for</h2>
-        {data && data.total_jobs > 0 && (
-          <span className="text-[13px] text-[var(--grey)]">From your {data.total_jobs} good matches · free</span>
-        )}
-      </div>
-      <p className="mt-0.5 text-[13px] text-[var(--grey)]">
-        Missing from your resume. Have it? Say so and tailored resumes will use it. Don&apos;t? These are the ones
-        worth learning first.
-      </p>
+    <section className="rounded-[20px] bg-[var(--surface)] p-4 shadow-[0_0_0_1px_var(--line)] sm:p-5">
+      <h2 className="text-[16px] font-semibold text-[var(--ink)]">Skills your matches ask for</h2>
+      <p className="mt-0.5 text-[13px] text-[var(--muted)]">Not on your resume. Have one? Your tailored resumes will use it.</p>
 
       {!data ? (
         <div className="mt-4 space-y-3">
@@ -57,52 +51,38 @@ export function SkillGaps() {
           ))}
         </div>
       ) : data.items.length === 0 ? (
-        <p className="mt-4 rounded-[14px] bg-[var(--panel)] p-4 text-[13px] text-[var(--grey)]">
+        <p className="mt-4 rounded-[16px] bg-[var(--panel)] p-4 text-[13px] text-[var(--grey)]">
           {data.total_jobs === 0
             ? "Once your jobs are scored, the skills they ask for that your resume lacks show up here."
             : "Your resume covers what your matches ask for. Nice."}
         </p>
       ) : (
-        <ul className="mt-4 divide-y divide-[var(--line)]">
-          {data.items.map((g) => {
-            const pct = Math.max(4, Math.round((100 * g.count) / Math.max(1, data.total_jobs)));
-            return (
-              <li key={g.key} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
-                <div className="min-w-0 flex-1 basis-[260px]">
-                  <div className="flex items-center justify-between gap-3">
-                    <b className="truncate text-[14.5px] text-[var(--ink)]">{g.skill}</b>
-                    <span className="shrink-0 text-[12.5px] text-[var(--grey)] tabular-nums">
-                      {g.count} of {data.total_jobs} jobs
-                    </span>
-                  </div>
-                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[var(--surface-2)] dark:bg-[var(--surface-2)]">
-                    <div className="h-full rounded-full bg-[var(--gdark)]" style={{ width: `${pct}%` }} />
-                  </div>
-                  <p className="mt-1 truncate text-[12px] text-[var(--grey)]">
-                    {g.jobs.map((j, i) => (
-                      <span key={j.id}>
-                        {i > 0 && " · "}
-                        <Link href={`/jobs/${j.id}`} className="hover:text-[var(--ink)] hover:underline">
-                          {j.title}
-                          {j.company ? `, ${j.company}` : ""}
-                        </Link>
-                      </span>
-                    ))}
-                  </p>
+        <>
+        <ul className="mt-2 divide-y divide-[var(--line)]">
+          {(all ? data.items : data.items.slice(0, SHOW_FIRST)).map((g) => (
+              <li key={g.key} className="flex items-center gap-3 py-2">
+                <div className="min-w-0 flex-1">
+                  <b className="block truncate text-[14px] font-semibold text-[var(--ink)]">{g.skill}</b>
+                  <span
+                    className="block text-[12px] text-[var(--muted)] tabular-nums"
+                    title={g.jobs.map((j) => [j.title, j.company].filter(Boolean).join(", ")).join("\n")}
+                  >
+                    {g.count} of {data.total_jobs} jobs
+                  </span>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   {g.has === true ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[var(--mint)] px-2.5 py-1 text-[12px] font-bold text-[var(--gdark)]">
-                      <Check className="h-3 w-3" aria-hidden="true" /> You have it · add it to your resume
+                    <span className="inline-flex items-center gap-1 text-[13px] font-semibold text-[var(--success)]">
+                      <Check className="h-3 w-3" aria-hidden="true" /> You have it
                     </span>
                   ) : g.has === false ? (
                     <a
                       href={`https://www.google.com/search?q=${encodeURIComponent(`learn ${g.skill} free course`)}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="focus-ring inline-flex items-center gap-1.5 rounded-full bg-warning-soft px-2.5 py-1 text-[12px] font-bold text-warning hover:underline"
+                      className="focus-ring inline-flex items-center gap-1.5 rounded text-[13px] font-semibold text-[var(--ink)] hover:underline"
                     >
-                      <BookOpen className="h-3 w-3" aria-hidden="true" /> Worth learning · find a free course
+                      <BookOpen className="h-3 w-3" aria-hidden="true" /> Find a free course
                     </a>
                   ) : (
                     <>
@@ -116,9 +96,18 @@ export function SkillGaps() {
                   )}
                 </div>
               </li>
-            );
-          })}
+          ))}
         </ul>
+        {data.items.length > SHOW_FIRST && (
+          <button
+            type="button"
+            onClick={() => setAll((v) => !v)}
+            className="focus-ring mt-2 rounded text-[13px] font-semibold text-[var(--ink)] hover:underline"
+          >
+            {all ? "Show fewer" : `Show all ${data.items.length}`}
+          </button>
+        )}
+        </>
       )}
     </section>
   );

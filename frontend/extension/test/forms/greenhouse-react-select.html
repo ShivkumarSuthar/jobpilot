@@ -1,0 +1,38 @@
+<!doctype html><html><body>
+<!-- job-boards.greenhouse.io (read 2026-12-27): dropdowns are react-select. The list opens on a press of the box, not by
+     typing, and the choice stands beside the search box, which stays empty. The phone field's own country list is on
+     the page all the time. Below: the big boxes and pronoun boxes of a Lever form. -->
+<form>
+  <label for="first_name">First Name*</label><input id="first_name" data-expect="Asha">
+  <label for="email">Email*</label><input id="email" data-expect="asha@example.com">
+  <div class="iti"><input id="iti-0__search-input" role="combobox" aria-controls="iti-0__list" aria-label="Search" aria-autocomplete="list">
+    <ul id="iti-0__list" role="listbox"><li role="option">Afghanistan+93</li><li role="option">India+91</li></ul></div>
+  <div class="q" data-id="country" data-label="Country*" data-options="Afghanistan +93|India +91" data-want="India +91"></div>
+  <div class="q" data-id="q1" data-label="Are you willing to work onsite in Bangalore?*" data-options="Yes|No" data-want="Yes"></div>
+  <div class="q" data-id="q2" data-label="Will you now or in the future require sponsorship?*" data-options="Yes|No" data-want="No"></div>
+  <div class="q" data-id="q3" data-label="Have you ever worked at Northwind before?*" data-options="Yes|No" data-want=""></div>
+  <div><label for="co">What company do you currently work at?*</label><input id="co" data-expect="Acme"></div>
+  <div><label>Expected CTC✱<textarea name="t1" data-expect="16 LPA"></textarea></label></div>
+  <div><label>Notice Period✱<textarea name="t2" data-expect="30 days"></textarea></label></div>
+  <div><label>Tell us about the notice period you are serving and why you want to leave now<textarea name="t3" data-expect=""></textarea></label></div>
+  <div><label><input type="checkbox" name="pronouns" value="he" data-expect-checked="false">He/him</label></div>
+</form>
+<script>
+for (const q of document.querySelectorAll(".q")) {
+  const { id, label, options, want } = q.dataset;
+  q.innerHTML = `<label id="${id}-label" for="${id}">${label}</label><div class="select-shell"><div class="select__control"><div class="select__value-container">
+    <div class="select__single-value" data-name="${label}" data-expect="${want}"></div>
+    <input id="${id}" role="combobox" aria-autocomplete="list" aria-required="true" aria-labelledby="${id}-label"></div></div></div>`;
+  const shell = q.querySelector(".select-shell"), input = q.querySelector("input");
+  q.querySelector(".select__control").addEventListener("mousedown", () => setTimeout(() => {
+    if (shell.querySelector(".select__menu")) return;
+    const menu = document.createElement("div");
+    menu.className = "select__menu";
+    menu.innerHTML = options.split("|").map((o) => `<div role="option">${o}</div>`).join("");
+    menu.onclick = (e) => { q.querySelector(".select__single-value").textContent = e.target.textContent; input.value = ""; menu.remove(); };
+    shell.append(menu);
+  }, 120));
+  input.addEventListener("keydown", (e) => { if (e.key === "Escape") shell.querySelector(".select__menu")?.remove(); });
+}
+</script>
+</body></html>

@@ -474,7 +474,13 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
     ? { score: tm.score ?? job.score, matching: tm.matching, missing: tm.missing, reason: tm.reason || job.reason }
     : { score: job.score, matching: job.matching, missing: job.missing, reason: job.reason };
 
-  const tag = "rounded-[6px] bg-[var(--mint)] px-[9px] py-[3px] text-[12.5px] font-semibold text-[var(--foreground)]";
+  const ready = !!job.tailored_resume && !!job.hr_email;
+  const sent = ["applied", "interview", "offer", "rejected"].includes(job.status);
+  const facts = [
+    job.location,
+    job.salary,
+    posted && !isNaN(posted.getTime()) ? `Posted ${posted.toLocaleDateString("en-IN", { day: "numeric", month: "short" })}` : "",
+  ].filter(Boolean);
   const kitRows = [
     { tab: "resume" as const, label: "Tailored resume", ready: !!job.tailored_resume, todo: "Tailor" },
     { tab: "cover" as const, label: "Cover letter", ready: !!job.cover_letter, todo: "Write" },
@@ -492,16 +498,15 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-start">
         <div className="contents lg:col-span-8 lg:flex lg:min-w-0 lg:flex-col lg:gap-4">
           <div
-            className="order-1 rounded-[22px] border border-[var(--line)] p-[18px] sm:px-6 sm:py-[22px] lg:order-none"
-            style={{ background: "linear-gradient(140deg, var(--mint) 0%, var(--surface) 65%)" }}
+            className="order-1 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-5 sm:p-7 lg:order-none"
           >
             <div className="flex items-start gap-3.5">
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] bg-[var(--mint)] text-[17px] font-bold text-[var(--foreground)] sm:h-14 sm:w-14 sm:rounded-[16px] sm:text-[20px]">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px] bg-[var(--surface-2)] text-[16px] font-bold text-[var(--foreground)] sm:h-14 sm:w-14 sm:rounded-[16px] sm:text-[20px]">
                 {(job.company || "?").trim().charAt(0).toUpperCase()}
               </span>
               <div className="min-w-0">
-                <p className="truncate text-[13.5px] text-[var(--muted)]">
-                  {job.company} ·{" "}
+                <p className="truncate text-[14px] text-[var(--muted)]">
+                  {job.company} · <span className="capitalize">
                   {job.source === "manual"
                     ? "Added by you"
                     : job.source === "curated"
@@ -509,31 +514,44 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                       : job.source === "alert"
                         ? "Job alert"
                         : job.source}
+                  </span>
                 </p>
                 <h1 className="mt-[3px] text-[24px] leading-[1.12] text-[var(--ink)] sm:text-[32px]">{job.title}</h1>
               </div>
             </div>
 
-            <div className="mt-3.5 flex flex-wrap items-center gap-1.5">
-              {job.location && <span className={tag}>{job.location}</span>}
-              {job.salary && <span className={tag}>{job.salary}</span>}
-              {posted && !isNaN(posted.getTime()) && (
-                <span className={tag}>Posted {posted.toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</span>
-              )}
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              {facts.length > 0 && <span className="mr-2 text-[14px] text-[var(--ink)]">{facts.join(" · ")}</span>}
               <TrustBadge job={job} full />
               <StatusSelect status={job.status} onChange={changeStatus} />
               <ShareTag job={job} />
             </div>
 
-            <div className="mt-[18px] flex flex-wrap items-center gap-2.5">
+            {/* One main button: first get the papers ready, then apply. Once it's sent, nothing here shouts. */}
+            <div className="mt-6 flex flex-wrap items-center gap-2.5">
+              {!ready && !sent && (
+                <Button
+                  variant="primary"
+                  size="md"
+                  loading={bundling}
+                  disabled={!!creating}
+                  onClick={() => {
+                    setTab("overview"); // its progress shows there
+                    return prepareBundle();
+                  }}
+                  className="w-full justify-center sm:w-auto"
+                >
+                  {job.tailored_resume ? "Write the recruiter email" : job.hr_email ? "Tailor my resume" : "Prepare resume + email"}
+                </Button>
+              )}
               <a
                 href={job.url}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => setApplyClicked(true)}
-                className={`${buttonClass("primary", "md")} w-full justify-center sm:w-auto`}
+                className={`${buttonClass(ready && !sent ? "primary" : "secondary", "md")} w-full justify-center sm:w-auto`}
               >
-                {job.tailored_resume ? "Apply with tailored resume" : "Apply on site"}{" "}
+                {sent ? "Open job post" : job.tailored_resume ? "Apply with tailored resume" : "Apply on site"}{" "}
                 <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
               </a>
               {job.status === "shortlisted" ? (
@@ -546,14 +564,14 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                 </Button>
               )}
               {job.status !== "skipped" && (
-                <Button variant="secondary" size="md" className="flex-1 justify-center sm:flex-none" onClick={() => changeStatus("skipped")}>
+                <Button variant="ghost" size="md" className="flex-1 justify-center sm:flex-none" onClick={() => changeStatus("skipped")}>
                   Not for me
                 </Button>
               )}
             </div>
 
             {applyClicked && !["applied", "interview", "offer", "rejected"].includes(job.status) && (
-              <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2.5 rounded-[16px] border border-[var(--line)] bg-[var(--surface)] px-3.5 py-2.5 text-[13.5px]">
+              <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2.5 rounded-[16px] border border-[var(--line)] bg-[var(--surface)] px-3.5 py-2.5 text-[14px]">
                 <strong>Did you send the application?</strong>
                 <span className="flex items-center gap-2.5">
                   <Button size="sm" onClick={() => setApplyClicked(false)}>
@@ -571,7 +589,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
             </SafeSection>
             {(job.trust?.level === "scam" || job.trust?.level === "ghost") && (
               <div
-                className={`mt-4 flex items-start gap-3 rounded-[14px] px-4 py-3 text-sm ${
+                className={`mt-4 flex items-start gap-3 rounded-[16px] px-4 py-3 text-sm ${
                   job.trust.level === "scam"
                     ? "bg-danger-soft text-danger ring-1 ring-danger/25"
                     : "bg-warning-soft text-warning ring-1 ring-warning/25"
@@ -597,7 +615,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
           )}
 
           {/* Tabs card */}
-          <div className="order-4 overflow-hidden rounded-[22px] border border-[var(--line)] bg-[var(--surface)] lg:order-none">
+          <div className="order-4 overflow-hidden rounded-[20px] border border-[var(--line)] bg-[var(--surface)] lg:order-none">
           <div className="flex items-center justify-between gap-3 px-3.5 pt-3.5 sm:px-5 sm:pt-[18px]">
             {/* Grey segmented tabs (design .tabs-pill-wrap). Phones: every tab visible in one row of equal columns. */}
             <div className="grid w-full auto-cols-fr grid-flow-col gap-1 rounded-[12px] bg-[var(--surface-2)] p-[3px] sm:inline-flex sm:w-auto sm:flex-wrap">
@@ -623,7 +641,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                 {interviewPrepEnabled ? (
                   job.interview_prep && <span className="h-1.5 w-1.5 rounded-full bg-success" title="Saved" />
                 ) : (
-                  <span className="hidden rounded-full bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-muted sm:inline">Soon</span>
+                  <span className="hidden rounded-full bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium text-muted sm:inline">Soon</span>
                 )}
               </TabButton>
               {/* Older jobs may still have an all-in-one "kit" from before it was split into the documents above. */}
@@ -645,54 +663,6 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
           <div className="p-4 sm:px-[22px] sm:pt-5 sm:pb-6">
             {tab === "overview" ? (
               <div className="space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-3.5 rounded-[16px] border border-[var(--line)] bg-[var(--panel)] p-4">
-                  <div>
-                    {job.tailored_resume && job.hr_email ? (
-                      <>
-                        <h3 className="text-[14.5px] font-semibold">Application kit ready for this role</h3>
-                        <p className="mt-[3px] text-[12.5px] text-[var(--muted)]">
-                          Your tailored resume, recruiter outreach mail{job.cover_letter ? ", and cover letter are" : " are"} ready to review.
-                        </p>
-                      </>
-                    ) : (
-                      <>
-                        <h3 className="text-[14.5px] font-semibold">Next: tailor your resume and reach out</h3>
-                        <p className="mt-[3px] text-[12.5px] text-[var(--muted)]">
-                          Rewrite your resume for this role&apos;s keywords, or find recruiters &amp; alumni to message.
-                        </p>
-                      </>
-                    )}
-                  </div>
-                  {/* one main action; the alternatives as quiet links */}
-                  <div className="flex w-full flex-col gap-2 sm:w-auto sm:items-end">
-                    {!job.tailored_resume || !job.hr_email ? (
-                      <Button variant="primary" size="sm" loading={bundling} disabled={!!creating} onClick={() => prepareBundle()} className="w-full sm:w-auto">
-                        Prepare resume + email
-                      </Button>
-                    ) : (
-                      <Button variant="primary" size="sm" onClick={() => setTab("resume")} className="w-full sm:w-auto">
-                        View tailored resume
-                      </Button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setTab("email")}
-                      className="text-[13px] font-semibold text-[var(--foreground)] hover:underline sm:text-right"
-                    >
-                      Find recruiters &amp; alumni to message →
-                    </button>
-                    <span className="flex justify-center gap-4 text-[13px] font-medium text-muted sm:justify-end">
-                      {!job.tailored_resume && (
-                        <button type="button" disabled={bundling || !!creating} onClick={() => createDoc("resume")} className="hover:text-foreground disabled:opacity-50">
-                          Only the resume
-                        </button>
-                      )}
-                      <button type="button" onClick={() => setTab("email")} className="hover:text-foreground">
-                        Find who to contact
-                      </button>
-                    </span>
-                  </div>
-                </div>
                 <LiveProgress
                   active={bundling}
                   title="Preparing your application bundle"
@@ -707,7 +677,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                 />
                 <div>
                   <div className="mb-2.5 flex items-center justify-between gap-2">
-                    <h2 className="text-[17px] font-semibold">About the job</h2>
+                    <h2 className="text-[16px] font-semibold">About the job</h2>
                     {!editingDesc && (
                       <button
                         type="button"
@@ -722,14 +692,14 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                     )}
                   </div>
                   {editingDesc ? (
-                    <div className="space-y-2.5 rounded-xl border border-border bg-surface-2/40 p-3">
+                    <div className="space-y-2.5 rounded-[12px] border border-border bg-surface-2/40 p-3">
                       <textarea
                         rows={10}
                         maxLength={20000}
                         value={descDraft}
                         onChange={(e) => setDescDraft(e.target.value)}
                         placeholder="Paste the complete job description here (requirements, skills, responsibilities)..."
-                        className="focus-ring w-full rounded-lg border border-border bg-background p-3 text-sm leading-relaxed text-foreground"
+                        className="focus-ring w-full rounded-[8px] border border-border bg-background p-3 text-sm leading-relaxed text-foreground"
                       />
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs text-muted">{descDraft.trim().length} / 20,000 chars (min 80)</span>
@@ -880,7 +850,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
         {/* Right column */}
         <aside className="contents lg:col-span-4 lg:flex lg:min-w-0 lg:flex-col lg:gap-4">
           {/* Dark match card */}
-          <div className="order-2 rounded-[22px] border border-[var(--on-deep-line)] bg-[var(--deep)] p-5 text-white lg:order-none dark:bg-[var(--deep-hover)]">
+          <div className="order-2 rounded-[20px] art-panel p-6 text-white lg:order-none">
             <div className="flex items-center justify-between gap-2 text-[13px] text-[var(--on-deep-muted)]">
               {tm ? (
                 /* Which resume this card judges. Tailored by default: that's the one being sent. */
@@ -904,7 +874,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                 type="button"
                 onClick={() => setReportOpen(true)}
                 aria-haspopup="dialog"
-                className="inline-flex items-center gap-1 rounded-full border border-[rgba(242,168,143,0.35)] bg-white/[0.08] px-2.5 py-1 text-[12px] font-semibold text-[var(--on-deep-faint)] transition hover:border-[var(--on-deep-accent)] hover:bg-white/[0.16] hover:text-white active:translate-y-px"
+                className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-white/[0.08] px-2.5 py-1 text-[12px] font-semibold text-[var(--on-deep-faint)] transition hover:border-[var(--on-deep-accent)] hover:bg-white/[0.16] hover:text-white active:translate-y-px"
               >
                 {job.score !== null && !onTailored ? `Why ${job.score}? · Full report ↗` : "Full report ↗"}
               </button>
@@ -912,7 +882,10 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
             {job.score !== null ? (
               <>
                 <p className="mt-2 flex items-baseline gap-3">
-                  <span className="text-[54px] leading-none font-light tracking-[-0.04em] tabular-nums">{shown.score}</span>
+                  <span className="text-[52px] leading-none font-semibold tracking-[-0.04em] tabular-nums">
+                    {shown.score}
+                    <span className="ml-0.5 text-[20px] tracking-normal text-[var(--on-deep-muted)]">%</span>
+                  </span>
                   {onTailored && tm.score != null && tm.score !== job.score && (
                     <span className="text-[13px] text-[var(--on-deep-muted)]">
                       was <b className="tabular-nums">{job.score}</b> with master
@@ -936,33 +909,23 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                     </button>
                   </p>
                 )}
-                <div className="mt-3 border-t border-[var(--on-deep-line)] text-[14px]">
-                  <div className="flex justify-between gap-2.5 border-b border-[var(--on-deep-line)] py-2.5">
+                <div className="mt-3 border-t border-white/15 text-[14px]">
+                  <div className="flex justify-between gap-2.5 pt-3">
                     <span>Skills</span>
                     <strong className="text-right text-[var(--on-deep-accent)]">
                       {totalSkills > 0 ? `${shown.matching.length} of ${totalSkills} matched` : `${job.skill_matches.length} matched`}
                     </strong>
                   </div>
-                  <div className={`flex justify-between gap-2.5 py-2.5 ${job.salary ? "border-b border-[var(--on-deep-line)]" : ""}`}>
-                    <span>Location</span>
-                    <strong className="text-right text-[var(--on-deep-accent)]">{job.location || "Flexible"}</strong>
-                  </div>
-                  {job.salary && (
-                    <div className="flex justify-between gap-2.5 py-2.5">
-                      <span>Salary</span>
-                      <strong className="text-right text-[var(--on-deep-accent)]">{job.salary}</strong>
-                    </div>
-                  )}
                 </div>
                 {shown.reason && <p className="mt-2.5 text-[13px] leading-normal text-[var(--on-deep-muted)] [&_a]:text-white"><LinkedText text={shown.reason} /></p>}
                 {(shown.matching.length > 0 || shown.missing.length > 0) && (
-                  <div className="mt-3.5 flex flex-col gap-2.5 border-t border-[var(--on-deep-line)] pt-3">
+                  <div className="mt-3.5 flex flex-col gap-2.5 border-t border-white/15 pt-3">
                     {shown.matching.length > 0 && (
                       <div>
-                        <p className="mb-1.5 text-[11px] font-bold tracking-[0.06em] text-[var(--on-deep-muted)] uppercase">You have</p>
+                        <p className="mb-1.5 text-[13px] text-[var(--on-deep-muted)]">You have</p>
                         <div className="flex flex-wrap gap-1.5">
                           {shown.matching.map((s) => (
-                            <span key={s} className="rounded-full border border-[rgba(140,197,132,0.28)] bg-[rgba(140,197,132,0.16)] px-2 py-[3px] text-[11.5px] font-medium text-[#b7eab0]">
+                            <span key={s} className="rounded-full border border-[rgba(140,197,132,0.28)] bg-[rgba(140,197,132,0.16)] px-2 py-[3px] text-[12px] font-medium text-[#b7eab0]">
                               ✓ {s}
                             </span>
                           ))}
@@ -971,10 +934,10 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                     )}
                     {shown.missing.length > 0 && (
                       <div>
-                        <p className="mb-1.5 text-[11px] font-bold tracking-[0.06em] text-[var(--on-deep-muted)] uppercase">Missing</p>
+                        <p className="mb-1.5 text-[13px] text-[var(--on-deep-muted)]">Missing</p>
                         <div className="flex flex-wrap gap-1.5">
                           {shown.missing.map((s) => (
-                            <span key={s} className="rounded-full border border-[rgba(240,138,122,0.28)] bg-[rgba(240,138,122,0.16)] px-2 py-[3px] text-[11.5px] font-medium text-[#fca5a5]">
+                            <span key={s} className="rounded-full border border-[rgba(240,138,122,0.28)] bg-[rgba(240,138,122,0.16)] px-2 py-[3px] text-[12px] font-medium text-[#fca5a5]">
                               ✕ {s}
                             </span>
                           ))}
@@ -992,8 +955,8 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
           </div>
 
           {/* Application kit */}
-          <div className="order-3 rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-5 lg:order-none">
-            <h2 className="mb-2.5 text-[17px] font-semibold">Application kit</h2>
+          <div className="order-3 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-5 lg:order-none">
+            <h2 className="mb-2.5 text-[16px] font-semibold">Application kit</h2>
             {kitRows.map((r, i) => (
               <button
                 key={r.tab}
@@ -1015,7 +978,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
           </div>
 
           <details
-            className="group order-5 rounded-[22px] border border-[var(--line)] bg-[var(--mint)] px-5 py-4 lg:order-none"
+            className="group order-5 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] px-5 py-4 lg:order-none"
             open={job.trust?.level === "scam" || job.trust?.level === "ghost" || job.trust?.level === "caution"}
           >
             <summary className="flex cursor-pointer list-none items-center justify-between text-[15px] font-semibold">
@@ -1027,7 +990,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
             </div>
           </details>
 
-          <div className="order-5 lg:order-none">
+          <div className="order-5 empty:hidden lg:order-none">
             <SafeSection name="Applications sent" quiet>
               <ApplicationsSent jobId={job.id} status={job.status} />
             </SafeSection>
@@ -1048,7 +1011,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
             </SectionTitle>
             <div>
               {job.notes?.trim() && (
-                <div className="mb-3 max-h-32 space-y-1 overflow-y-auto rounded-xl bg-surface-2/80 p-2.5 text-xs leading-relaxed whitespace-pre-line text-body">
+                <div className="mb-3 max-h-32 space-y-1 overflow-y-auto rounded-[12px] bg-surface-2/80 p-2.5 text-xs leading-relaxed whitespace-pre-line text-body">
                   <LinkedText text={job.notes.trim()} />
                 </div>
               )}
@@ -1065,7 +1028,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                   placeholder="Add a note (referral, HR call...)"
                   title="Add a quick note (e.g. referral, HR call)"
                   maxLength={500}
-                  className="focus-ring h-10 min-w-0 flex-1 rounded-xl border border-border bg-background px-3 text-sm sm:h-8 sm:text-xs"
+                  className="focus-ring h-10 min-w-0 flex-1 rounded-[12px] border border-border bg-background px-3 text-sm sm:h-9 sm:text-[13px]"
                 />
                 <Button size="sm" variant="secondary" loading={savingNote} disabled={!noteInput.trim()} onClick={addNote}>
                   Save
@@ -1100,12 +1063,12 @@ function useAutosave<T>(save: (v: T) => Promise<void>) {
 function EmptyDoc({ icon, title, body, action, onCreate }: { icon: React.ReactNode; title: string; body: string; action: string; onCreate: () => void }) {
   return (
     <div className="flex flex-col items-center py-10 text-center">
-      <div className="gradient-accent mb-4 flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-lg shadow-[color:var(--line)] [&_svg]:h-6 [&_svg]:w-6">
+      <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-[12px] bg-surface-2 text-foreground [&_svg]:h-5 [&_svg]:w-5">
         {icon}
       </div>
       <h3 className="text-[15px] font-semibold">{title}</h3>
       <p className="mt-1.5 max-w-md text-sm text-muted">{body}</p>
-      <Button variant="primary" size="lg" className="mt-6" onClick={onCreate}>
+      <Button variant="primary" size="md" className="mt-6" onClick={onCreate}>
         {icon} {action}
       </Button>
     </div>
@@ -1135,7 +1098,7 @@ function Writing({ what }: { what: string }) {
   );
 }
 
-const EDITOR = "focus-ring w-full rounded-xl border border-border bg-background p-4 text-sm leading-relaxed focus:border-accent";
+const EDITOR = "focus-ring w-full rounded-[12px] border border-border bg-background p-4 text-sm leading-relaxed focus:border-accent";
 
 function CoverLetterPanel({
   jobId,
@@ -1162,7 +1125,7 @@ function CoverLetterPanel({
         icon={<ScrollText />}
         title="A cover letter for this exact job"
         body="Written from your real experience, matched to what this company asks for. Edit it, copy it, or download a PDF."
-        action="Create Cover Letter"
+        action="Write the cover letter"
         onCreate={onCreate}
       />
     );
@@ -1419,7 +1382,7 @@ ${draft.body}`).then(() => toast("Copied to clipboard"))}
       </div>
 
       {sent && (
-        <div className="flex items-start gap-2 rounded-xl border border-[var(--line)] bg-success/10 px-3 py-2.5 text-[13px]">
+        <div className="flex items-start gap-2 rounded-[12px] border border-[var(--line)] bg-success/10 px-3 py-2.5 text-[13px]">
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />
           <p>
             Sent to <span className="font-medium">{sent.to.join(", ")}</span> on{" "}
@@ -1487,7 +1450,7 @@ ${draft.body}`).then(() => toast("Copied to clipboard"))}
             picked.current = true;
             setResume(e.target.value);
           }}
-          className="h-9 rounded-lg border border-border bg-surface px-2"
+          className="h-9 rounded-[8px] border border-border bg-surface px-2"
           aria-label="Resume to attach"
         >
           {hasTailored && <option value="tailored">Resume made for {company || "this job"} (PDF)</option>}
@@ -1658,7 +1621,7 @@ function JobResumePanel({
   if (!draft) {
     return (
       <div className="flex flex-col items-center py-10 text-center">
-        <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-surface-2 text-foreground">
+        <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-[16px] bg-surface-2 text-foreground">
           <FilePenLine className="h-6 w-6" />
         </div>
         <h3 className="text-[15px] font-semibold">A complete resume made for this job</h3>
@@ -1712,7 +1675,7 @@ function JobResumePanel({
             value={template}
             onChange={(e) => setTemplate(e.target.value as ResumeTemplate)}
             aria-label="Resume template"
-            className="focus-ring h-10 min-w-0 rounded-lg border border-border bg-surface px-2.5 text-sm font-medium text-foreground sm:h-8"
+            className="focus-ring h-10 min-w-0 rounded-[8px] border border-border bg-surface px-2.5 text-sm font-medium text-foreground sm:h-8"
           >
             {RESUME_TEMPLATES.map((t) => (
               <option key={t.id} value={t.id}>
@@ -1751,7 +1714,7 @@ function JobResumePanel({
 
       {inlineEdit ? (
         <div className="space-y-3">
-          <div className="sticky top-14 z-10 flex items-center gap-3 rounded-xl border border-border bg-surface/95 px-3 py-2 backdrop-blur lg:top-2">
+          <div className="sticky top-14 z-10 flex items-center gap-3 rounded-[12px] border border-border bg-surface/95 px-3 py-2 backdrop-blur lg:top-2">
             <span className={`min-w-0 flex-1 truncate text-[13px] ${saving === "error" ? "text-danger" : "text-muted"}`}>{saveNote}</span>
             <a href={previewEditUrl} target="_blank" rel="noopener noreferrer" className={buttonClass("ghost", "sm", "w-10 !px-0 sm:w-auto sm:!px-3")} title="Open in new tab">
               <ExternalLink className="h-3.5 w-3.5" />
@@ -1762,7 +1725,7 @@ function JobResumePanel({
             </Button>
           </div>
           <ResumeAddControls resume={draft} onChange={change} compact />
-          <div className="overflow-x-auto rounded-xl border border-border bg-surface-2 p-3 sm:p-6">
+          <div className="overflow-x-auto rounded-[12px] border border-border bg-surface-2 p-3 sm:p-6">
             <div className="shadow-md">
               <ResumeDocument resume={draft} onChange={change} template={template} />
             </div>
@@ -1776,7 +1739,7 @@ function JobResumePanel({
             onClick={() => setFullPreview(true)}
             title={`Preview · ${tplLabel}`}
             aria-label={`Preview the resume (${tplLabel})`}
-            className="focus-ring group relative mx-auto block w-full max-w-[360px] overflow-hidden rounded-lg bg-white text-left shadow-[var(--shadow-lg)] ring-1 ring-border transition hover:-translate-y-0.5 sm:hidden"
+            className="focus-ring group relative mx-auto block w-full max-w-[360px] overflow-hidden rounded-[8px] bg-white text-left shadow-[var(--shadow-lg)] ring-1 ring-border transition hover:-translate-y-0.5 sm:hidden"
           >
             <ScaledA4Preview resume={draft} template={template} className="pointer-events-none w-full !overflow-hidden !rounded-none !shadow-none !ring-0" />
             <span className="absolute top-2 right-2 flex h-8 w-8 items-center justify-center rounded-full bg-black/70 text-white shadow-md transition group-hover:bg-black/85">
@@ -1785,14 +1748,14 @@ function JobResumePanel({
           </button>
 
           {/* Desktop: readable centered preview; clicking opens normally in a new tab (no popup modal) */}
-          <div className="hidden rounded-xl border border-border bg-surface-2 p-5 sm:block">
+          <div className="hidden rounded-[12px] border border-border bg-surface-2 p-5 sm:block">
             <a
               href={previewEditUrl}
               target="_blank"
               rel="noopener noreferrer"
               title={`Open ${tplLabel} in a new tab`}
               aria-label={`Open ${tplLabel} resume in a new tab`}
-              className="focus-ring group relative mx-auto block w-full max-w-[660px] overflow-hidden rounded-lg bg-white shadow-[var(--shadow-lg)] ring-1 ring-border transition hover:-translate-y-0.5"
+              className="focus-ring group relative mx-auto block w-full max-w-[660px] overflow-hidden rounded-[8px] bg-white shadow-[var(--shadow-lg)] ring-1 ring-border transition hover:-translate-y-0.5"
             >
               <ScaledA4Preview resume={draft} template={template} className="pointer-events-none w-full !overflow-hidden !rounded-none !shadow-none !ring-0" />
               <span className="absolute top-3 right-3 inline-flex items-center gap-1.5 rounded-full bg-black/75 px-3 py-1.5 text-xs font-medium text-white opacity-90 shadow-md backdrop-blur-xs transition group-hover:bg-black group-hover:opacity-100">
@@ -1816,7 +1779,7 @@ function JobResumePanel({
       )}
 
       {!inlineEdit && (n.keywords_used.length > 0 || n.not_claimed.length > 0 || n.changes) && (
-        <div className="overflow-hidden rounded-xl border border-border bg-surface-2/70 text-sm">
+        <div className="overflow-hidden rounded-[12px] border border-border bg-surface-2/70 text-sm">
           <button
             type="button"
             onClick={() => setNotesOpen((v) => !v)}
@@ -1922,7 +1885,7 @@ function ResumePreviewDialog({
         aria-label={`${title} preview`}
       >
         <div className="absolute inset-0 bg-black/50 backdrop-blur-[2px]" onClick={onClose} />
-        <div className="relative flex h-full w-full max-w-[860px] flex-col overflow-hidden rounded-[22px] border border-border bg-surface shadow-[var(--shadow-lg)] sm:h-[92vh]">
+        <div className="relative flex h-full w-full max-w-[860px] flex-col overflow-hidden rounded-[20px] border border-border bg-surface shadow-[var(--shadow-lg)] sm:h-[92vh]">
           <header className="flex shrink-0 items-center gap-1.5 border-b border-border py-2.5 pr-2 pl-4">
             <p className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</p>
             {onEdit && (
@@ -1945,7 +1908,7 @@ function ResumePreviewDialog({
               type="button"
               onClick={onClose}
               aria-label="Close preview"
-              className="focus-ring flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-foreground"
+              className="focus-ring flex h-9 w-9 items-center justify-center rounded-[8px] text-muted hover:bg-surface-2 hover:text-foreground"
             >
               <X className="h-5 w-5" />
             </button>
@@ -1972,8 +1935,8 @@ function StatusSelect({ status, onChange }: { status: JobStatus; onChange: (s: J
         value={status}
         onChange={(e) => onChange(e.target.value as JobStatus)}
         aria-label="Application status"
-        className={`focus-ring cursor-pointer rounded-[6px] border-0 py-[3px] pr-2 pl-[9px] text-[12.5px] font-semibold [&_svg]:h-3.5 [&_svg]:w-3.5 ${
-          tone[status] ?? "bg-[var(--mint)] text-[var(--foreground)]"
+        className={`focus-ring cursor-pointer rounded-[8px] border-0 py-[3px] pr-2 pl-[9px] text-[13px] font-semibold [&_svg]:h-3.5 [&_svg]:w-3.5 ${
+          tone[status] ?? "bg-[var(--surface-2)] text-[var(--foreground)]"
         }`}
       >
         {STATUSES.map((s) => (
@@ -2002,7 +1965,7 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
       role="tab"
       aria-selected={active}
       onClick={onClick}
-      className={`inline-flex items-center justify-center gap-1.5 rounded-[10px] px-1 py-2 text-[11.5px] whitespace-nowrap transition-colors sm:px-3 sm:py-[7px] sm:text-[13px] ${
+      className={`inline-flex items-center justify-center gap-1.5 rounded-[12px] px-1 py-2 text-[12px] whitespace-nowrap transition-colors sm:px-3 sm:py-[7px] sm:text-[13px] ${
         active
           ? "bg-[var(--surface)] font-semibold text-[var(--ink)] shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
           : "font-medium text-[var(--muted)] hover:text-[var(--foreground)]"
@@ -2096,7 +2059,7 @@ function StillOpen({ job }: { job: Job }) {
 
   if (live.state === "closed") {
     return (
-      <div className="mt-5 flex items-start gap-3 rounded-xl bg-warning-soft px-4 py-3 text-sm text-warning ring-1 ring-warning/25">
+      <div className="mt-5 flex items-start gap-3 rounded-[12px] bg-warning-soft px-4 py-3 text-sm text-warning ring-1 ring-warning/25">
         <CircleSlash className="mt-0.5 h-4 w-4 shrink-0" />
         <div>
           <b>This job looks closed.</b> {live.reason} Open the link to confirm before spending time on it. {again}
@@ -2113,7 +2076,7 @@ function StillOpen({ job }: { job: Job }) {
       )}
       <span>
         {live.state === "open" ? "Still open" : "Couldn't check if it's still open"}
-        {when && ` (checked ${when})`}. {live.state === "unknown" && live.reason}
+        {when && ` (checked ${when})`}. {live.state === "unknown" && live.reason?.replace(/^Couldn't check: /, "")}
       </span>
       {again}
     </p>
@@ -2137,7 +2100,7 @@ function ApplicationsSent({ jobId, status }: { jobId: number; status: JobStatus 
       <SectionTitle icon={<FileText className="h-4 w-4" />}>What you sent</SectionTitle>
       <ul className="space-y-3">
         {rows.slice(0, 5).map((r) => (
-          <li key={r.id} className="rounded-xl border border-border p-3 text-sm">
+          <li key={r.id} className="rounded-[12px] border border-border p-3 text-sm">
             <div className="flex items-center justify-between gap-2">
               <b>{r.resume_kind === "tailored" ? "Tailored resume" : "Main resume"}</b>
               <span className={`text-xs ${r.submitted_at ? "font-semibold" : "text-muted"}`}>{r.submitted_at ? "Submitted" : "Filled, not submitted"}</span>

@@ -21,7 +21,7 @@ Flutter widgets, Flutter state management, published Android apps."""
 def test_frontend_resume():
     cfg, summary = personalize.from_resume(default_config("A"), FRONTEND)
     assert summary["role"] == "frontend"
-    assert cfg["search"]["keywords"][:2] == ["react", "frontend"]
+    assert cfg["search"]["keywords"][:2] == ["Frontend Developer", "React Developer"]
     assert "next.js" in cfg["search"]["skills"] and "tailwind" in cfg["search"]["skills"]
     assert "frontend" in cfg["search"]["title_must_include"]
     assert summary["experience_years"] and summary["experience_years"] >= 4
@@ -33,7 +33,7 @@ def test_backend_resume_is_not_react():
     assert summary["role"] == "backend"
     assert "react" not in cfg["search"]["skills"]
     assert "python" in cfg["search"]["skills"] and "django" in cfg["search"]["skills"]
-    assert "backend" in cfg["search"]["keywords"]
+    assert cfg["search"]["keywords"][:2] == ["Backend Developer", "Python Developer"]
 
 
 def test_mobile_resume():
@@ -103,7 +103,7 @@ def _blank(cfg):
 
 
 def test_no_clear_role_searches_by_top_skills(monkeypatch):
-    monkeypatch.setattr(personalize, "role_of", lambda found, counts: None)
+    monkeypatch.setattr(personalize.R, "suggest", lambda text: {"roles": [], "more": [], "areas": []})
     cfg, summary = personalize.from_resume(_blank(default_config("N")), BACKEND)
     assert summary and 1 <= len(cfg["search"]["keywords"]) <= 2
     assert set(cfg["search"]["keywords"]) <= set(cfg["search"]["skills"])

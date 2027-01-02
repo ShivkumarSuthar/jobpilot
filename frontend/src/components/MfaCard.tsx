@@ -131,7 +131,7 @@ export function MfaCard({ user, onSaved }: { user: User; onSaved: (u: User) => v
             If you lose your phone, each of these codes lets you sign in once. They are shown only this time. Keep
             them in a password manager or print them.
           </p>
-          <ul className="grid grid-cols-2 gap-1.5 rounded-xl border border-border bg-surface-2/60 p-3 font-mono text-sm">
+          <ul className="grid grid-cols-2 gap-1.5 rounded-[12px] border border-border bg-surface-2/60 p-3 font-mono text-sm">
             {codes.map((c) => (
               <li key={c}>{c}</li>
             ))}
@@ -161,7 +161,7 @@ export function MfaCard({ user, onSaved }: { user: User; onSaved: (u: User) => v
             {(user.recovery_codes_left ?? 0) <= 3 && user.role === "admin" && ". Make new ones so you don't get locked out."}
           </p>
           {renewing ? (
-            <div className="space-y-3 rounded-xl border border-border bg-surface-2/40 p-4">
+            <div className="space-y-3 rounded-[12px] border border-border bg-surface-2/40 p-4">
               <input
                 inputMode="numeric"
                 autoComplete="one-time-code"
@@ -194,7 +194,7 @@ export function MfaCard({ user, onSaved }: { user: User; onSaved: (u: User) => v
               </Button>
             </div>
           ) : (
-            <div className="space-y-3 rounded-xl border border-border bg-surface-2/40 p-4">
+            <div className="space-y-3 rounded-[12px] border border-border bg-surface-2/40 p-4">
               <input
                 type="password"
                 autoComplete="current-password"
@@ -235,7 +235,7 @@ export function MfaCard({ user, onSaved }: { user: User; onSaved: (u: User) => v
             Add this key in Google Authenticator, 1Password, or Authy (Time-based / TOTP), then enter the 6-digit code
             below to verify.
           </p>
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-surface-2/60 px-3 py-2">
+          <div className="flex items-center justify-between gap-2 rounded-[12px] border border-border bg-surface-2/60 px-3 py-2">
             <code className="truncate font-mono text-xs font-semibold">{setup.secret}</code>
             <Button variant="ghost" size="sm" onClick={copySecret}>
               <Copy className="h-3.5 w-3.5" /> Copy

@@ -32,6 +32,8 @@ if APP_ENV == "development" and not (os.getenv("DATABASE_URL") or "").strip():
 # a plain datetime.now() string with no zone, and the browser shows it as local time; "today" and "this month" in
 # SQL filters (db.today(), db.month_start()) start at midnight IST. Without this, admin times were 5:30 h off and
 # "today" began at 5:30 am. APP_TZ changes it. Rows written before this change keep their UTC times.
-os.environ["TZ"] = (os.getenv("APP_TZ") or "Asia/Kolkata").strip()
+# Windows has no tzset and doesn't know names like "Asia/Kolkata": it takes them for UTC, so on a developer's computer
+# "today" began at 5:30 am again. There the computer's own clock is used.
 if hasattr(time, "tzset"):
+    os.environ["TZ"] = (os.getenv("APP_TZ") or "Asia/Kolkata").strip()
     time.tzset()

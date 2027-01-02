@@ -8,7 +8,7 @@ import { BRAND } from "@/lib/palette";
    Only a slug comes in; the text is looked up here, so the route cannot be used to stamp arbitrary text on our domain. */
 
 const SIZE = { width: 1200, height: 630 };
-const CACHE = "public, max-age=86400, s-maxage=86400, stale-while-revalidate=604800";
+const CACHE = "public, max-age=86400, s-maxage=604800, stale-while-revalidate=604800";
 
 type Card = { kicker: string; title: string; subtitle: string; footer: string };
 

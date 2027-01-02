@@ -49,7 +49,7 @@ export class SafeSection extends Component<Props, State> {
     return (
       <div
         role="alert"
-        className="flex items-start justify-between gap-3 rounded-2xl border border-border bg-surface px-5 py-4 text-sm"
+        className="flex items-start justify-between gap-3 rounded-[16px] border border-border bg-surface px-5 py-4 text-sm"
       >
         <div className="min-w-0 flex-1">
           <p className="font-medium">{this.props.name} couldn&apos;t load.</p>
@@ -59,7 +59,7 @@ export class SafeSection extends Component<Props, State> {
           <button
             type="button"
             onClick={() => this.setState({ error: null, dismissed: false })}
-            className="focus-ring mt-3 inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium hover:bg-surface-2"
+            className="focus-ring mt-3 inline-flex items-center gap-1.5 rounded-[8px] border border-border px-3 py-1.5 text-xs font-medium hover:bg-surface-2"
           >
             <RotateCcw className="h-3.5 w-3.5" /> Try again
           </button>
@@ -70,7 +70,7 @@ export class SafeSection extends Component<Props, State> {
           onClick={() => this.setState({ dismissed: true })}
           aria-label="Dismiss error"
           title="Dismiss"
-          className="focus-ring -mr-1 shrink-0 rounded-lg p-1 text-muted transition hover:bg-surface-2 hover:text-foreground"
+          className="focus-ring -mr-1 shrink-0 rounded-[8px] p-1 text-muted transition hover:bg-surface-2 hover:text-foreground"
         >
           <X className="h-4 w-4" />
         </button>

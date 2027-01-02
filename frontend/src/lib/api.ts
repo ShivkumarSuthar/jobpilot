@@ -1,4 +1,4 @@
-import type { AutoFollowup, AutoReport, AutoSetup, AutoSessionAnswer, AutoSetupAnswer } from "./autoApplyTypes";
+import { forgetKept } from "./kept";
 import { trackStep, tracked } from "./analytics";
 import { HOME_AFTER_LOGIN } from "./siteMode";
 import type {
@@ -46,6 +46,7 @@ import type {
   SourcesStatus,
   AlertImportResult,
   AlertSettings,
+  AlertSite,
   BillingStatus,
   AdminUser,
   AppConfig,
@@ -97,6 +98,7 @@ import type {
   SourceQuota,
   SourceCoverage,
   RunState,
+  StartList,
   Stats,
   HrEmail,
   MailAccountInfo,
@@ -204,6 +206,7 @@ export function rememberedMe<T>(): T | null {
 }
 
 function forgetMe() {
+  forgetKept();
   try {
     sessionStorage.removeItem(ME_KEY);
   } catch {
@@ -468,17 +471,6 @@ const feedbackCheck = () => {
 };
 
 export const api = {
-  // Auto apply (backend agent/apply_ready)
-  autoApply: {
-    session: () => request<AutoSessionAnswer>("/ar/session"),
-    setup: () => request<AutoSetupAnswer>("/ar/setup"),
-    saveSetup: (s: AutoSetup) => request<{ setup: AutoSetup }>("/ar/setup", json("PUT", s)),
-    report: () => request<AutoReport>("/ar/report"),
-    acceptOrder: () => request<{ setup: AutoSetup }>("/ar/report/order", { method: "POST" }),
-    followups: () => request<{ followups: AutoFollowup[] }>("/ar/followups"),
-    followup: (id: number, action: string, body = "") =>
-      request<{ followups: AutoFollowup[] }>(`/ar/followups/${id}`, json("POST", { action, body })),
-  },
   // auth
   /** tips = the "email me reminders" checkbox; null when it wasn't shown. */
   /** emailSure: true = the person was asked "did you mean gmail.com?" and says the address is right. */
@@ -506,6 +498,13 @@ export const api = {
     request<{ ok: boolean }>(`/email/reply?${new URLSearchParams({ u, r, t })}`, json("POST", { choice, note }), {
       redirectOn401: false,
     }),
+  /** The first step of the one log-in / sign-up form: what this address needs next (backend account.login_step). */
+  emailCheck: (email: string, emailSure = false) =>
+    request<{ account: "new" | "password" | "google" }>(
+      "/auth/email-check",
+      json("POST", { email, email_sure: emailSure }),
+      { redirectOn401: false },
+    ),
   login: (email: string, password: string) =>
     request<LoginResponse>("/auth/login", json("POST", { email, password }), { redirectOn401: false }),
   /** mfa_token is empty after a Google sign-in: the server reads it from its own httpOnly cookie. */
@@ -668,8 +667,8 @@ export const api = {
   socialPost: () => request<SocialPosts>("/social/post"),
   portalFreshness: () => request<{ portals: PortalFreshness[] }>("/profile/freshness"),
   proofOptions: () => request<{ achievements: string[] }>("/social/proof"),
-  writeProofPost: (achievement: string, note = "") =>
-    request<ProofPost & { cost_summary?: string }>("/social/proof", json("POST", { achievement, note })),
+  writeProofPost: (achievement: string, note = "", platform: "linkedin_post" | "whatsapp" = "linkedin_post") =>
+    request<ProofPost & { cost_summary?: string }>("/social/proof", json("POST", { achievement, note, platform })),
   talent: () => request<TalentOwnerView>("/talent"),
   saveTalent: (s: TalentSettings) => request<TalentOwnerView>("/talent", json("PUT", s)),
   syncGithub: (username: string) =>
@@ -712,6 +711,8 @@ export const api = {
   billingVerify: (r: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) =>
     request<BillingStatus>("/billing/verify", json("POST", r)),
   alertSettings: () => request<AlertSettings>("/alerts"),
+  noteAlertSetup: (part: AlertSite | "gmail", state: "on" | "skip" | "later" | "off") =>
+    request<Pick<AlertSettings, "sites" | "gmail">>("/alerts/setup", json("POST", { part, state })),
   importAlert: (html: string, text: string) => request<AlertImportResult>("/alerts/import", json("POST", { html, text })),
   uploadAlert: (file: File) => {
     const fd = new FormData();
@@ -814,6 +815,9 @@ export const api = {
     request<{ items: PortalUsage[] }>("/portal-stats"),
   portalTitles: () => request<{ titles: string[]; from_jobs: number }>("/portal-titles"),
   searchTitles: () => request<SearchTitles>("/search-titles"),
+  /** Roles the resume and these skills fit, under every name employers use (free, no AI). */
+  suggestRoles: (skills: string[], current_title = "") =>
+    request<{ roles: string[]; more: string[]; areas: string[] }>("/roles/suggest", json("POST", { skills: skills.slice(0, 60), current_title: current_title.slice(0, 120) })),
   makeSearchTitles: () => request<SearchTitles>("/search-titles/ai", { method: "POST" }),
   saveSearchTitles: (removed: string[], added: string[]) => request<SearchTitles>("/search-titles", json("PUT", { removed, added })),
   skillGaps: () => request<{ total_jobs: number; items: SkillGap[] }>("/skill-gaps"),
@@ -915,6 +919,7 @@ export const api = {
   daily: () => request<DailyStatus>("/daily"),
   saveDaily: (b: { on?: boolean; hour?: number; default_hour?: boolean; email_digest?: boolean }) =>
     request<DailyStatus>("/daily", json("PUT", b)),
+  startList: () => request<StartList>("/jobs/start-list"),
   dailyJobs: () => request<{ date: string | null; finished_at?: string | null; jobs: DailyJob[] }>("/daily/jobs"),
   config: () => request<AppConfig>("/config"),
   saveConfig: (cfg: AppConfig) => request<AppConfig>("/config", json("PUT", cfg)),

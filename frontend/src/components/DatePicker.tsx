@@ -64,7 +64,7 @@ export function MonthPicker({
         }}
         aria-label={ariaLabel}
         aria-expanded={open}
-        className="focus-ring inline-flex h-8 cursor-pointer items-center gap-2 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground transition hover:border-foreground/50"
+        className="focus-ring inline-flex h-8 cursor-pointer items-center gap-2 rounded-[8px] border border-border bg-background px-2.5 text-xs font-medium text-foreground transition hover:border-foreground/50"
       >
         <Calendar className="h-3.5 w-3.5 shrink-0 text-muted" />
         <span className="whitespace-nowrap">{format(parsed, "MMM yyyy")}</span>
@@ -82,7 +82,7 @@ export function MonthPicker({
               type="button"
               onClick={() => setViewYear((y) => y - 1)}
               aria-label="Previous year"
-              className="focus-ring flex h-7 w-7 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-foreground"
+              className="focus-ring flex h-7 w-7 items-center justify-center rounded-[8px] text-muted hover:bg-surface-2 hover:text-foreground"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
@@ -92,7 +92,7 @@ export function MonthPicker({
               disabled={maxY !== null && viewYear >= maxY}
               onClick={() => setViewYear((y) => y + 1)}
               aria-label="Next year"
-              className="focus-ring flex h-7 w-7 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-foreground disabled:pointer-events-none disabled:opacity-35"
+              className="focus-ring flex h-7 w-7 items-center justify-center rounded-[8px] text-muted hover:bg-surface-2 hover:text-foreground disabled:pointer-events-none disabled:opacity-35"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
@@ -112,7 +112,7 @@ export function MonthPicker({
                     onChange(ym);
                     setOpen(false);
                   }}
-                  className={`focus-ring rounded-lg py-1.5 text-xs font-medium transition ${
+                  className={`focus-ring rounded-[8px] py-1.5 text-xs font-medium transition ${
                     active
                       ? "bg-foreground text-background"
                       : "text-foreground hover:bg-surface-2 disabled:pointer-events-none disabled:opacity-30"
@@ -131,7 +131,7 @@ export function MonthPicker({
                 onChange(currentYm);
                 setOpen(false);
               }}
-              className="mt-2.5 w-full rounded-lg border border-border py-1 text-[11px] font-medium text-muted hover:border-foreground hover:text-foreground"
+              className="mt-2.5 w-full rounded-[8px] border border-border py-1 text-[11px] font-medium text-muted hover:border-foreground hover:text-foreground"
             >
               This month ({format(new Date(), "MMM yyyy")})
             </button>
@@ -167,7 +167,7 @@ export function DatePicker({
         onClick={() => setOpen((v) => !v)}
         aria-label={ariaLabel}
         aria-expanded={open}
-        className="focus-ring flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-border bg-background px-3 text-sm text-foreground transition hover:border-foreground/50"
+        className="focus-ring flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-[12px] border border-border bg-background px-3 text-sm text-foreground transition hover:border-foreground/50"
       >
         <span className="flex items-center gap-2 truncate">
           <Calendar className="h-4 w-4 shrink-0 text-muted" />
@@ -200,16 +200,16 @@ export function DatePicker({
               caption_label: "text-xs font-semibold text-foreground",
               nav: "flex items-center gap-1",
               button_previous:
-                "focus-ring flex h-7 w-7 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-foreground",
+                "focus-ring flex h-7 w-7 items-center justify-center rounded-[8px] text-muted hover:bg-surface-2 hover:text-foreground",
               button_next:
-                "focus-ring flex h-7 w-7 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-foreground",
+                "focus-ring flex h-7 w-7 items-center justify-center rounded-[8px] text-muted hover:bg-surface-2 hover:text-foreground",
               month_grid: "w-full border-collapse",
               weekdays: "flex",
               weekday: "w-8 py-1 text-center text-[11px] font-medium text-muted",
               week: "flex mt-0.5",
               day: "h-8 w-8 p-0 text-center",
               day_button:
-                "focus-ring flex h-8 w-8 items-center justify-center rounded-lg text-xs font-medium transition hover:bg-surface-2",
+                "focus-ring flex h-8 w-8 items-center justify-center rounded-[8px] text-xs font-medium transition hover:bg-surface-2",
               selected:
                 "[&>button]:!bg-foreground [&>button]:!text-background [&>button]:font-semibold",
               today: "[&>button]:border [&>button]:border-foreground/40",
@@ -228,7 +228,7 @@ export function DatePicker({
                 onChange(format(new Date(), "yyyy-MM-dd"));
                 setOpen(false);
               }}
-              className="w-full rounded-lg py-1 text-[11px] font-medium text-muted hover:bg-surface-2 hover:text-foreground"
+              className="w-full rounded-[8px] py-1 text-[11px] font-medium text-muted hover:bg-surface-2 hover:text-foreground"
             >
               Today ({format(new Date(), "dd MMM")})
             </button>

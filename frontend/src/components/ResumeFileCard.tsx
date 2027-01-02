@@ -1,9 +1,8 @@
 "use client";
 
-import { Check, CloudUpload, FileText, Pencil } from "lucide-react";
+import { Check, CloudUpload, Pencil } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { Accordion } from "@/components/Accordion";
 import { FilePreview } from "@/components/FilePreview";
 import { useToast } from "@/components/Toast";
 import { Button } from "@/components/ui";
@@ -88,12 +87,13 @@ export function ResumeFileCard({
   const [preview, setPreview] = useState(false);
 
   return (
-    <Accordion
-      icon={<FileText />}
-      title="Resume"
-      desc={!status ? "Upload a PDF, Word, TXT or MD file, or paste the text" : status.found ? `Saved${status.name ? `: ${status.name}` : ""}` : "No resume yet: upload one to get matched"}
-      defaultOpen={!!status && !status.found}
-    >
+    <section className="card p-4 sm:p-5">
+      {status && !status.found && (
+        <div className="mb-4">
+          <h2 className="text-[16px] font-semibold">Add your resume</h2>
+          <p className="mt-0.5 text-[13px] text-muted">A PDF, Word, TXT or MD file, or paste the text.</p>
+        </div>
+      )}
       {status?.found && info && !editingText ? (
         /* The saved file as one card: click it to preview here; drop a new file on it to replace it. */
         <div
@@ -105,18 +105,18 @@ export function ResumeFileCard({
             const f = e.dataTransfer.files?.[0];
             if (f) upload(f);
           }}
-          className={`flex flex-col gap-3 rounded-2xl border p-3 transition sm:flex-row sm:items-center ${
-            drag ? "border-foreground bg-accent-soft" : "border-border"
+          className={`flex flex-col gap-3 rounded-[12px] transition sm:flex-row sm:items-center ${
+            drag ? "bg-accent-soft" : ""
           }`}
         >
           <button
             type="button"
             onClick={() => setPreview(true)}
-            className="focus-ring group flex min-w-0 flex-1 items-center gap-3 rounded-xl p-1 text-left"
+            className="focus-ring group flex min-w-0 flex-1 items-center gap-3 rounded-[12px] p-1 text-left"
             title="Preview resume"
           >
-            <span className="flex h-12 w-10 shrink-0 flex-col items-center justify-end rounded-md border border-border bg-surface pb-1 shadow-[var(--shadow)]">
-              <span className="rounded-sm bg-danger px-1 text-[9px] leading-3.5 font-bold text-[var(--background)] uppercase">{fileExt(info.name)}</span>
+            <span className="flex h-12 w-10 shrink-0 flex-col items-center justify-end rounded-[8px] border border-border bg-surface pb-1 shadow-[var(--shadow)]">
+              <span className="rounded-sm bg-danger px-1 text-[11px] leading-3.5 font-bold text-[var(--background)] uppercase">{fileExt(info.name)}</span>
             </span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-semibold group-hover:underline">{uploading ? "Uploading..." : info.name}</span>
@@ -141,7 +141,7 @@ export function ResumeFileCard({
             onChange={(e) => setResumeText(e.target.value)}
             rows={12}
             placeholder="Paste or edit your master resume text here..."
-            className="focus-ring w-full rounded-xl border border-border bg-background p-3.5 font-mono text-xs leading-relaxed"
+            className="focus-ring w-full rounded-[12px] border border-border bg-background p-3.5 font-mono text-xs leading-relaxed"
           />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs text-muted">{resumeText.trim().length.toLocaleString()} characters</span>
@@ -166,11 +166,11 @@ export function ResumeFileCard({
             if (f) upload(f);
           }}
           onClick={() => inputRef.current?.click()}
-          className={`flex cursor-pointer flex-col items-center rounded-2xl border-2 border-dashed px-6 py-8 text-center transition ${
+          className={`flex cursor-pointer flex-col items-center rounded-[16px] border-2 border-dashed px-6 py-8 text-center transition ${
             drag ? "border-accent bg-accent-soft" : "border-border hover:border-accent/50 hover:bg-surface-2"
           }`}
         >
-          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-accent-soft text-accent">
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-[16px] bg-surface-2 text-foreground">
             <CloudUpload className={`h-6 w-6 ${uploading ? "animate-bounce" : ""}`} />
           </div>
           <p className="text-sm font-medium">{uploading ? "Uploading..." : "Drop your resume here, or click to browse"}</p>
@@ -197,9 +197,9 @@ export function ResumeFileCard({
         }}
       />
 
-      {!editingText && (
+      {!editingText && !status?.found && (
         <p className="mt-3 text-xs text-muted">
-          Want a cleaner resume?{" "}
+          No file? Write one here:{" "}
           <Link href="/score?tab=builder" className="font-medium text-foreground underline">
             Open the Resume Builder
           </Link>
@@ -207,7 +207,7 @@ export function ResumeFileCard({
       )}
 
       {preview && info && <FilePreview src={viewHref} name={info.name} onClose={() => setPreview(false)} />}
-    </Accordion>
+    </section>
   );
 }
 

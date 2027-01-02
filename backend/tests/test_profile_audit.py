@@ -1,7 +1,7 @@
 """Portal profile audit (agent/profile_audit.py): honest score, resume-only suggestions, AI output checked."""
 from fastapi.testclient import TestClient
 
-from agent import db, profile_audit as pa, routes_profile, security
+from agent import db, profile_audit as pa, routes_profile, security, social
 from agent.config import default_config
 
 RESUME = """Experience
@@ -117,3 +117,79 @@ def test_rules_checks_buzzwords_backing_and_gate_order():
     assert 0 < by["skills_backed"]["points"] < 5     # React used in work, Next.js/TypeScript only listed
     gates = [x["gate"] for x in out["checks"]]
     assert gates == sorted(gates, key=pa.GATE_ORDER.index)
+
+
+NURSE = """Staff Nurse, City Hospital, 2020 - 2025
+- Cared for 12 ICU patients a shift
+Skills: ICU care, Ventilator handling, IV cannulation, Patient documentation, Team player, English"""
+NURSE_PARTS = {"skills": [{"group": "Skills", "items": ["ICU care", "Ventilator handling", "IV cannulation", "Patient documentation", "Team player", "English"]}]}
+
+
+def nurse(**profile):
+    c = cfg(**profile)
+    c["search"]["keywords"], c["search"]["skills"] = ["Staff nurse"], []
+    return pa.with_resume_skills(c, NURSE_PARTS)
+
+
+def test_a_job_that_is_not_software_keeps_its_title_and_skills():
+    role = lambda k: social._role({"search": {"keywords": [k]}}, "")  # noqa: E731
+    assert [role(k) for k in ("Staff Nurse", "Accountant", "Sales executive", "Civil Engineer", "Python tutor")] == \
+        ["Staff Nurse", "Accountant", "Sales executive", "Civil Engineer", "Python tutor"]
+    assert [role(k) for k in ("React", "Frontend", "Python Django", "Full stack")] == \
+        ["React developer", "Frontend developer", "Python Django developer", "Full stack developer"]
+    good = pa.audit(None, nurse(experience_years=5), NURSE, {
+        "portal": "naukri", "headline": "Staff Nurse | ICU care, Ventilator handling | 5 Yrs",
+        "summary": "Staff nurse in a 40-bed ICU. " * 7, "skills": ["ICU care", "Ventilator handling", "IV cannulation", "Patient documentation"],
+        "notice_period": "1 Month", "location": "Jaipur"})
+    by = {c["id"]: c for c in good["checks"]}
+    assert by["skills_match"]["ok"] and by["headline_skills"]["ok"] and good["score"] >= 85
+    junk = pa.audit(None, nurse(), NURSE, {"portal": "linkedin", "headline": "", "summary": "I like computers very much. " * 14})
+    assert next(c for c in junk["checks"] if c["id"] == "summary")["points"] <= 4
+
+
+def test_plan_changes_only_what_is_wrong():
+    p = pa.plan(None, nurse(experience_years=5), NURSE, {"portal": "linkedin", "headline": "Nurse at City Hospital", "summary": None, "skills": ["ICU Care"]}, 30)
+    assert p["headline"] == {"text": "Staff Nurse | ICU care, Ventilator handling, IV cannulation | 5 years", "ok": False}
+    assert p["about"]["ok"] is None and p["skills"]["add"] == ["Ventilator handling", "IV cannulation", "Patient documentation"]
+    assert p["notice"]["text"] == "1 Month"
+    ok = pa.plan(None, nurse(), NURSE, {"portal": "naukri", "headline": p["headline"]["text"], "summary": "Staff nurse in a 40-bed ICU. " * 11,
+                                        "skills": p["skills"]["want"], "notice_period": "1 Month notice period"}, 30)
+    assert ok["headline"]["ok"] and ok["about"]["ok"] and ok["skills"]["add"] == [] and ok["notice"]["ok"]
+    def notice(said, days):
+        return pa.plan(None, nurse(), NURSE, {"portal": "naukri", "notice_period": said}, days)["notice"]
+    assert notice("More than 3 Months", 90) == {"text": "3 Months", "ok": False}
+    assert notice("", "") == {"text": None, "ok": True}  # we don't know it: never made up
+
+
+def test_plan_route_and_the_first_ai_text_is_free(tmp_path, monkeypatch):
+    monkeypatch.setattr(security, "SECRET_FILE", tmp_path / "secret.key")
+    monkeypatch.setattr(security, "DATA_DIR", tmp_path)
+    monkeypatch.setattr("agent.account.BASE_DIR", tmp_path)
+    from agent import api, coins
+    from agent.llm import CostTracker
+    from agent.providers import AI
+    c = TestClient(api.app)
+    c.post("/api/auth/signup", json={"name": "Asha", "email": "p@x.com", "password": "password123"})
+    conn = db.connect()
+    uid = db.user_by_email(conn, "p@x.com")["id"]
+    conn.execute("UPDATE user_settings SET resume_text = ? WHERE user_id = ?", (RESUME, uid))
+    conn.commit()
+    body = {"portal": "linkedin", "headline": "Engineer", "skills": ["React"]}
+    r = c.post("/api/profile/plan", json=body)
+    assert r.status_code == 200, r.text
+    assert r.json()["about"] == {"ok": None, "free": True} and "TypeScript" in r.json()["skills"]["add"]
+    assert c.post("/api/profile/plan", json={**body, "portal": "foundit"}).status_code == 422
+
+    class FakeLLM:
+        cost = CostTracker()
+
+        def ask(self, **kwargs):
+            return {"headline": "React Developer", "summary": "I build React apps."}
+
+    spent = []
+    monkeypatch.setattr(routes_profile, "make_ai", lambda ctx: AI(FakeLLM(), "claude", "m", "m", "own"))
+    monkeypatch.setattr(coins, "spend", lambda conn, uid, kind, **k: spent.append(kind))
+    for _ in range(2):
+        assert c.post("/api/profile/rewrite", json={"portal": "linkedin"}).status_code == 200
+    assert spent == ["profile_rewrite"]
+    assert c.post("/api/profile/plan", json=body).json()["about"]["free"] is False

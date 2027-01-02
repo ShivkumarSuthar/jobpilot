@@ -28,7 +28,7 @@ export function ShareTag({ job, className = "" }: { job: Pick<Job, "share_status
   return (
     <span
       title={look.title}
-      className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-[2px] text-[11.5px] font-bold whitespace-nowrap ${look.cls} ${className}`}
+      className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-[2px] text-[12px] font-bold whitespace-nowrap ${look.cls} ${className}`}
     >
       {look.icon}
       {look.label}

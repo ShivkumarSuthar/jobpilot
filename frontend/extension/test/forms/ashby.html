@@ -1,0 +1,38 @@
+<!-- Ashby (jobs.ashbyhq.com), markup copied from live public forms on 2026-12-27: the question is a title tied to nothing,
+     yes/no is two buttons beside a hidden checkbox, every tick box has its own name, and a resume reader sits on top. -->
+<div class="_autofillPane_1 ashby-application-form-autofill-pane"><div class="ashby-application-form-autofill-input-root">
+  <input type="file" accept="application/pdf,.pdf" data-expect=""><h3>Autofill from resume</h3><p>Upload your resume here to autofill key application fields.</p><button disabled>Upload file</button></div></div>
+<div class="ashby-application-form-container">
+  <div data-field-path="_systemfield_name"><label class="_heading_1 _required_1 ashby-application-form-question-title" for="_systemfield_name">First and Last Name</label><div><input placeholder="Type here..." name="_systemfield_name" id="_systemfield_name" required type="text" data-expect="Asha Verma"></div></div>
+  <div data-field-path="f1"><label class="_heading_1 _required_1 ashby-application-form-question-title" for="f1">First Name</label><div><input name="f1" id="f1" required type="text" data-expect="Asha"></div></div>
+  <div data-field-path="_systemfield_email"><label class="_heading_1 _required_1 ashby-application-form-question-title" for="_systemfield_email">Email</label><div><input name="_systemfield_email" id="_systemfield_email" required type="email" data-expect="asha@example.com"></div></div>
+  <div data-field-path="ph"><label class="_heading_1 _required_1 ashby-application-form-question-title" for="ph">Phone</label><input name="ph" id="ph" required type="tel" data-expect="+91 98765 43210">
+    <ul class="_consentRadioGroupList_1"><li><p>SMS</p><div class="_consentRadioGroup_1" data-expect=""><label><input type="radio" name="smsConsent" value="given"><p>Yes - I consent to receiving SMS text messages</p></label><label><input type="radio" name="smsConsent" value="notGiven"><p>No - I do not consent</p></label></div></li></ul></div>
+  <div data-field-path="_systemfield_resume"><label class="_heading_1 _required_1 ashby-application-form-question-title" for="_systemfield_resume">Resume</label><div class="ashby-application-form-input-file"><input type="file" id="_systemfield_resume" required accept="application/pdf,.pdf,image/*" data-expect="Asha_Verma_Resume.pdf"><button>Upload File</button></div></div>
+  <div data-field-path="yn1"><label class="_heading_1 _required_1 ashby-application-form-question-title" for="yn1">&nbsp;Are you able to work in the office listed on the job description?</label><div><p>We work from the office daily.</p></div>
+    <div role="group" class="_container_1 _yesno_1 ashby-application-form-input-yesno" data-expect="Yes"><button type="button" class="ashby-application-form-input-yesno-option" aria-pressed="false" data-option="yes">Yes</button><button type="button" class="ashby-application-form-input-yesno-option" aria-pressed="false" data-option="no">No</button><input type="checkbox" tabindex="-1" name="yn1"></div></div>
+  <div data-field-path="yn2"><label class="_heading_1 _required_1 ashby-application-form-question-title" for="yn2">Do you now, or will you in the future, require sponsorship?</label>
+    <div role="group" class="_container_1 _yesno_1 ashby-application-form-input-yesno" data-expect="No"><button type="button" aria-pressed="false" data-option="yes">Yes</button><button type="button" aria-pressed="false" data-option="no">No</button><input type="checkbox" tabindex="-1" name="yn2"></div></div>
+  <div data-field-path="yn3"><label class="_heading_1 _required_1 ashby-application-form-question-title" for="yn3">Do you have any relatives currently employed here?</label>
+    <div role="group" class="_container_1 _yesno_1 ashby-application-form-input-yesno" data-expect=""><button type="button" aria-pressed="false" data-option="yes">Yes</button><button type="button" aria-pressed="false" data-option="no">No</button><input type="checkbox" tabindex="-1" name="yn3"></div></div>
+  <div data-field-path="np"><fieldset class="ashby-application-form-input-radio-group" data-expect="30 days"><label class="_heading_1 _required_1 ashby-application-form-question-title" for="np">Notice period in days:</label>
+    <div class="ashby-application-form-input-radio-group-option"><span><input type="radio" id="x_np-0" name="x_np"></span><label for="x_np-0">15 days or less</label></div>
+    <div class="ashby-application-form-input-radio-group-option"><span><input type="radio" id="x_np-1" name="x_np"></span><label for="x_np-1">30 days</label></div>
+    <div class="ashby-application-form-input-radio-group-option"><span><input type="radio" id="x_np-2" name="x_np"></span><label for="x_np-2">60 days</label></div></fieldset></div>
+  <div data-field-path="cl"><fieldset class="ashby-application-form-input-radio-group" data-expect="Pune"><label class="_heading_1 _required_1 ashby-application-form-question-title" for="cl">Current Location:&nbsp;</label>
+    <div class="ashby-application-form-input-radio-group-option"><span><input type="radio" id="x_cl-0" name="x_cl"></span><label for="x_cl-0">Bengaluru</label></div>
+    <div class="ashby-application-form-input-radio-group-option"><span><input type="radio" id="x_cl-1" name="x_cl"></span><label for="x_cl-1">Pune</label></div></fieldset></div>
+  <div data-field-path="te"><label class="_heading_1 _required_1 ashby-application-form-question-title" for="te">Total Working Experience in years</label><div><input type="number" step="any" name="te" id="te" required data-expect="4.5"></div></div>
+  <div data-field-path="ey"><label class="_heading_1 _required_1 ashby-application-form-question-title" for="ey">Number of years of experience</label><div><input type="number" name="ey" id="ey" required data-expect="4"></div></div>
+  <div data-field-path="sm"><label class="_heading_1 _required_1 ashby-application-form-question-title" for="sm">What tools or approaches have you used for state management (like Zustand or Redux)?</label><div><input type="text" name="sm" id="sm" required data-expect=""></div></div>
+  <div data-field-path="or"><fieldset class="ashby-application-form-input-checkbox-group" data-expect=""><label class="_heading_1 ashby-application-form-question-title" for="or">Which of the following communities do you belong to? Please select all that apply.</label>
+    <div class="ashby-application-form-input-checkbox-group-option"><span><input type="checkbox" id="x_or-0" name="Person with disability"></span><label for="x_or-0">Person with disability</label></div>
+    <div class="ashby-application-form-input-checkbox-group-option"><span><input type="checkbox" id="x_or-1" name="Neurodiverse"></span><label for="x_or-1">Neurodiverse</label></div></fieldset></div>
+</div>
+<script>
+  document.querySelectorAll(".ashby-application-form-input-yesno").forEach((g) => g.addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    g.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    g.querySelector("input").checked = b.dataset.option === "yes";
+  }));
+</script>

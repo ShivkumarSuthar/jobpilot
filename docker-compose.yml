@@ -55,6 +55,7 @@ services:
       BACKEND_URL: http://backend:8000
       NEXT_PUBLIC_SITE_URL: https://${DOMAIN}
       NEXT_PUBLIC_CHROME_STORE_URL: ${CHROME_STORE_URL:-}
+      SITE_REFRESH_SECRET: ${SITE_REFRESH_SECRET:-}
     depends_on:
       backend:
         condition: service_healthy

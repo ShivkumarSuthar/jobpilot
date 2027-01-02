@@ -152,7 +152,7 @@ export function QuickSetup({
       <div className="grid gap-4 lg:grid-cols-2">
         {/* Step 1: Resume */}
         <div
-          className={`rounded-xl border p-4 transition ${
+          className={`rounded-[12px] border p-4 transition ${
             step1Done ? "border-border bg-surface-2/50" : "border-foreground/30 bg-surface"
           }`}
         >
@@ -190,7 +190,7 @@ export function QuickSetup({
                 onChange={(e) => setPastedText(e.target.value)}
                 rows={5}
                 placeholder="Paste your resume text here..."
-                className="focus-ring w-full rounded-xl border border-border bg-background p-2.5 text-xs leading-relaxed"
+                className="focus-ring w-full rounded-[12px] border border-border bg-background p-2.5 text-xs leading-relaxed"
               />
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <button
@@ -211,7 +211,7 @@ export function QuickSetup({
                 type="button"
                 onClick={() => fileRef.current?.click()}
                 disabled={uploading}
-                className="flex w-full cursor-pointer flex-col items-center rounded-xl border-2 border-dashed border-border px-4 py-5 text-center transition hover:border-foreground/50 hover:bg-surface-2"
+                className="flex w-full cursor-pointer flex-col items-center rounded-[12px] border-2 border-dashed border-border px-4 py-5 text-center transition hover:border-foreground/50 hover:bg-surface-2"
               >
                 <CloudUpload className={`mb-2 h-6 w-6 ${uploading ? "animate-bounce" : ""}`} />
                 <span className="text-sm font-medium">{uploading ? "Reading resume..." : "Click to upload PDF, Word, TXT or MD"}</span>
@@ -242,7 +242,7 @@ export function QuickSetup({
 
         {/* Step 2: Role & Cities */}
         <div
-          className={`rounded-xl border p-4 transition ${
+          className={`rounded-[12px] border p-4 transition ${
             step2Done ? "border-border bg-surface-2/50" : "border-foreground/30 bg-surface"
           }`}
         >
@@ -286,7 +286,7 @@ export function QuickSetup({
                         key={role}
                         type="button"
                         onClick={() => toggleChip(keywordsText, role, setKeywordsText)}
-                        className={`rounded-full border px-2.5 py-0.5 text-[11.5px] font-semibold transition ${
+                        className={`rounded-full border px-2.5 py-0.5 text-[12px] font-semibold transition ${
                           active
                             ? "border-[var(--green)] bg-[var(--green)] text-white"
                             : "border-border bg-surface text-muted hover:text-foreground"
@@ -302,7 +302,7 @@ export function QuickSetup({
                   value={keywordsText}
                   onChange={(e) => setKeywordsText(e.target.value)}
                   placeholder="e.g. frontend developer, data analyst"
-                  className="focus-ring h-9 w-full rounded-lg border border-border bg-background px-3 text-sm"
+                  className="focus-ring h-9 w-full rounded-[8px] border border-border bg-background px-3 text-sm"
                 />
               </div>
               <div>
@@ -317,7 +317,7 @@ export function QuickSetup({
                         key={city}
                         type="button"
                         onClick={() => toggleChip(citiesText, city, setCitiesText)}
-                        className={`rounded-full border px-2.5 py-0.5 text-[11.5px] font-semibold transition ${
+                        className={`rounded-full border px-2.5 py-0.5 text-[12px] font-semibold transition ${
                           active
                             ? "border-[var(--deep)] bg-[var(--deep)] text-white"
                             : "border-border bg-surface text-muted hover:text-foreground"
@@ -333,7 +333,7 @@ export function QuickSetup({
                   value={citiesText}
                   onChange={(e) => setCitiesText(e.target.value)}
                   placeholder="e.g. Jaipur, Pune (empty = anywhere)"
-                  className="focus-ring h-9 w-full rounded-lg border border-border bg-background px-3 text-sm"
+                  className="focus-ring h-9 w-full rounded-[8px] border border-border bg-background px-3 text-sm"
                 />
               </div>
               <div className="flex flex-wrap items-center justify-between gap-3 pt-1">

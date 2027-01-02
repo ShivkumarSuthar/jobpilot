@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 
+from . import skills as S
 from .interview import MAX_RESUME_CHARS, _clip
 from .resume_check import BULLET, NUMBER
 
@@ -37,13 +38,25 @@ def _achievements(resume: str, n: int = 3) -> list[str]:
     return picked[:n]
 
 
+# Words that name a kind of software work but not a job: "Frontend" -> "Frontend developer".
+_TECH_AREA = re.compile(r"\b(front[- ]?end|back[- ]?end|full[- ]?stack|web|software|mobile|native|app|mern|mean)\b", re.I)
+
+
+def _is_only_tech(k: str) -> bool:
+    """True when the words are a skill or an area ("React", "Python Django", "Frontend"), not a job ("Staff Nurse")."""
+    left = _TECH_AREA.sub(" ", k)
+    if left == k and not S.extract(k):
+        return False
+    return all(S.extract(w) for w in re.findall(r"[^\s,/&|]+", left)) or (left == k and k.lower() in {n.lower() for n in S.SKILLS})
+
+
 def _role(cfg: dict, resume: str = "") -> str:
     kws = [k for k in cfg.get("search", {}).get("keywords", []) if k.strip()]
     if not kws:
         return "software developer"
     k = kws[0].strip()
     k = _as_written(k, resume) or (k[:1].upper() + k[1:])
-    return k if re.search(r"developer|engineer|designer|analyst|manager|scientist", k, re.I) else f"{k} developer"
+    return f"{k} developer" if _is_only_tech(k) else k
 
 
 def _years(cfg: dict) -> str:
@@ -237,12 +250,16 @@ def _keep_supported(text: str, resume: str, allowed: set[str]) -> tuple[str, lis
     return re.sub(r"\n{3,}", "\n\n", "\n".join(paras)).strip(), removed
 
 
-def ai_proof_post(llm, model: str, cfg: dict, resume: str, achievement: str, note: str = "") -> dict:
+def ai_proof_post(llm, model: str, cfg: dict, resume: str, achievement: str, note: str = "",
+                  platform: str = "linkedin_post") -> dict:
     """A technical proof post (problem -> what I built -> measurable result -> open to roles) about ONE real
     achievement, plus a short DM to a hiring manager. Anything the resume doesn't back up is removed."""
     from .profile_audit import _numbers, _years, _years_label
 
     roles = ", ".join(cfg.get("search", {}).get("keywords", [])) or _role(cfg, resume)
+    # A group chat is read on a phone between other messages: shorter, no hashtags.
+    shape = ("a WhatsApp or college group message, 50-90 words in short paragraphs, no hashtags" if platform == "whatsapp"
+             else "LinkedIn post, 120-200 words")
     system = ("You write credible technical posts for engineers in India, in the candidate's own voice. Engineering "
               "managers ignore 'looking for a job' posts; they read concrete work. Use ONLY facts from the resume and "
               "the chosen achievement. Never invent tools, numbers, employers, users or results. No buzzwords, no "
@@ -250,7 +267,7 @@ def ai_proof_post(llm, model: str, cfg: dict, resume: str, achievement: str, not
     user = (f"Achievement to write about (from the resume): {achievement.strip()[:400]}\n"
             f"Target roles: {roles}\nPreferred locations: {_places(cfg) or 'India'}\n"
             + (f"Candidate's note: {note.strip()[:200]}\n" if note.strip() else "")
-            + "\nWrite:\n- post: LinkedIn post, 120-200 words. Line 1: the problem in one plain sentence. Then what I "
+            + f"\nWrite:\n- post: {shape}. Line 1: the problem in one plain sentence. Then what I "
               "built and how (the real stack from the resume), the measurable result, one thing I learned, and a last "
               "line saying I'm open to the target roles.\n- dm: a LinkedIn message to a hiring manager, under 300 "
               "characters, mentioning this result and asking for 10 minutes.\n- tips: 2 one-line tips for posting it."

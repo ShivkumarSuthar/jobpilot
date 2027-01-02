@@ -2,6 +2,12 @@
 
 With 10 or 500 users searching for "react" in "Pune", the job APIs are called once, which keeps
 paid sources (JSearch) at a flat cost and keeps free sources within their fair-use limits.
+How few requests are needed (user, 2027-01-02: a job fetched once, for whatever role, is kept and used for everybody):
+  - spellings of one job and one city are one query (agent/roles.py, sources.plan);
+  - a run first takes what fits from everything stored (`matching`), whoever's search brought it;
+  - a limited source gets at most PER_RUN queries a run, the ones asked longest ago, so many roles take turns over the days;
+  - asked again, it is asked only for what is new since then (Query.run_since), and a search that brought nothing new
+    waits twice as long.
 Stale queries are fetched in parallel (network only); all database work stays on the caller's thread.
 """
 from __future__ import annotations
@@ -26,6 +32,13 @@ MAX_WORKERS = 4  # parallel source fetches per run; each holds a response in mem
 WAITING_SOURCES = {"dataforseo"}
 WAITING_WORKERS = 12
 POOL_KEEP_DAYS = 45  # jobs not seen by any query for this long are deleted
+
+
+# Most queries one run sends to a source with a limit; the others keep what the pool has and get their turn next time.
+PER_RUN = {"adzuna": 6, "jsearch": 2, "dataforseo": 8, "careerjet": 8, "jooble": 2, "himalayas": 4}
+REUSE_DAYS = 10            # a stored job is offered to everybody this long after a search last saw it
+MATCH_LIMIT = 2000         # most stored jobs one run looks at, newest first
+KEEP_KEYS = 600            # most jobs remembered per query
 
 
 @dataclass
@@ -71,7 +84,8 @@ def _load(conn, keys: list[str]) -> list[Job]:
     return out
 
 
-def _store(conn, query_key: str, jobs: list[Job]) -> None:
+def _store(conn, query_key: str, jobs: list[Job], older: list[str] | None = None, since: bool = False) -> None:
+    """`older` = what this query had before; `since` = `jobs` is only the new part of it."""
     now = _now().isoformat(timespec="seconds")
     conn.executemany(
         """INSERT INTO job_pool (job_key, source, source_id, title, company, location, url, description,
@@ -89,10 +103,14 @@ def _store(conn, query_key: str, jobs: list[Job]) -> None:
         [(j.key, j.source, j.source_id, j.title, j.company, j.location, j.url, j.description, j.salary,
           j.posted, int(j.remote), now, now) for j in jobs],
     )
+    new = [j.key for j in jobs]
+    known = set(older or ())
     conn.execute(
-        """INSERT INTO fetch_cache (query_key, fetched_at, job_keys) VALUES (?,?,?)
-           ON CONFLICT(query_key) DO UPDATE SET fetched_at=excluded.fetched_at, job_keys=excluded.job_keys""",
-        (query_key, now, json.dumps([j.key for j in jobs])),
+        """INSERT INTO fetch_cache (query_key, fetched_at, job_keys, quiet) VALUES (?,?,?,?)
+           ON CONFLICT(query_key) DO UPDATE SET fetched_at=excluded.fetched_at, job_keys=excluded.job_keys,
+             quiet=excluded.quiet""",
+        (query_key, now, json.dumps(list(dict.fromkeys([*new, *(older or ())] if since else new))[:KEEP_KEYS]),
+         int(bool(known) and not set(new) - known)),
     )
     conn.commit()
 
@@ -104,13 +122,66 @@ def prune(conn) -> None:
     conn.commit()
 
 
-def _run_counted(q: Query) -> tuple[list[Job], int]:
+def _run_counted(q: Query, days: int = 0) -> tuple[list[Job], int]:
     reset_calls()
     try:
-        return q.run(), calls_made()
+        return (q.run_since(days) if days and q.run_since else q.run()), calls_made()
     except Exception as e:  # noqa: BLE001 - re-raised with the call count attached
         e.calls = calls_made()  # type: ignore[attr-defined]
         raise
+
+
+def _in_turn(stale: list[Query], asked: dict[str, datetime]) -> list[Query]:
+    """At most PER_RUN queries of a limited source: never asked first (in the user's order), then the longest ago."""
+    order: dict[str, list[Query]] = {}
+    for q in stale:
+        if q.source in PER_RUN:
+            order.setdefault(q.source, []).append(q)
+    go = {id(q) for src, qs in order.items() for q in sorted(qs, key=lambda q: asked.get(q.key, datetime.min))[:PER_RUN[src]]}
+    return [q for q in stale if q.source not in PER_RUN or id(q) in go]
+
+
+def matching(conn, cfg: dict, *, skip_sources: list[str] = ()) -> list[Job]:
+    """Jobs already stored that could fit this user, whoever's search brought them: a title with one of the role words, in
+    one of their cities or remote, seen in the last REUSE_DAYS. Only sources the user has on. The free filter decides."""
+    s, src = cfg.get("search") or {}, cfg.get("sources") or {}
+    off = {name for name in ("remotive", "remoteok", "jobicy", "himalayas", "weworkremotely", "arbeitnow", "jooble")
+           if not src.get(name)}
+    off |= {name for name in ("careerjet", "hackernews") if not src.get(name, True)}
+    if not (src.get("adzuna") or {}).get("enabled"):
+        off.add("adzuna")
+    if not src.get("jsearch"):
+        off |= {"jsearch", "dataforseo"}
+    off |= set(skip_sources)
+    words, places = fit_sql(s)
+    if not words:
+        return []
+    since = (_now() - timedelta(days=REUSE_DAYS)).isoformat(timespec="seconds")
+    not_these = f"AND source NOT IN ({','.join('?' * len(off))})" if off else ""
+    rows = conn.execute(f"SELECT * FROM job_pool WHERE fetched_at >= ? {not_these} AND {words[0]} AND {places[0]} "
+                        f"ORDER BY first_seen DESC LIMIT {MATCH_LIMIT}",
+                        [since, *sorted(off), *words[1], *places[1]]).fetchall()
+    return [_row_to_job(r) for r in rows]
+
+
+INDIA = ("india", "bengaluru", "bangalore", "hyderabad", "pune", "mumbai", "delhi", "gurgaon", "gurugram", "noida", "chennai",
+         "kolkata", "ahmedabad")
+
+
+def fit_sql(s: dict) -> tuple[tuple[str, list] | None, tuple[str, list]]:
+    """(title condition, place condition) for these search settings, each as (sql, values), so that a big pool is never
+    read into memory. Wider than the free filter on purpose, never narrower."""
+    from .prefilter import expand_cities
+    from .roles import title_words
+    roles = [k for k in s.get("keywords") or [] if k.strip()]
+    words = list(dict.fromkeys([w.strip().lower() for w in s.get("title_must_include") or [] if w.strip()] + title_words(roles)))
+    # "frontend developer" is found by "frontend" anyway: the fewest LIKEs that find the same
+    words = [w for w in words if not any(o != w and o in w for o in words)][:60]
+    # no city chosen = anywhere in India, never the whole world
+    cities = expand_cities(s.get("locations") or []) or list(INDIA)
+    title = (f"LOWER(title) LIKE ANY(ARRAY[{','.join('?' * len(words))}])", [f"%{w}%" for w in words]) if words else None
+    remote = " OR remote = 1 OR LOWER(location) LIKE '%remote%'" if s.get("remote_ok") else ""
+    return title, (f"(LOWER(location) LIKE ANY(ARRAY[{','.join('?' * len(cities))}]){remote})", [f"%{c}%" for c in cities])
 
 
 def _within_quota(conn, stale: list[Query], quotas: dict[str, Quota], res: CollectResult) -> list[Query]:
@@ -145,16 +216,19 @@ def collect(conn, queries: list[Query], quotas: dict[str, Quota] | None = None, 
     `on_found(jobs)` gets the jobs of each search the moment it answers, one call at a time."""
     res = CollectResult()
     cached: dict[str, list[str]] = {}
+    asked: dict[str, datetime] = {}
     stale: list[Query] = []
     keys: dict[str, None] = {}
 
     c = open_conn() if conn is None and open_conn else conn
     try:
         for q in queries:
-            row = c.execute("SELECT fetched_at, job_keys FROM fetch_cache WHERE query_key = ?", (q.key,)).fetchone()
+            row = c.execute("SELECT fetched_at, job_keys, quiet FROM fetch_cache WHERE query_key = ?", (q.key,)).fetchone()
             if row:
                 cached[q.key] = json.loads(row["job_keys"])
-                if datetime.fromisoformat(row["fetched_at"]) > _now() - timedelta(hours=q.ttl_hours):
+                asked[q.key] = datetime.fromisoformat(row["fetched_at"])
+                wait = q.ttl_hours * (2 if row["quiet"] and q.source in PER_RUN else 1)
+                if asked[q.key] > _now() - timedelta(hours=wait):
                     res.cached_queries += 1
                     continue
             stale.append(q)
@@ -164,22 +238,31 @@ def collect(conn, queries: list[Query], quotas: dict[str, Quota] | None = None, 
             if q.key not in stale_keys:
                 keys.update(dict.fromkeys(cached[q.key]))
 
+        allowed = _in_turn(stale, asked)
         if quotas:
-            allowed = _within_quota(c, stale, quotas, res)
-            for q in stale:
-                if q not in allowed:
-                    keys.update(dict.fromkeys(cached.get(q.key, [])))
-            stale = allowed
+            allowed = _within_quota(c, allowed, quotas, res)
+        for q in stale:
+            if q not in allowed:
+                keys.update(dict.fromkeys(cached.get(q.key, [])))
+        stale = allowed
     finally:
         if conn is None and c is not None:
             c.close()
 
+    def days_since(q: Query) -> int:
+        """How far back to ask: one day more than since the last time; 0 = everything."""
+        if not q.run_since or not cached.get(q.key):
+            return 0
+        gone = (_now() - asked[q.key]).days + 2
+        return gone if gone < REUSE_DAYS else 0
+
     fetched: list[tuple[str, str, list[Job], int]] = []
     if stale:
+        newest_only = {q.key for q in stale if days_since(q)}
         usage: dict[str, list[int]] = {}  # source -> [calls, jobs, errors]
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as ex, \
                 ThreadPoolExecutor(max_workers=WAITING_WORKERS) as waiting:  # (threads start only when used)
-            futures = [(q, (waiting if q.source in WAITING_SOURCES else ex).submit(_run_counted, q)) for q in stale]
+            futures = [(q, (waiting if q.source in WAITING_SOURCES else ex).submit(_run_counted, q, days_since(q))) for q in stale]
             if on_search:
                 on_search(len(queries) - len(stale), len(queries))  # the ones answered from the cache
                 lock, answered = threading.Lock(), [len(queries) - len(stale)]
@@ -211,13 +294,15 @@ def collect(conn, queries: list[Query], quotas: dict[str, Quota] | None = None, 
                 fetched.append((q.key, q.source, jobs, calls))
                 res.fetched_queries += 1
                 keys.update(dict.fromkeys(j.key for j in jobs))
+                if days_since(q):
+                    keys.update(dict.fromkeys(cached[q.key]))
                 u[0] += calls
                 u[1] += len(jobs)
 
         c = open_conn() if conn is None and open_conn else conn
         try:
             for q_key, _src, jobs, _calls in fetched:
-                _store(c, q_key, jobs)
+                _store(c, q_key, jobs, cached.get(q_key), q_key in newest_only)
             for src, (calls, n, errs) in usage.items():
                 db.record_source_usage(c, src, calls=calls, jobs=n, errors=errs)
             prune(c)

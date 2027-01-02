@@ -69,7 +69,12 @@ export default function nextConfig(phase: string): NextConfig {
     htmlLimitedBots: /.*/,
     // The /api proxy below cuts a request at 30s by default ("socket hang up" -> Internal Server Error).
     // AI work (tailored resume, cover letter, mail) can take a few minutes: give it 5.
-    experimental: { proxyTimeout: 300_000 },
+    experimental: {
+      proxyTimeout: 300_000,
+      // A page opened before is drawn from memory: the app's pages hold no data of their own (each card asks the API), so
+      // asking the server for the same empty page again only made the click and the address wait.
+      staleTimes: { dynamic: 300, static: 1800 },
+    },
     // Browser calls /api/* on the Next.js server, which forwards to FastAPI.
     // Same origin for the browser -> no CORS issues, backend URL stays server-side.
     async rewrites() {

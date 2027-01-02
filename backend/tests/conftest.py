@@ -22,7 +22,7 @@ for _var in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM", "APP_URL", 
              "MSG91_WA_INTEGRATED_NUMBER", "MSG91_WA_TEMPLATE_NAME", "MSG91_WA_NAMESPACE", "MSG91_WA_LANG",
              "MSG91_WA_URL", "SMS_OTP_DEV",
              "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GITHUB_AUTOFIX_TOKEN", "TRUSTED_IP_HEADER",
-             "TRUSTED_IP_SECRET", "PROXY_HOPS"):
+             "TRUSTED_IP_SECRET", "PROXY_HOPS", "SITE_REFRESH_SECRET"):
     os.environ.pop(_var, None)
 # Nobody is admin automatically: tests name their owner/admin accounts here, like ADMIN_EMAILS on a server.
 os.environ["ADMIN_EMAILS"] = "boss@x.com,admin@x.com,a@x.com"
@@ -42,7 +42,7 @@ for _env_name in (".env", ".env.development", ".env.production"):
             for _line in _f:
                 _name = _line.split("=", 1)[0].strip().removeprefix("export ").strip()
                 if _name.startswith(("PLATFORM_", "SMTP_", "RESEND_", "BREVO_", "MSG91_", "SMS_OTP_",
-                                      "GOOGLE_CLIENT_", "GITHUB_CLIENT_", "LINKEDIN_CLIENT_", "GITHUB_AUTOFIX_")) or _name in ("APP_URL", "SUPPORT_REPLY_TO"):
+                                      "GOOGLE_CLIENT_", "GITHUB_CLIENT_", "LINKEDIN_CLIENT_", "GITHUB_AUTOFIX_")) or _name in ("APP_URL", "SUPPORT_REPLY_TO", "SITE_REFRESH_SECRET"):
                     os.environ[_name] = ""
 
 
@@ -99,7 +99,7 @@ def _clear_rate_limits():
     for lim in (api.LIMITER, api.IP_LIMITER, api.EMAIL_LIMITER, api.SIGNUP_LIMITER, api.REPORT_LIMITER,
                 api.MFA_USER_LIMITER, api.MFA_DAY_LIMITER, api.RESUME_UPLOAD_LIMITER,
                 api.RESUME_SAVE_LIMITER, api.SEED_LIMITER, api.PHONE_IP_LIMITER, api.PHONE_CODE_LIMITER,
-                api.EMAIL_CHANGE_LIMITER):
+                api.EMAIL_CHANGE_LIMITER, api.EMAIL_CHECK_LIMITER):
         lim.fails.clear()
     from agent import market
 

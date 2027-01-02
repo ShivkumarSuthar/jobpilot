@@ -105,7 +105,7 @@ export function FeedbackPrompt() {
           <p className="text-sm font-semibold">{sent === null ? HEADLINE[reason] : "Thank you!"}</p>
           {sent === null && <p className="text-xs text-muted">How is ApplyAlter working for you?</p>}
         </div>
-        <button type="button" onClick={notNow} aria-label="Close" className="focus-ring rounded-md p-1 text-muted hover:text-foreground">
+        <button type="button" onClick={notNow} aria-label="Close" className="focus-ring rounded-[8px] p-1 text-muted hover:text-foreground">
           <X className="h-4 w-4" />
         </button>
       </div>
@@ -122,7 +122,7 @@ export function FeedbackPrompt() {
                 aria-label={`${n} star${n > 1 ? "s" : ""}`}
                 onClick={() => setRating(n)}
                 onMouseEnter={() => setHover(n)}
-                className="focus-ring flex h-11 w-11 items-center justify-center rounded-lg hover:bg-surface-2"
+                className="focus-ring flex h-11 w-11 items-center justify-center rounded-[8px] hover:bg-surface-2"
               >
                 <Star className={`h-6 w-6 ${(hover || rating) >= n ? "fill-[var(--warning)] text-[var(--warning)]" : "text-muted"}`} />
               </button>

@@ -63,6 +63,38 @@ def link_token(path: str) -> str:
     return re.search(rf"/{path}\?token=([\w-]+)", body).group(1)
 
 
+# ------------------------------------------------------------------ one form: email first
+def test_email_first_says_what_comes_next(env):
+    signup("asha@x.com")
+    c = TestClient(api.app)
+    ask = lambda email, **more: c.post("/api/auth/email-check", json={"email": email, **more})  # noqa: E731
+    assert ask(" Asha@X.com ").json() == {"account": "password"}
+    assert ask("new@x.com").json() == {"account": "new"}
+    conn = db.connect()
+    try:
+        account.oauth_login(conn, "g@x.com", "G")
+    finally:
+        conn.close()
+    assert ask("g@x.com").json() == {"account": "google"}
+    assert ask("nope").status_code == 400
+    slip = ask("asha@gmial.com", email_sure=False)
+    assert slip.status_code == 400 and "asha@gmail.com" in slip.json()["detail"]
+    assert ask("asha@gmial.com", email_sure=True).json() == {"account": "new"}
+
+
+def test_email_first_is_limited_and_says_when_signups_are_closed(env):
+    c = TestClient(api.app)
+    conn = db.connect()
+    try:
+        platform_settings.save_settings(conn, {"signup_open": False})
+    finally:
+        conn.close()
+    r = c.post("/api/auth/email-check", json={"email": "new@x.com"})
+    assert r.status_code == 400 and "closed" in r.json()["detail"]
+    codes = [c.post("/api/auth/email-check", json={"email": "new@x.com"}).status_code for _ in range(api.EMAIL_CHECK_LIMITER.MAX_FAILS)]
+    assert codes[-1] == 429
+
+
 # ------------------------------------------------------------------ password reset
 def test_forgot_password_does_not_reveal_accounts(env, smtp):
     signup("boss@x.com")

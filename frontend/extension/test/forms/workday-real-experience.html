@@ -1,0 +1,50 @@
+<!doctype html><html><body>
+<!-- Workday "My Experience" with its real parts: month and year are number spinners named dateSection..., and school
+     and field of study are search boxes that search on Enter (see workday-real.html). -->
+<div data-automation-id="applyFlowPage"><h2>My Experience</h2>
+  <div role="group" aria-labelledby="wh"><h3 id="wh">Work Experience</h3><div id="work"></div><button type="button" data-automation-id="add-button" id="aw">Add</button></div>
+  <div role="group" aria-labelledby="eh"><h3 id="eh">Education</h3><div id="edu"></div><button type="button" data-automation-id="add-button" id="ae">Add</button></div>
+  <div data-automation-id="formField-linkedInAccount"><label for="li">LinkedIn</label><input type="text" id="li" data-expect="https://linkedin.com/in/asha"></div>
+</div>
+<script>
+  let popup = null;
+  const close = () => { popup?.remove(); popup = null; };
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+  const show = (rows, pick) => {
+    close();
+    popup = document.createElement("div");
+    popup.innerHTML = `<div role="listbox">${rows.map((r) => `<div role="option"><div data-automation-id="promptOption">${r}</div></div>`).join("")}</div>`;
+    popup.addEventListener("click", (e) => { const o = e.target.closest('[data-automation-id="promptOption"]'); if (o) { pick(o.textContent); close(); } });
+    document.body.append(popup);
+  };
+  const wire = (box, id, all) => {
+    const input = box.querySelector(`#${id}`), ul = box.querySelector(`#${id}-list`);
+    input.addEventListener("click", () => show(["No Items."], () => {}));
+    input.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter") return;
+      const q = input.value.toLowerCase();
+      setTimeout(() => { const h = all.filter((x) => x.toLowerCase().includes(q)); show(h.length ? h : ["No Items."], (t) => { if (t !== "No Items.") { ul.innerHTML = `<li><div data-automation-id="selectedItem">${t}</div></li>`; input.value = ""; } }); }, 60);
+    });
+  };
+  const field = (p, name, label, expect, tag = "input") => `<div data-automation-id="formField-${name}"><label for="${p}${name}">${label}</label><div><div><${tag} ${tag === "input" ? 'type="text"' : ""} id="${p}${name}" data-expect="${expect}"></${tag}></div></div></div>`;
+  const date = (p, name, label, m, y) => `<div data-automation-id="formField-${name}"><fieldset><legend>${label}</legend><div data-automation-id="dateInputWrapper">${m === null ? "" : `<input type="text" role="spinbutton" aria-label="Month" placeholder="MM" id="${p}${name}-dateSectionMonth-input" data-automation-id="dateSectionMonth-input" data-expect="${m}">`}<input type="text" role="spinbutton" aria-label="Year" placeholder="YYYY" id="${p}${name}-dateSectionYear-input" data-automation-id="dateSectionYear-input" data-expect="${y}"></div></fieldset></div>`;
+  const search = (p, name, label, expect) => `<div data-automation-id="formField-${name}"><label for="${p}${name}">${label}</label><div data-automation-id="multiSelectContainer"><div data-automation-id="multiselectInputContainer"><ul role="listbox" data-automation-id="selectedItemList" id="${p}${name}-list" data-name="${label}" data-expect="${expect}"></ul><input type="text" id="${p}${name}" placeholder="Search" enterkeyhint="search" data-automation-id="searchBox"></div></div></div>`;
+  const W = [["Frontend Developer", "Acme", "Pune", "01", "2021", "", "", true, "Built React apps Led the move to Next.js"], ["Web Developer", "Globex", "Mumbai", "06", "2019", "12", "2020", false, "Built jQuery pages"]];
+  let w = 10, e = 20;
+  document.getElementById("aw").addEventListener("click", (ev) => {
+    const x = W[w - 10] || [], p = `workExperience-${++w}--`, d = document.createElement("div");
+    d.innerHTML = `<h4>Work Experience ${w - 10}</h4><button type="button">Delete</button>` + field(p, "jobTitle", "Job Title*", x[0]) + field(p, "companyName", "Company*", x[1]) + field(p, "location", "Location", x[2]) +
+      `<div><input type="checkbox" id="${p}currentlyWorkHere" data-expect-checked="${x[7]}"><label for="${p}currentlyWorkHere">I currently work here</label></div>` + date(p, "startDate", "From*", x[3], x[4]) + date(p, "endDate", "To*", x[5], x[6]) + field(p, "roleDescription", "Role Description", x[8], "textarea");
+    document.getElementById("work").append(d);
+    ev.currentTarget.textContent = "Add Another";
+  });
+  document.getElementById("ae").addEventListener("click", (ev) => {
+    const p = `education-${++e}--`, d = document.createElement("div");
+    d.innerHTML = `<h4>Education 1</h4><button type="button">Delete</button>` + search(p, "school", "School or University*", "Savitribai Phule Pune University") + search(p, "fieldOfStudy", "Field of Study", "Computer Science") + field(p, "gradeAverage", "Overall Result (GPA)", "") + date(p, "firstYearAttended", "From", null, "2016") + date(p, "lastYearAttended", "To (Actual or Expected)", null, "2020");
+    document.getElementById("edu").append(d);
+    wire(d, `${p}school`, ["Savitribai Phule Pune University", "Mumbai University"]);
+    wire(d, `${p}fieldOfStudy`, ["Computer Science", "Computer Science and Engineering", "Commerce"]);
+    ev.currentTarget.textContent = "Add Another";
+  });
+</script>
+</body></html>

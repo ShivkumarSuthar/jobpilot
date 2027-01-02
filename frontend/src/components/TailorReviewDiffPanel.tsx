@@ -16,7 +16,7 @@ import { Button, Chip } from "@/components/ui";
 import type { TailorAuditState, TailorConfirmations, TailoredResume } from "@/lib/types";
 
 const FIELD_CLS =
-  "focus-ring w-full rounded-lg border border-border bg-background px-3 py-2 text-xs leading-relaxed text-foreground";
+  "focus-ring w-full rounded-[8px] border border-border bg-background px-3 py-2 text-xs leading-relaxed text-foreground";
 
 function norm(s: string) {
   return s.toLowerCase().replace(/\s+/g, " ").trim();
@@ -93,7 +93,7 @@ export function TailorReviewDiffPanel({
   return (
     <div className="space-y-4">
       {/* 1. Compact Header: Before -> After Match + Finalize Action */}
-      <div className="rounded-xl border border-border bg-surface-2/60 p-4">
+      <div className="rounded-[12px] border border-border bg-surface-2/60 p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
@@ -120,7 +120,7 @@ export function TailorReviewDiffPanel({
         </div>
 
         {(fitWarning || shortlistTip) && (
-          <div className="mt-3 flex items-start gap-2 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-xs text-foreground">
+          <div className="mt-3 flex items-start gap-2 rounded-[8px] border border-warning/30 bg-warning-soft px-3 py-2 text-xs text-foreground">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
             <div className="space-y-0.5">
               {fitWarning && <p>{fitWarning}</p>}
@@ -142,7 +142,7 @@ export function TailorReviewDiffPanel({
               key={val}
               type="button"
               onClick={() => onChange({ ...draft, layout: val })}
-              className={`rounded-md border px-2.5 py-1 font-medium transition ${
+              className={`rounded-[8px] border px-2.5 py-1 font-medium transition ${
                 layout === val
                   ? "border-accent bg-accent/12 text-foreground"
                   : "border-border bg-surface text-muted hover:text-foreground"
@@ -204,7 +204,7 @@ export function TailorReviewDiffPanel({
         }
       >
         {master?.skills?.length ? (
-          <p className="rounded-lg bg-surface-2/50 px-3 py-1.5 text-[11px] text-muted">
+          <p className="rounded-[8px] bg-surface-2/50 px-3 py-1.5 text-[11px] text-muted">
             <span className="font-semibold text-body">Before: </span>
             {master.skills.map((g) => `${g.group ? `${g.group}: ` : ""}${g.items.join(", ")}`).join(" · ")}
           </p>
@@ -241,7 +241,7 @@ export function TailorReviewDiffPanel({
                 type="button"
                 onClick={() => onChange({ ...draft, skills: draft.skills.filter((_, j) => j !== i) })}
                 aria-label="Remove skill group"
-                className="rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-danger"
+                className="rounded-[8px] p-1.5 text-muted hover:bg-surface-2 hover:text-danger"
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
@@ -264,7 +264,7 @@ export function TailorReviewDiffPanel({
             {draft.experience.map((exp, idx) => {
               const orig = findMasterExp(exp.company, exp.title, idx);
               return (
-                <div key={idx} className="space-y-2 rounded-lg border border-border/80 bg-surface-2/30 p-3">
+                <div key={idx} className="space-y-2 rounded-[8px] border border-border/80 bg-surface-2/30 p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-xs font-semibold text-foreground">
                       {exp.title} {exp.company ? `— ${exp.company}` : ""}
@@ -274,7 +274,7 @@ export function TailorReviewDiffPanel({
                     </span>
                   </div>
                   {orig && orig.bullets.length > 0 && (
-                    <details className="rounded-md bg-surface px-2.5 py-1.5 text-[11px] text-muted">
+                    <details className="rounded-[8px] bg-surface px-2.5 py-1.5 text-[11px] text-muted">
                       <summary className="cursor-pointer font-medium hover:text-foreground">
                         Show original {orig.bullets.length} bullets before tailoring
                       </summary>
@@ -324,7 +324,7 @@ export function TailorReviewDiffPanel({
                                 onChange({ ...draft, experience: nextExp });
                               }}
                               aria-label="Remove bullet"
-                              className="mt-1 rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-danger"
+                              className="mt-1 rounded-[8px] p-1.5 text-muted hover:bg-surface-2 hover:text-danger"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
@@ -376,7 +376,7 @@ export function TailorReviewDiffPanel({
             {draft.projects.map((p, idx) => {
               const orig = findMasterProj(p.name, idx);
               return (
-                <div key={idx} className="space-y-2 rounded-lg border border-border/80 bg-surface-2/30 p-3">
+                <div key={idx} className="space-y-2 rounded-[8px] border border-border/80 bg-surface-2/30 p-3">
                   <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
                     <input
                       type="text"
@@ -407,13 +407,13 @@ export function TailorReviewDiffPanel({
                       type="button"
                       onClick={() => onChange({ ...draft, projects: draft.projects.filter((_, j) => j !== idx) })}
                       aria-label="Remove project"
-                      className="rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-danger"
+                      className="rounded-[8px] p-1.5 text-muted hover:bg-surface-2 hover:text-danger"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
                   {orig && orig.bullets.length > 0 && (
-                    <details className="rounded-md bg-surface px-2.5 py-1.5 text-[11px] text-muted">
+                    <details className="rounded-[8px] bg-surface px-2.5 py-1.5 text-[11px] text-muted">
                       <summary className="cursor-pointer font-medium hover:text-foreground">
                         Before tailoring ({orig.bullets.length} bullets)
                       </summary>
@@ -447,7 +447,7 @@ export function TailorReviewDiffPanel({
                           onChange({ ...draft, projects: next });
                         }}
                         aria-label="Remove project bullet"
-                        className="mt-1 rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-danger"
+                        className="mt-1 rounded-[8px] p-1.5 text-muted hover:bg-surface-2 hover:text-danger"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -507,7 +507,7 @@ export function TailorReviewDiffPanel({
                     onChange({ ...draft, certifications: draft.certifications.filter((_, j) => j !== i) })
                   }
                   aria-label="Remove certification"
-                  className="rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-danger"
+                  className="rounded-[8px] p-1.5 text-muted hover:bg-surface-2 hover:text-danger"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -519,7 +519,7 @@ export function TailorReviewDiffPanel({
 
       {/* 8. Optional AI Weave for Missing JD Keywords */}
       {missingSkills.length > 0 && (
-        <div className="space-y-2.5 rounded-xl border border-border bg-surface-2/40 p-4">
+        <div className="space-y-2.5 rounded-[12px] border border-border bg-surface-2/40 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-semibold text-foreground">
               Left out honestly (not in your master resume) — tap any you actually know to weave into bullets:
@@ -579,7 +579,7 @@ export function TailorReviewDiffPanel({
       )}
 
       {/* 9. Bottom Finalize Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface-2/60 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-border bg-surface-2/60 p-4">
         <span className="text-xs text-muted">
           All edits save automatically. Happy with the changes?
         </span>
@@ -601,7 +601,7 @@ function DiffSection({
   children: React.ReactNode;
 }) {
   return (
-    <div className="space-y-2 rounded-xl border border-border bg-surface p-4">
+    <div className="space-y-2 rounded-[12px] border border-border bg-surface p-4">
       <div className="flex items-center justify-between gap-2">
         <h4 className="text-xs font-semibold tracking-wide text-muted uppercase">{title}</h4>
         {action}
@@ -613,7 +613,7 @@ function DiffSection({
 
 function BeforeRow({ text, onRevert }: { text: string; onRevert: () => void }) {
   return (
-    <div className="flex items-start justify-between gap-2 rounded-md bg-surface-2/60 px-2.5 py-1.5 text-[11px] text-muted">
+    <div className="flex items-start justify-between gap-2 rounded-[8px] bg-surface-2/60 px-2.5 py-1.5 text-[11px] text-muted">
       <span className="min-w-0 flex-1">
         <strong className="font-semibold text-body">Before: </strong>
         <span className="line-through opacity-80">{text}</span>

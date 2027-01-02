@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import time
 from datetime import datetime, timedelta
@@ -316,7 +317,9 @@ CREATE TABLE IF NOT EXISTS alert_inbox (
     subject      TEXT,
     found        INTEGER NOT NULL DEFAULT 0,
     added        INTEGER NOT NULL DEFAULT 0,
-    confirmation TEXT
+    confirmation TEXT,
+    site         TEXT,                       -- linkedin / naukri / indeed ... (agent/alerts.py PORTALS)
+    left_out     INTEGER NOT NULL DEFAULT 0  -- jobs for another role, city or level
 );
 -- user_id indexes for tables read by user or emptied by delete_user's cascade (tables whose primary key or unique
 -- key starts with user_id already have one).
@@ -531,6 +534,26 @@ CREATE TABLE IF NOT EXISTS mail_sends (
     sent_at     TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_mail_sends_user ON mail_sends(user_id, sent_at);
+
+-- People the user asked to connect on LinkedIn, per job, and how far each one is (agent/outreach.py). No messages.
+CREATE TABLE IF NOT EXISTS outreach (
+    id         SERIAL PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    job_id     INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    url        TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    headline   TEXT NOT NULL DEFAULT '',
+    tag        TEXT NOT NULL DEFAULT '',
+    status     TEXT NOT NULL,             -- sent, accepted, messaged, replied, answered, closed
+    asked      TEXT NOT NULL DEFAULT '',  -- what kind of question they asked ("notice"), never their words
+    with_note  INTEGER NOT NULL DEFAULT 0,
+    nudges     INTEGER NOT NULL DEFAULT 0,
+    messaged   INTEGER NOT NULL DEFAULT 0, -- a message of ours went (with the resume): don't send the file twice
+    sent_at    TEXT NOT NULL,
+    status_at  TEXT NOT NULL,             -- reminders count from the last change
+    checked_at TEXT,
+    UNIQUE(user_id, job_id, url)
+);
 
 CREATE TABLE IF NOT EXISTS saved_answers (
     id           SERIAL PRIMARY KEY,
@@ -759,7 +782,8 @@ CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens(user_id);
 CREATE TABLE IF NOT EXISTS fetch_cache (
     query_key  TEXT PRIMARY KEY,
     fetched_at TEXT NOT NULL,
-    job_keys   TEXT NOT NULL            -- JSON list of job_pool keys
+    job_keys   TEXT NOT NULL,           -- JSON list of job_pool keys
+    quiet      INTEGER NOT NULL DEFAULT 0  -- 1 = the last answer had nothing new: wait longer before asking again
 );
 
 -- CMS Pages & per-page SEO settings (agent/cms_seo.py): manages built-in routes and custom CMS pages.
@@ -975,10 +999,6 @@ def connect():
                 conn = pg.connect(DATABASE_URL)
                 conn.executescript(pg.schema_sql(SCHEMA))
                 _migrate(conn)
-                from .apply_ready.store import SCHEMA as AUTO_APPLY_SCHEMA  # here: that package imports db
-
-                conn.executescript(AUTO_APPLY_SCHEMA)
-                conn.commit()
                 _READY.add(key)
                 if fresh:
                     # only a schema built from nothing is reused: one upgraded from a test's old-style tables
@@ -1083,6 +1103,9 @@ def _migrate(conn) -> None:
     for col, ddl in (("skills", "TEXT"), ("exp_min", "DOUBLE PRECISION"), ("exp_max", "DOUBLE PRECISION"), ("tagged", "INTEGER NOT NULL DEFAULT 0")):
         if pcols and col not in pcols:  # resume market score (agent/market.py)
             conn.execute(f"ALTER TABLE job_pool ADD COLUMN {col} {ddl}")
+    ccols = columns(conn, "fetch_cache")
+    if ccols and "quiet" not in ccols:
+        conn.execute("ALTER TABLE fetch_cache ADD COLUMN quiet INTEGER NOT NULL DEFAULT 0")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_pool_tagged ON job_pool(tagged)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_pool_fetched ON job_pool(fetched_at)")  # market score: recent posts
     if pcols and "first_seen" not in pcols:
@@ -1095,12 +1118,16 @@ def _migrate(conn) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_jobs_user_score ON jobs(user_id, score DESC, id DESC)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_usage_billing_time ON usage(billing, created_at)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_job_reports_user_key ON job_reports(user_id, job_key)")
+    acols = columns(conn, "alert_inbox")
+    for col, ddl in (("site", "TEXT"), ("left_out", "INTEGER NOT NULL DEFAULT 0")):
+        if acols and col not in acols:
+            conn.execute(f"ALTER TABLE alert_inbox ADD COLUMN {col} {ddl}")
     ucols = columns(conn, "users")
     for col, ddl in (("role", "TEXT NOT NULL DEFAULT 'user'"), ("disabled", "INTEGER NOT NULL DEFAULT 0"),
                      ("run_limit", "INTEGER"), ("kit_limit", "INTEGER"),
                      ("email_verified", "INTEGER NOT NULL DEFAULT 0"),
                      ("session_epoch", "INTEGER NOT NULL DEFAULT 0"), ("last_seen_at", "TEXT"),
-                     ("alert_token", "TEXT"), ("pro_until", "TEXT"),
+                     ("alert_token", "TEXT"), ("alert_setup", "TEXT"), ("pro_until", "TEXT"),
                      ("plan_chosen", "INTEGER NOT NULL DEFAULT 0"),
                      ("act_as_user", "INTEGER NOT NULL DEFAULT 0"),
                      ("totp_secret", "TEXT"),
@@ -1178,6 +1205,11 @@ def _migrate(conn) -> None:
     if "ip" in columns(conn, "phone_otps"):
         # The privacy page promises no IP address is kept: old code rows had one (the limit per network is in memory).
         conn.execute("UPDATE phone_otps SET ip = NULL WHERE ip IS NOT NULL")
+    # Names saved with LinkedIn's follower count ("Acme91 followers"): the letter and the people search used them.
+    for table in ("jobs", "job_submissions"):
+        if "company" in columns(conn, table):
+            conn.execute(f"UPDATE {table} SET company = regexp_replace(company, ?, '') "
+                         "WHERE company ~ ? AND regexp_replace(company, ?, '') <> ''", (_FOLLOWERS,) * 3)
     # No admin yet (installs from before roles existed): only the owner's ADMIN_EMAILS accounts become admin.
     # Never "the oldest account" or "whoever signed up first"; without ADMIN_EMAILS, use `npm run admin`.
     if not conn.execute("SELECT 1 FROM users WHERE role = 'admin'").fetchone():
@@ -1298,7 +1330,18 @@ def job_fingerprints(conn, user_id: int):
     return conn.execute("SELECT title, company, location, source FROM jobs WHERE user_id = ?", (user_id,)).fetchall()
 
 
+# LinkedIn shows "91 followers" right behind a company's name, and older extensions read both as the name.
+_FOLLOWERS = r"\s*[0-9]{1,3}(,[0-9]{2,3})*(\.[0-9]+)?[KkMm]?\+?\s+[Ff]ollowers?\s*$"
+
+
+def company_name(name: str | None) -> str:
+    """A company's name without the follower count, or as it was when that is all there is."""
+    name = (name or "").strip()
+    return re.sub(_FOLLOWERS, "", name) or name
+
+
 def insert_job(conn, user_id: int, job: Job, matched: list[str]) -> int:
+    job.company = company_name(job.company)
     cur = conn.execute(
         """INSERT INTO jobs
            (user_id, job_key, source, title, company, location, url, description,
@@ -1436,7 +1479,7 @@ def update_job_details(conn, user_id: int, job_id: int, *, description: str,
         params.append(title.strip()[:200])
     if company is not None and company.strip():
         sets.append("company = ?")
-        params.append(company.strip()[:120])
+        params.append(company_name(company)[:120])
     if location is not None:
         sets.append("location = ?")
         params.append(location.strip()[:120])

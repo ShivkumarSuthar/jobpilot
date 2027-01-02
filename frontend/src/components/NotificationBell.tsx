@@ -132,7 +132,7 @@ export function NotificationBell({ adminMode, small = false }: { adminMode: bool
         {unread > 0 && (
           <span
             aria-hidden="true"
-            className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[var(--on-deep-accent)] px-1 text-[10px] font-bold leading-none text-[var(--deep)]"
+            className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[var(--on-deep-accent)] px-1 text-[11px] font-bold leading-none text-[var(--deep)]"
           >
             {unread > 9 ? "9+" : unread}
           </span>
@@ -144,7 +144,7 @@ export function NotificationBell({ adminMode, small = false }: { adminMode: bool
           ref={panel}
           role="dialog"
           aria-label="Notifications"
-          className="fixed inset-x-3 top-16 z-50 flex max-h-[70vh] flex-col overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] text-[var(--foreground)] shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-11 sm:w-[360px]"
+          className="fixed inset-x-3 top-16 z-50 flex max-h-[70vh] flex-col overflow-hidden rounded-[16px] border border-[var(--line)] bg-[var(--surface)] text-[var(--foreground)] shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-11 sm:w-[360px]"
         >
           <div className="flex items-center gap-2 border-b border-[var(--line)] px-4 py-3">
             <p className="flex-1 text-sm font-semibold">{prefs ? "What to show here" : "Notifications"}</p>
@@ -169,7 +169,7 @@ export function NotificationBell({ adminMode, small = false }: { adminMode: bool
           {prefs && data ? (
             <div className="space-y-1 overflow-y-auto p-3">
               {Object.entries(data.kinds).map(([kind, label]) => (
-                <label key={kind} className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-2 text-sm hover:bg-[var(--panel)]">
+                <label key={kind} className="flex cursor-pointer items-center gap-3 rounded-[8px] px-2 py-2 text-sm hover:bg-[var(--panel)]">
                   <input type="checkbox" checked={!data.off.includes(kind)} onChange={() => toggleKind(kind)} />
                   {label}
                 </label>

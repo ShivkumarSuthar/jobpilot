@@ -51,7 +51,7 @@ export function ScoreButton({
       title={small ? "Get the AI match score for this job" : undefined}
       className={
         small
-          ? "focus-ring rounded-full border border-dashed border-[var(--line)] px-2 py-0.5 text-[11.5px] font-semibold whitespace-nowrap text-[var(--muted)] hover:border-[var(--foreground)] hover:text-[var(--foreground)] disabled:opacity-60"
+          ? "focus-ring rounded-full border border-dashed border-[var(--line)] px-2 py-0.5 text-[12px] font-semibold whitespace-nowrap text-[var(--muted)] hover:border-[var(--foreground)] hover:text-[var(--foreground)] disabled:opacity-60"
           : `btn-press focus-ring rounded-[12px] px-4 py-[11px] text-[14px] font-bold whitespace-nowrap ${primary ? "btn-press-fill" : ""}`
       }
     >

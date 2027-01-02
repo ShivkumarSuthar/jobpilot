@@ -64,7 +64,7 @@ function buildFaq(b: ApiPricing, billingEnabled: boolean): Faq[] {
     },
     {
       q: "Which sites and forms does it work on?",
-      a: "LinkedIn (including Easy Apply), Naukri, Indeed, Greenhouse, Lever, Ashby, Recruitee, Workday, SuccessFactors, iCIMS, Taleo and company career pages. It also checks your own LinkedIn, Naukri, Instahyre or Foundit profile.",
+      a: "It scores and saves jobs on LinkedIn, Naukri, Indeed and company career pages. It fills forms on LinkedIn Easy Apply, Indeed, Greenhouse, Lever, Workday, Zoho Recruit, Keka and other company career pages. Naukri applies with the resume on your Naukri profile, so there it helps you put your tailored PDF on that profile. It also checks your own LinkedIn, Naukri, Instahyre or Foundit profile.",
     },
     {
       q: "Does it ask for my LinkedIn or Naukri password?",
@@ -96,7 +96,7 @@ function buildFaq(b: ApiPricing, billingEnabled: boolean): Faq[] {
     },
     {
       q: "What browsers are supported?",
-      a: "Google Chrome 120+, Microsoft Edge and Brave on desktop. Once installed, sign in once with Google, LinkedIn, GitHub or email and it stays synced.",
+      a: "Google Chrome 120+, Microsoft Edge and Brave on desktop. Once installed, sign in once with Google or email and it stays synced.",
     },
   ];
 }
@@ -113,7 +113,7 @@ const FREE_TOOLS: { href: string; label: string }[] = [
 
 function ChromeButton({ children = "Add to Chrome — it’s free", className = "" }: { children?: ReactNode; className?: string }) {
   // Extensions don't install on phones: there the main button starts the web app instead.
-  const look = "focus-ring items-center justify-center gap-2.5 rounded-[12px] bg-[var(--green)] px-6 py-[15px] text-[16px] font-semibold text-white transition hover:bg-[var(--green-hover)] sm:text-[17px]";
+  const look = "focus-ring items-center justify-center gap-2.5 rounded-[12px] bg-[var(--green)] px-6 py-[15px] text-[16px] font-semibold text-white transition hover:bg-[var(--green-hover)] sm:text-[16px]";
   return (
     <>
     <Link href="/signup" className={`${look} inline-flex lg:hidden ${className}`}>
@@ -160,7 +160,6 @@ const STEPS: { n: string; t: string; b: string; tag: (r: Record<string, number>)
 type FeatureItem = {
   icon: ReactNode;
   badge: string;
-  tone: "free" | "paid";
   title: string;
   body: string;
 };
@@ -170,84 +169,72 @@ function buildFeatures(r: Record<string, number>, runHour: number): FeatureItem[
     {
       icon: <Radar className="h-5 w-5" aria-hidden="true" />,
       badge: `${sparks(r.score ?? 1)}`,
-      tone: "paid",
       title: "See if the job fits you",
       body: "Get a clear 0–100 match score plus the skills you already have and the ones you're missing before you spend time applying.",
     },
     {
       icon: <ShieldAlert className="h-5 w-5" aria-hidden="true" />,
       badge: "Free",
-      tone: "free",
       title: "Spot fake or closed jobs",
       body: "Warns you about fee-asking scams, WhatsApp-only traps, and old listings that are already closed.",
     },
     {
       icon: <FilePenLine className="h-5 w-5" aria-hidden="true" />,
       badge: `${sparks(r.resume ?? 3)}`,
-      tone: "paid",
       title: "Tailor your resume per job",
       body: "Updates your resume wording for each role strictly from your real work — zero fake skills — with line-by-line editing and PDF export.",
     },
     {
       icon: <FileCheck2 className="h-5 w-5" aria-hidden="true" />,
       badge: "Free",
-      tone: "free",
       title: "Fill forms & attach PDF fast",
-      body: "Fills repetitive fields on LinkedIn Easy Apply, Naukri, Indeed, Workday, Greenhouse & Lever and attaches your resume PDF.",
+      body: "Fills repetitive fields on LinkedIn Easy Apply, Indeed, Workday, Greenhouse, Lever, Zoho Recruit & Keka and attaches your resume PDF.",
     },
     {
       icon: <Sparkles className="h-5 w-5" aria-hidden="true" />,
       badge: "Free",
-      tone: "free",
       title: "Reuse your previous answers",
       body: "Saves answers you wrote on past applications so you don't type the same details again (never saves passwords or IDs).",
     },
     {
       icon: <BriefcaseBusiness className="h-5 w-5" aria-hidden="true" />,
       badge: `${sparks(r.form_answer ?? 1)} / answer`,
-      tone: "paid",
       title: "Help with open questions",
       body: "Writes role-specific drafts for 'Why this company?' questions when you ask, leaving salary, visa and personal fields for you.",
     },
     {
       icon: <Users className="h-5 w-5" aria-hidden="true" />,
       badge: `${sparks(r.people ?? 3)}`,
-      tone: "paid",
       title: "Find who is hiring",
       body: "Shows recruiters, hiring managers, and alumni at the company along with verified work emails when available.",
     },
     {
       icon: <Mail className="h-5 w-5" aria-hidden="true" />,
       badge: `${sparks(r.email ?? 1)}`,
-      tone: "paid",
       title: "Write cold emails & cover letters",
       body: `Drafts a short recruiter email, LinkedIn invite note or ${sparks(r.cover_letter ?? 2)} cover letter you can send right from Gmail.`,
     },
     {
       icon: <CalendarClock className="h-5 w-5" aria-hidden="true" />,
       badge: "Free",
-      tone: "free",
       title: "Fresh jobs picked for you daily",
-      body: `Matching India and remote jobs appear in your Daily jobs tab every morning by ${clock(runHour)}, filtered by your skills and city. Pick the hour your list is ready.`,
+      body: `Matching India and remote jobs are on the extension's Home every morning by ${clock(runHour)}, filtered by your skills and city. Pick the hour your list is ready.`,
     },
     {
       icon: <UserCheck className="h-5 w-5" aria-hidden="true" />,
       badge: "Free",
-      tone: "free",
       title: "Fix your LinkedIn & Naukri profile",
       body: "Checks your own profile against real job openings and suggests better headlines and keywords from your resume.",
     },
     {
       icon: <Tag className="h-5 w-5" aria-hidden="true" />,
       badge: "Free",
-      tone: "free",
-      title: "New / Seen badges on job lists",
-      body: "Marks jobs on LinkedIn, Naukri and Indeed search pages as New or Seen so you never waste time opening the same post twice.",
+      title: "Remembers the jobs you saved",
+      body: "Open a job you saved earlier and its score, tailored resume and stage come back, so you never start over on the same post.",
     },
     {
       icon: <ScanSearch className="h-5 w-5" aria-hidden="true" />,
       badge: "Free",
-      tone: "free",
       title: "Track every application & follow-up",
       body: "Automatically saves where you applied and which resume you sent, and reminds you when it is time to follow up.",
     },
@@ -300,18 +287,18 @@ export default async function ChromeExtensionPage() {
             aria-hidden="true"
             className="pointer-events-none absolute top-0 left-1/2 -z-10 h-[360px] w-[min(92vw,760px)] -translate-x-1/2 rounded-full bg-[radial-gradient(ellipse_at_center,var(--mint)_0%,transparent_70%)] opacity-80 blur-2xl"
           />
-          <p className="anim-enter inline-flex items-center gap-2 rounded-full border border-[var(--line)] bg-[var(--surface)] px-3.5 py-1.5 text-[13px] font-semibold text-[var(--green)] shadow-xs sm:text-[13.5px]">
+          <p className="anim-enter inline-flex items-center gap-2 rounded-full border border-[var(--line)] bg-[var(--surface)] px-3.5 py-1.5 text-[13px] font-semibold text-[var(--green)] shadow-xs sm:text-[14px]">
             <span className="h-2 w-2 rounded-full bg-[var(--green)]" aria-hidden="true" />
             Chrome Extension · Free to install
           </p>
           <h1 className="anim-enter mx-auto mt-6 max-w-[920px] text-[clamp(32px,8.5vw,50px)] leading-[1.06] font-bold tracking-[-0.04em] text-balance sm:text-[clamp(46px,5.6vw,74px)] sm:leading-[1.03]">
             {/* The search phrase sits inside the H1 (what Google reads as the page's topic); the slogan stays the big line. */}
-            <span className="mb-3 block text-[15px] leading-snug font-semibold tracking-normal text-[var(--muted)] sm:text-[17px]">
+            <span className="mb-3 block text-[15px] leading-snug font-semibold tracking-normal text-[var(--muted)] sm:text-[16px]">
               AI-powered resume tailor and job application autofill for Chrome
             </span>
             Stop applying blindly. Make yourself shortlist-ready first.
           </h1>
-          <p className="anim-enter anim-enter-delay-1 mx-auto mt-5 max-w-[660px] text-[17px] leading-[1.6] text-pretty text-body sm:text-[19.5px]">
+          <p className="anim-enter anim-enter-delay-1 mx-auto mt-5 max-w-[660px] text-[16px] leading-[1.6] text-pretty text-body sm:text-[20px]">
             Open any job on LinkedIn, Naukri, Indeed or a company site. ApplyAlter shows how well you fit, warns about fake
             posts, tailors your resume from your real experience, finds who is hiring and fills the form with your PDF.{" "}
             <span className="font-semibold text-[var(--foreground)]">AI helps, you check everything and press Submit.</span>
@@ -321,7 +308,7 @@ export default async function ChromeExtensionPage() {
             <SendToComputer className="w-full sm:w-auto" />
             <a
               href="#demo"
-              className="focus-ring inline-flex min-h-[52px] items-center justify-center rounded-[14px] border border-[var(--line)] bg-[var(--surface)] px-5 py-3 text-[15.5px] font-semibold text-[var(--foreground)] transition hover:border-[var(--border-strong)]"
+              className="focus-ring inline-flex min-h-[52px] items-center justify-center rounded-[16px] border border-[var(--line)] bg-[var(--surface)] px-5 py-3 text-[16px] font-semibold text-[var(--foreground)] transition hover:border-[var(--border-strong)]"
             >
               See it in action ↓
             </a>
@@ -347,7 +334,7 @@ export default async function ChromeExtensionPage() {
         >
           <div className="anim-enter anim-enter-delay-2">
             {DEMO_VIDEO ? (
-              <div className="overflow-hidden rounded-[22px] border border-[var(--line)] bg-[var(--surface)] shadow-[0_30px_80px_-30px_rgba(0,0,0,0.35)]">
+              <div className="overflow-hidden rounded-[20px] border border-[var(--line)] bg-[var(--surface)] shadow-[0_30px_80px_-30px_rgba(0,0,0,0.35)]">
                 <div className="relative aspect-video w-full bg-[var(--deep)]">
                   <video
                     className="absolute inset-0 h-full w-full object-cover"
@@ -372,12 +359,12 @@ export default async function ChromeExtensionPage() {
         <section id="features" aria-labelledby="features-title" className="scroll-mt-20 bg-[var(--surface)] px-5 py-20 sm:px-8 sm:py-28">
           <div className="mx-auto max-w-[1240px]">
             <div data-reveal="" className="max-w-[740px]">
-              <p className="text-[12.5px] font-bold tracking-[0.14em] text-[var(--accent)] uppercase">
+              <p className="text-[13px] font-bold tracking-[0.14em] text-[var(--accent)] uppercase">
                 What ApplyAlter does for you
               </p>
               <h2
                 id="features-title"
-                className="mt-3 text-[34px] leading-[1.06] font-bold tracking-[-0.04em] text-balance sm:text-[52px] sm:leading-[1.02]"
+                className="mt-3 text-[32px] leading-[1.06] font-bold tracking-[-0.04em] text-balance sm:text-[52px] sm:leading-[1.02]"
               >
                 Everything you need, beside every job post.
               </h2>
@@ -392,24 +379,20 @@ export default async function ChromeExtensionPage() {
                 <article
                   key={f.title}
                   data-reveal=""
-                  className="card-hover flex flex-col rounded-[22px] border border-[var(--line)] bg-[var(--background)] p-6"
+                  className="card-hover flex flex-col rounded-[20px] border border-[var(--line)] bg-[var(--background)] p-6"
                 >
                   <div className="flex items-center justify-between gap-3">
                     <span className="flex h-10 w-10 items-center justify-center rounded-[12px] bg-[var(--surface)] text-[var(--accent)] shadow-[0_0_0_1px_var(--line)]">
                       {f.icon}
                     </span>
                     <span
-                      className={`rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${
-                        f.tone === "free"
-                          ? "bg-[var(--success-soft)] text-[var(--success)]"
-                          : "bg-[var(--accent-soft)] text-[var(--accent)]"
-                      }`}
+                      className="rounded-full border border-[var(--line)] bg-[var(--surface)] px-2.5 py-0.5 text-[12px] font-semibold text-[var(--muted)]"
                     >
                       {f.badge}
                     </span>
                   </div>
-                  <h3 className="mt-5 text-[18px] font-bold tracking-[-0.02em]">{f.title}</h3>
-                  <p className="mt-2 text-[14.5px] leading-[1.6] text-body">{f.body}</p>
+                  <h3 className="mt-5 text-[20px] font-bold tracking-[-0.02em]">{f.title}</h3>
+                  <p className="mt-2 text-[15px] leading-[1.6] text-body">{f.body}</p>
                 </article>
               ))}
             </div>
@@ -420,20 +403,20 @@ export default async function ChromeExtensionPage() {
         <section id="how" aria-labelledby="how-title" className="scroll-mt-20 px-5 py-20 sm:px-8 sm:py-28">
           <div className="mx-auto max-w-[1240px]">
             <div data-reveal="" className="max-w-[760px]">
-              <p className="text-[12.5px] font-bold tracking-[0.14em] text-[var(--accent)] uppercase">How it works</p>
+              <p className="text-[13px] font-bold tracking-[0.14em] text-[var(--accent)] uppercase">How it works</p>
               <h2
                 id="how-title"
-                className="mt-3 text-[34px] leading-[1.06] font-bold tracking-[-0.04em] text-balance sm:text-[52px] sm:leading-[1.02]"
+                className="mt-3 text-[32px] leading-[1.06] font-bold tracking-[-0.04em] text-balance sm:text-[52px] sm:leading-[1.02]"
               >
                 Three simple steps from job post to apply.
               </h2>
             </div>
             <div className="mt-12 grid grid-cols-1 gap-4 md:grid-cols-3">
               {STEPS.map((s) => (
-                <div key={s.n} data-reveal="" className="card-hover flex flex-col rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-7 sm:p-8">
-                  <span className="text-[44px] leading-none font-light tracking-[-0.04em] text-[var(--accent)] tabular-nums">{s.n}</span>
-                  <h3 className="mt-6 text-[22px] font-bold tracking-[-0.02em]">{s.t}</h3>
-                  <p className="mt-2 flex-1 text-[15.5px] leading-[1.55] text-body">{s.b}</p>
+                <div key={s.n} data-reveal="" className="card-hover flex flex-col rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-7 sm:p-8">
+                  <span className="text-[40px] leading-none font-semibold tracking-[-0.04em] text-[var(--accent)] tabular-nums">{s.n}</span>
+                  <h3 className="mt-6 text-[24px] font-bold tracking-[-0.02em]">{s.t}</h3>
+                  <p className="mt-2 flex-1 text-[16px] leading-[1.55] text-body">{s.b}</p>
                   <p className="mt-5 text-[13px] font-semibold text-[var(--muted)]">{s.tag(r)}</p>
                 </div>
               ))}
@@ -447,7 +430,7 @@ export default async function ChromeExtensionPage() {
             <h2
               id="promise-title"
               data-reveal=""
-              className="text-[34px] leading-[1.06] font-bold tracking-[-0.04em] text-balance sm:text-[52px] sm:leading-[1.02]"
+              className="text-[32px] leading-[1.06] font-bold tracking-[-0.04em] text-balance sm:text-[52px] sm:leading-[1.02]"
             >
               Faster applications. Never fake ones.
             </h2>
@@ -458,8 +441,8 @@ export default async function ChromeExtensionPage() {
                 ["No passwords", "Reads the job from your own tab. Never asks for LinkedIn or Naukri logins."],
               ].map(([t, b]) => (
                 <li key={t} className="border-t border-white/20 pt-4">
-                  <p className="text-[17px] font-bold">{t}</p>
-                  <p className="mt-1.5 text-[14.5px] leading-[1.55] text-[var(--on-deep-muted)]">{b}</p>
+                  <p className="text-[16px] font-bold">{t}</p>
+                  <p className="mt-1.5 text-[15px] leading-[1.55] text-[var(--on-deep-muted)]">{b}</p>
                 </li>
               ))}
             </ul>
@@ -484,7 +467,7 @@ export default async function ChromeExtensionPage() {
             </div>
 
             <div data-reveal="" className="max-w-[720px]">
-              <h2 id="pricing-title" className="text-[34px] leading-[1.06] font-bold tracking-[-0.04em] text-balance sm:text-[52px] sm:leading-[1.02]">
+              <h2 id="pricing-title" className="text-[32px] leading-[1.06] font-bold tracking-[-0.04em] text-balance sm:text-[52px] sm:leading-[1.02]">
                 {billingEnabled ? "Free to start. Pay once. Nothing renews." : "Free to start. Packs coming soon."}
               </h2>
               <p className="mt-4 text-[16px] leading-[1.55] text-body">
@@ -494,13 +477,13 @@ export default async function ChromeExtensionPage() {
               </p>
             </div>
             <PaymentsClosedNote billing={billing} billingEnabled={billingEnabled} className="mt-6 max-w-[720px]" />
-            <p className="mt-6 text-[12.5px] font-semibold text-[var(--muted)] sm:hidden">Swipe plans →</p>
+            <p className="mt-6 text-[13px] font-semibold text-[var(--muted)] sm:hidden">Swipe plans →</p>
             <div className={`mt-2 flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2 sm:mt-10 sm:grid sm:grid-cols-2 sm:gap-4 sm:overflow-visible sm:pb-0 ${plans.length >= 4 ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
               {plans.map((p) => (
                 <div
                   key={p.name}
                   data-reveal=""
-                  className={`relative flex w-[78vw] max-w-[300px] shrink-0 snap-start flex-col rounded-[22px] p-6 sm:w-auto sm:max-w-none ${
+                  className={`relative flex w-[78vw] max-w-[300px] shrink-0 snap-start flex-col rounded-[20px] p-6 sm:w-auto sm:max-w-none ${
                     p.primary
                       ? "bg-[var(--deep)] text-white"
                       : p.popular
@@ -536,7 +519,7 @@ export default async function ChromeExtensionPage() {
               ))}
             </div>
             <CustomAmountStrip custom={custom} billingEnabled={billingEnabled} className="mt-4 bg-[var(--background)]" />
-            <p className="mt-4 text-[13.5px] text-[var(--muted)]">
+            <p className="mt-4 text-[14px] text-[var(--muted)]">
               A full application is {sparks(perApp)}: score {r.score ?? 1}, resume {r.resume ?? 3}, cover letter {r.cover_letter ?? 2},
               recruiter email {r.email ?? 1}. {STARTING_PRICE_NOTE}
               {billingEnabled && " Paid via Razorpay (UPI, card, netbanking)."} Spark packs are not refundable.
@@ -547,7 +530,7 @@ export default async function ChromeExtensionPage() {
                 <Link
                   key={t.href}
                   href={t.href}
-                  className="focus-ring rounded-full border border-[var(--line)] bg-[var(--background)] px-3 py-1.5 text-[13.5px] font-semibold transition hover:border-[var(--border-strong)]"
+                  className="focus-ring rounded-full border border-[var(--line)] bg-[var(--background)] px-3 py-1.5 text-[14px] font-semibold transition hover:border-[var(--border-strong)]"
                 >
                   {t.label}
                 </Link>
@@ -603,12 +586,12 @@ export default async function ChromeExtensionPage() {
           <div className="mx-auto max-w-[1240px]">
             <div data-reveal="" className="flex flex-wrap items-end justify-between gap-4">
               <div>
-                <p className="text-[12.5px] font-bold tracking-[0.14em] text-[var(--accent)] uppercase">FAQ</p>
-                <h2 className="mt-2 text-[32px] leading-[1.08] font-bold tracking-[-0.035em] sm:text-[44px]">
+                <p className="text-[13px] font-bold tracking-[0.14em] text-[var(--accent)] uppercase">FAQ</p>
+                <h2 className="mt-2 text-[32px] leading-[1.08] font-bold tracking-[-0.035em] sm:text-[40px]">
                   Common questions
                 </h2>
               </div>
-              <p className="text-[15.5px] text-body">
+              <p className="text-[16px] text-body">
                 More in the{" "}
                 <Link href="/how-it-works" className="font-semibold underline underline-offset-4">
                   how it works guide
@@ -626,18 +609,18 @@ export default async function ChromeExtensionPage() {
                   key={item.q}
                   data-reveal=""
                   open={i < 2}
-                  className="group rounded-[18px] border border-[var(--line)] bg-[var(--surface)] px-6 py-1"
+                  className="group rounded-[16px] border border-[var(--line)] bg-[var(--surface)] px-6 py-1"
                 >
                   <summary className="focus-ring flex cursor-pointer list-none items-center justify-between gap-4 py-4 [&::-webkit-details-marker]:hidden">
-                    <h3 className="text-[16px] font-bold sm:text-[17px]">{item.q}</h3>
+                    <h3 className="text-[16px] font-bold sm:text-[16px]">{item.q}</h3>
                     <span
                       aria-hidden="true"
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--line)] text-[17px] leading-none transition group-open:rotate-45"
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--line)] text-[16px] leading-none transition group-open:rotate-45"
                     >
                       +
                     </span>
                   </summary>
-                  <p className="pb-5 pr-6 text-[14.5px] leading-[1.65] text-body">{item.a}</p>
+                  <p className="pb-5 pr-6 text-[15px] leading-[1.65] text-body">{item.a}</p>
                 </details>
               ))}
             </div>
@@ -650,7 +633,7 @@ export default async function ChromeExtensionPage() {
             <h2 className="text-[clamp(36px,9vw,48px)] leading-[1.04] font-bold tracking-[-0.045em] text-balance sm:text-[clamp(48px,6vw,78px)] sm:leading-[1.0]">
               Apply less. Get noticed more.
             </h2>
-            <p className="mx-auto mt-5 max-w-[580px] text-[17px] leading-[1.6] text-[var(--on-deep-muted)]">
+            <p className="mx-auto mt-5 max-w-[580px] text-[16px] leading-[1.6] text-[var(--on-deep-muted)]">
               Install the free Chrome extension, sign in once, and let ApplyAlter help you match, tailor, and apply
               with confidence.
             </p>
@@ -659,7 +642,7 @@ export default async function ChromeExtensionPage() {
               <SendToComputer className="w-full sm:w-auto" />
               <Link
                 href="#demo"
-                className="focus-ring inline-flex w-full items-center justify-center rounded-[12px] border border-white/25 px-6 py-[15px] text-[16px] font-semibold text-white transition hover:bg-white/10 sm:w-auto sm:text-[17px]"
+                className="focus-ring inline-flex w-full items-center justify-center rounded-[12px] border border-white/25 px-6 py-[15px] text-[16px] font-semibold text-white transition hover:bg-white/10 sm:w-auto sm:text-[16px]"
               >
                 How the extension works
               </Link>

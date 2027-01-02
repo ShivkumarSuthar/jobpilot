@@ -80,7 +80,7 @@ export default async function TalentPublicPage({ params }: { params: Promise<{ s
     t.open_to.length > 0 && ["Open to", t.open_to.join(", ")],
     t.notice && ["Availability", t.notice],
   ].filter(Boolean) as [string, string][];
-  const card = "rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-5 sm:rounded-[22px] sm:p-6";
+  const card = "rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-5 sm:rounded-[20px] sm:p-6";
 
   return (
     <>
@@ -88,12 +88,12 @@ export default async function TalentPublicPage({ params }: { params: Promise<{ s
       <PublicHeader />
       <main className="mx-auto w-full max-w-[860px] space-y-4 px-4 py-8 sm:px-6 sm:py-12">
         <section
-          className="rounded-[22px] border border-[var(--line)] p-5 sm:p-7"
+          className="rounded-[20px] border border-[var(--line)] p-5 sm:p-7"
           style={{ background: "linear-gradient(140deg, var(--mint) 0%, var(--surface) 70%)" }}
         >
           <p className="text-[14px] text-[var(--muted)]">Talent profile</p>
-          <h1 className="mt-1 text-[30px] leading-[1.1] font-semibold tracking-[-0.03em] sm:text-[38px]">{t.name}</h1>
-          {t.role && <p className="mt-2 text-[18px] font-semibold sm:text-[20px]">{t.role}</p>}
+          <h1 className="mt-1 text-[32px] leading-[1.1] font-semibold tracking-[-0.03em] sm:text-[40px]">{t.name}</h1>
+          {t.role && <p className="mt-2 text-[20px] font-semibold sm:text-[20px]">{t.role}</p>}
           {facts.length > 0 && (
             <dl className="mt-4 grid gap-x-6 gap-y-2 text-[14px] sm:grid-cols-2">
               {facts.map(([k, v]) => (
@@ -125,7 +125,7 @@ export default async function TalentPublicPage({ params }: { params: Promise<{ s
                     </li>
                   ))}
                 </ul>
-                <p className="mt-2 text-[12.5px] text-[var(--muted)]">Skills shown are ones {first}&apos;s resume backs up.</p>
+                <p className="mt-2 text-[13px] text-[var(--muted)]">Skills shown are ones {first}&apos;s resume backs up.</p>
               </>
             )}
           </section>
@@ -133,7 +133,7 @@ export default async function TalentPublicPage({ params }: { params: Promise<{ s
 
         {t.projects.length > 0 && (
           <section className={card}>
-            <h2 className="text-[17px] font-semibold">Proof of work</h2>
+            <h2 className="text-[16px] font-semibold">Proof of work</h2>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
               {t.projects.map((p, i) => (
                 <article key={i} className="rounded-[16px] border border-[var(--line)] p-4">
@@ -157,7 +157,7 @@ export default async function TalentPublicPage({ params }: { params: Promise<{ s
 
         {t.github && t.github.repos.length > 0 && (
           <section className={card}>
-            <h2 className="flex items-center gap-2 text-[17px] font-semibold">
+            <h2 className="flex items-center gap-2 text-[16px] font-semibold">
               <Github className="h-4 w-4" aria-hidden="true" /> On GitHub
             </h2>
             <p className="mt-1 text-[13px] text-[var(--muted)]">
@@ -202,7 +202,7 @@ export default async function TalentPublicPage({ params }: { params: Promise<{ s
         )}
 
         <section id="contact" className={`${card} scroll-mt-24`}>
-          <h2 className="text-[17px] font-semibold">Hiring? Message {first}</h2>
+          <h2 className="text-[16px] font-semibold">Hiring? Message {first}</h2>
           <div className="mt-3">
             <TalentContactForm slug={t.slug} firstName={first} />
           </div>

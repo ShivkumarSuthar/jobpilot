@@ -218,7 +218,7 @@ export function Select({ value, onChange, children, className = "", style, disab
                   onMouseEnter={() => !o.disabled && setActive(i)}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => pick(o)}
-                  className={`flex min-h-9 cursor-pointer items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 whitespace-nowrap ${
+                  className={`flex min-h-9 cursor-pointer items-center justify-between gap-3 rounded-[8px] px-2.5 py-1.5 whitespace-nowrap ${
                     o.disabled ? "cursor-not-allowed opacity-45" : ""
                   } ${i === active && !o.disabled ? "bg-[var(--mint)]" : ""} ${isSel ? "font-semibold" : "font-medium"}`}
                 >

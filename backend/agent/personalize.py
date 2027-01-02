@@ -16,13 +16,11 @@ import copy
 import re
 from collections import Counter
 
-from . import skills as S
+from . import roles as R, skills as S
 
 MAX_SKILLS = 15
 
-# Words that put a job title in each role family. The generic words let "Software Engineer" through; the
-# skill check and the AI score then decide.
-GENERIC_TITLES = ["software engineer", "software developer", "sde", "developer", "engineer"]
+# Words that put a job title in each role family (alert emails, agent/alerts.py). The search's own words: agent/roles.py.
 ROLE_TITLES = {
     "frontend": ["frontend", "front-end", "front end", "ui developer", "ui engineer", "web developer"],
     "backend": ["backend", "back-end", "back end", "api developer"],
@@ -32,8 +30,6 @@ ROLE_TITLES = {
              "analytics"],
     "devops": ["devops", "sre", "site reliability", "platform engineer", "cloud engineer"],
 }
-# Skills that name a stack worth putting in the title words and search keywords.
-_TITLE_WORTHY = {"frontend", "backend", "mobile", "data", "language"}
 
 
 def _search_term(skill: str) -> str:
@@ -71,6 +67,10 @@ def role_of(found: set[str], counts: Counter) -> str | None:
     return None
 
 
+def _is_tech(area: str) -> bool:
+    return R.BY_KEY[area].software or area in ("data analyst", "data science", "data engineering", "devops", "qa", "security")
+
+
 def may_personalize(cfg: dict) -> bool:
     return not (cfg.get("meta") or {}).get("search_reviewed")
 
@@ -78,7 +78,11 @@ def may_personalize(cfg: dict) -> bool:
 def from_resume(cfg: dict, resume: str) -> tuple[dict, dict | None]:
     """(new settings, summary of what changed) - or (cfg, None) when the resume says too little."""
     found = S.extract(resume or "")
-    if len(found) < 3:
+    titles = R.suggest(resume or "")
+    # Work outside software (accounts, nursing, sales...): the skills list knows none of its words, the roles table does.
+    own_work = bool(titles["areas"]) and not _is_tech(titles["areas"][0])
+    words = R.work_skills(resume or "", titles["areas"]) if titles["areas"] else []
+    if len(found) < 3 and len(words) < 3:
         return cfg, None
     counts = _counts(resume, found)
     ranked = sorted(found, key=lambda s: (-counts[s], s))
@@ -86,19 +90,13 @@ def from_resume(cfg: dict, resume: str) -> tuple[dict, dict | None]:
 
     new = copy.deepcopy(cfg)
     s, profile = new["search"], new["profile"]
-    s["skills"] = list(dict.fromkeys(_search_term(k) for k in ranked))[:MAX_SKILLS]
+    known = [_search_term(k) for k in ranked]
+    s["skills"] = list(dict.fromkeys([*words, *known] if own_work else [*known, *words]))[:MAX_SKILLS]
 
-    stack_terms = [_search_term(k) for k in ranked if S.category(k) in _TITLE_WORTHY][:3]
-    if role:
-        role_word = "data" if role == "data" else role
-        keywords = ([stack_terms[0]] if stack_terms and role != "data" else []) + [role_word]
-        if role == "data":
-            keywords = ["data engineer", "data analyst"] if "Spark" in found or "Airflow" in found else ["data analyst", "data scientist"]
-        s["keywords"] = list(dict.fromkeys(keywords))
-        titles = ROLE_TITLES[role] + (ROLE_TITLES["full stack"] if role in ("frontend", "backend") else [])
-        if role == "full stack":
-            titles += ROLE_TITLES["frontend"] + ROLE_TITLES["backend"]
-        s["title_must_include"] = list(dict.fromkeys([*titles, *stack_terms, *GENERIC_TITLES]))
+    if titles["roles"]:
+        # Every name employers use for this work, so the search brings the most jobs that fit (user, 2027-01-02).
+        s["keywords"] = titles["roles"]
+        s["title_must_include"] = R.title_words(titles["roles"])
     elif not s.get("keywords"):
         # No clear tech role (e.g. analyst, marketing): search by the resume's strongest skills rather than leave
         # the search empty; the user can rename it in Settings.
@@ -116,7 +114,8 @@ def from_resume(cfg: dict, resume: str) -> tuple[dict, dict | None]:
 
     new["meta"] = {**(new.get("meta") if isinstance(new.get("meta"), dict) else {}), "from_resume": True}
     return new, {
-        "role": role,
+        "role": titles["areas"][0] if titles["areas"] else role,
+        "more_roles": titles["more"],
         "skills": s["skills"],
         "keywords": s["keywords"],
         "experience_years": profile["experience_years"] if filled_years else None,

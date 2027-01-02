@@ -103,7 +103,7 @@ export function FakeJobChecker() {
 
       {result && look && (
         <div id="result" className="scroll-mt-6 space-y-4">
-          <div className={`rounded-[22px] border p-5 ${look.cls}`}>
+          <div className={`rounded-[20px] border p-5 ${look.cls}`}>
             <p className="flex items-center gap-2 text-lg font-bold">
               <look.icon className="h-5 w-5" aria-hidden /> {look.label}
             </p>

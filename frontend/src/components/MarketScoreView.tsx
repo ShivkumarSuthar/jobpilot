@@ -54,7 +54,7 @@ export function MarketScoreView({ s, extra }: { s: MarketScore; extra?: ReactNod
                 fit your resume today (you cover 60%+ of what they ask for).
               </p>
             ) : (
-              <p className="mt-3 rounded-xl border-2 border-dashed border-foreground p-3 text-sm">
+              <p className="mt-3 rounded-[12px] bg-surface-2 p-3 text-sm">
                 <b>Not enough matching jobs yet</b> ({m.n} found) to judge your skills against the market honestly, so
                 that part isn&apos;t scored. The rest of the score still applies. More jobs arrive with every daily search.
               </p>
@@ -224,7 +224,7 @@ export function MarketScoreView({ s, extra }: { s: MarketScore; extra?: ReactNod
                       }`}
                       style={{ height: `${Math.max(10, Math.round(h.total * 0.88))}px` }}
                     />
-                    <span className="max-w-full truncate text-[10px] text-muted">{label}</span>
+                    <span className="max-w-full truncate text-[11px] text-muted">{label}</span>
                   </div>
                 );
               })}

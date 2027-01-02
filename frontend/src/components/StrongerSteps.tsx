@@ -74,11 +74,11 @@ export function StrongerSteps({
 
   if (!qs || !qs.length) {
     return (
-      <section className="rounded-[18px] border border-[var(--line)] bg-[var(--surface)] px-4 py-3.5">
+      <section className="rounded-[16px] border border-[var(--line)] bg-[var(--surface)] px-4 py-3.5">
         <div className="flex flex-wrap items-center gap-3">
           <div className="min-w-0 flex-1">
-            <p className="text-[14.5px] font-semibold">Make it stronger</p>
-            <p className="text-[12.5px] text-[var(--muted)]">
+            <p className="text-[15px] font-semibold">Make it stronger</p>
+            <p className="text-[13px] text-[var(--muted)]">
               A few quick questions about what you really did: what you owned, how many used it, what you fixed. Tap what&apos;s true, we write the line.
             </p>
           </div>
@@ -127,22 +127,22 @@ export function StrongerSteps({
 
   const head = (
     <div className="flex items-center gap-2">
-      <b className="text-[14.5px]">Make it stronger</b>
-      {ready.length > 0 && <span className="ml-auto text-[12.5px] font-semibold text-success">{ready.length} line{ready.length > 1 ? "s" : ""} stronger</span>}
+      <b className="text-[15px]">Make it stronger</b>
+      {ready.length > 0 && <span className="ml-auto text-[13px] font-semibold text-success">{ready.length} line{ready.length > 1 ? "s" : ""} stronger</span>}
     </div>
   );
 
   if (end) {
     return (
-      <section className="rounded-[18px] border border-[var(--line)] bg-[var(--surface)] px-4 py-3.5">
+      <section className="rounded-[16px] border border-[var(--line)] bg-[var(--surface)] px-4 py-3.5">
         {head}
         {bars}
         <p className="mt-3 text-[16px] font-semibold">Your stronger lines</p>
         {ready.length ? (
           <div className="mt-2 flex flex-col gap-2">
             {ready.map((r, k) => (
-              <div key={k} className="border-l-[3px] border-success py-0.5 pl-2.5 text-[13.5px]">
-                <span className="block text-[10.5px] font-bold tracking-[0.05em] text-success uppercase">{r.job.split(" ·")[0]}</span>
+              <div key={k} className="border-l-[3px] border-success py-0.5 pl-2.5 text-[14px]">
+                <span className="block text-[11px] font-bold tracking-[0.05em] text-success uppercase">{r.job.split(" ·")[0]}</span>
                 {r.line}
               </div>
             ))}
@@ -154,7 +154,7 @@ export function StrongerSteps({
           value={extra}
           onChange={(e) => setExtra(e.target.value)}
           placeholder="Anything else to add? (optional)"
-          className="focus-ring mt-3 h-9 w-full rounded-[10px] border-[1.5px] border-[var(--line)] bg-[var(--background)] px-3 text-[13px]"
+          className="focus-ring mt-3 h-9 w-full rounded-[12px] border-[1.5px] border-[var(--line)] bg-[var(--background)] px-3 text-[13px]"
         />
         <div className="mt-3 flex items-center gap-2">
           <button type="button" className="text-[13px] text-[var(--muted)] hover:underline" onClick={() => setEnd(false)}>
@@ -197,15 +197,15 @@ export function StrongerSteps({
   const mainLabel = a.picks.map((p) => (p === OWN ? a.own.trim() : p === NS ? "Not sure" : p)).filter(Boolean).join(", ");
 
   return (
-    <section className="rounded-[18px] border border-[var(--line)] bg-[var(--surface)] px-4 py-3.5">
+    <section className="rounded-[16px] border border-[var(--line)] bg-[var(--surface)] px-4 py-3.5">
       {head}
       {bars}
-      <p className="mt-3 text-[11.5px] font-bold tracking-[0.05em] text-[var(--muted)] uppercase">
+      <p className="mt-3 text-[12px] font-bold tracking-[0.05em] text-[var(--muted)] uppercase">
         {q.job} · {i + 1} of {n}
       </p>
       <p className="mt-0.5 text-[16px] leading-[1.35] font-semibold">{q.q}</p>
       {(q.why || q.tip) && (
-        <p className="mt-1.5 rounded-[10px] bg-[var(--panel)] px-2.5 py-1.5 text-[12.5px] text-[var(--muted)]">
+        <p className="mt-1.5 rounded-[12px] bg-[var(--panel)] px-2.5 py-1.5 text-[13px] text-[var(--muted)]">
           {q.why && (
             <>
               <b className="text-[var(--foreground)]">Why we ask:</b> {q.why}
@@ -220,7 +220,7 @@ export function StrongerSteps({
         </p>
       )}
 
-      <div className="mt-3 overflow-hidden rounded-[14px] border border-[var(--line)]">
+      <div className="mt-3 overflow-hidden rounded-[16px] border border-[var(--line)]">
         {fOpen ? (
           <Section n={1} state="done" title={q.q} value={mainLabel} onOpen={() => setOpen("m")} />
         ) : (
@@ -264,8 +264,8 @@ export function StrongerSteps({
       </div>
 
       {preview.length > 0 && (
-        <div className="mt-3 border-l-[3px] border-success py-0.5 pl-2.5 text-[13.5px]">
-          <span className="block text-[10.5px] font-bold tracking-[0.05em] text-success">WE&apos;LL WRITE</span>
+        <div className="mt-3 border-l-[3px] border-success py-0.5 pl-2.5 text-[14px]">
+          <span className="block text-[11px] font-bold tracking-[0.05em] text-success">WE&apos;LL WRITE</span>
           {preview.map((l, k) => (
             <span key={k} className="block">
               {l}
@@ -316,7 +316,7 @@ function Section({
         {title}
         {value && <span className="block truncate text-[13px] font-normal text-[var(--muted)]">{value}</span>}
       </span>
-      {onOpen && <span className="text-[12.5px] text-[var(--muted)] underline underline-offset-[3px]">Change</span>}
+      {onOpen && <span className="text-[13px] text-[var(--muted)] underline underline-offset-[3px]">Change</span>}
     </>
   );
   return (
@@ -354,7 +354,7 @@ function Opt({
       role={square ? "checkbox" : "radio"}
       aria-checked={on}
       onClick={onClick}
-      className={`focus-ring flex items-center gap-2.5 rounded-[11px] border-[1.5px] px-3 py-2 text-left text-[13.5px] transition-colors ${
+      className={`focus-ring flex items-center gap-2.5 rounded-[12px] border-[1.5px] px-3 py-2 text-left text-[14px] transition-colors ${
         on ? "border-[var(--ink)] bg-[var(--panel)]" : `border-[var(--line)] bg-[var(--background)] hover:border-[var(--muted)] ${dashed ? "border-dashed text-[var(--muted)]" : ""}`
       }`}
     >
@@ -380,7 +380,7 @@ function OwnInput({ value, placeholder, onChange }: { value: string; placeholder
       maxLength={160}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
-      className="focus-ring h-9 w-full rounded-[10px] border-[1.5px] border-[var(--ink)] bg-[var(--background)] px-3 text-[13.5px]"
+      className="focus-ring h-9 w-full rounded-[12px] border-[1.5px] border-[var(--ink)] bg-[var(--background)] px-3 text-[14px]"
     />
   );
 }

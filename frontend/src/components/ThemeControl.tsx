@@ -31,7 +31,7 @@ export function ThemeToggleButton({
       onClick={(e) => toggle(e)}
       title={label}
       aria-label={label}
-      className={`focus-ring inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[var(--line)] bg-transparent text-foreground transition hover:bg-surface-2 active:scale-95 ${className}`}
+      className={`focus-ring inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-[12px] border border-[var(--line)] bg-transparent text-foreground transition hover:bg-surface-2 active:scale-95 ${className}`}
     >
       <Sun className={`theme-show-dark theme-icon-pop ${iconCls}`} aria-hidden />
       <Moon className={`theme-show-light theme-icon-pop ${iconCls}`} aria-hidden />
@@ -127,14 +127,14 @@ export function ThemePreferenceCard() {
               role="radio"
               aria-checked={active}
               onClick={(e) => setPreference(id, e)}
-              className={`focus-ring flex items-center gap-3 rounded-xl px-4 py-3 text-left transition ${
+              className={`focus-ring flex items-center gap-3 rounded-[12px] px-4 py-3 text-left transition ${
                 active
                   ? "btn-press btn-press-sm bg-surface font-semibold"
                   : "border border-border bg-surface-2/50 text-muted hover:border-foreground/40 hover:text-foreground"
               }`}
             >
               <span
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] ${
                   active ? "bg-foreground text-background" : "bg-surface text-foreground"
                 }`}
               >

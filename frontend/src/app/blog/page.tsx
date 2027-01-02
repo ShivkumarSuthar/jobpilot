@@ -4,10 +4,11 @@ import Link from "next/link";
 import { BlogCard } from "@/components/BlogCard";
 import { BreadcrumbJsonLd } from "@/components/JsonLd";
 import { PublicHeader } from "@/components/PublicHeader";
+import { buttonClass, EmptyState } from "@/components/ui";
 import { SiteFooter } from "@/components/SiteFooter";
 import { buildRouteMetadata, fetchPublicBlogPage } from "@/lib/seo";
 
-export const revalidate = 60;
+export const revalidate = 86400;
 
 const PER_PAGE = 6;
 
@@ -68,7 +69,9 @@ export default async function BlogIndexPage({
           </Link>
         </div>
 
-        {/* topic on the left (scrolls sideways on a phone), order on the right */}
+        {/* no filters around an empty blog; an empty topic keeps them, they are the way out */}
+        {(posts.length > 0 || topic || topics.length > 0) && (
+        /* topic on the left (scrolls sideways on a phone), order on the right */
         <div className="mt-8 flex flex-col gap-3 border-b border-border pb-5 sm:flex-row sm:items-center sm:justify-between">
           <nav aria-label="Topics" className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0 sm:pb-0">
             <Link href={blogHref("", sort, 1)} className={pill(!topic)}>
@@ -93,11 +96,22 @@ export default async function BlogIndexPage({
             ))}
           </div>
         </div>
+        )}
 
         {posts.length === 0 ? (
-          <p className="py-20 text-center text-muted">
-            {data ? "No articles here yet." : "Couldn't load articles. Please try again in a minute."}
-          </p>
+          <div className="py-16">
+            <EmptyState
+              bare
+              title={data ? (topic ? "No articles on this topic yet" : "The first articles are on their way") : "Couldn't load the articles"}
+              action={
+                <Link className={buttonClass("primary", "lg")} href={data ? (topic ? blogHref("", sort, 1) : "/resume-score") : "/blog"}>
+                  {data ? (topic ? "See all articles" : "Check my resume") : "Try again"}
+                </Link>
+              }
+            >
+              {data ? (topic ? "Have a look at the other ones." : "Until then, see how your resume does against real job posts. It's free.") : "Please try again in a minute."}
+            </EmptyState>
+          </div>
         ) : (
           <div className="mt-8 grid gap-x-8 gap-y-12 sm:grid-cols-2 lg:grid-cols-3">
             {posts.map((p) => (
@@ -109,7 +123,7 @@ export default async function BlogIndexPage({
         {pages > 1 && (
           <nav aria-label="Pages" className="mt-14 flex items-center justify-center gap-1.5 text-sm">
             {current > 1 ? (
-              <Link href={blogHref(topic, sort, current - 1)} className="inline-flex h-9 items-center gap-1 rounded-lg border border-border px-3 font-medium hover:bg-surface-2">
+              <Link href={blogHref(topic, sort, current - 1)} className="inline-flex h-9 items-center gap-1 rounded-[8px] border border-border px-3 font-medium hover:bg-surface-2">
                 <ChevronLeft className="h-4 w-4" /> Previous
               </Link>
             ) : null}
@@ -121,7 +135,7 @@ export default async function BlogIndexPage({
                   <Link
                     href={blogHref(topic, sort, n)}
                     aria-current={n === current ? "page" : undefined}
-                    className={`inline-flex h-9 min-w-9 items-center justify-center rounded-lg px-2 font-medium tabular-nums ${
+                    className={`inline-flex h-9 min-w-9 items-center justify-center rounded-[8px] px-2 font-medium tabular-nums ${
                       n === current ? "bg-foreground text-background" : "hover:bg-surface-2"
                     }`}
                   >
@@ -130,7 +144,7 @@ export default async function BlogIndexPage({
                 </span>
               ))}
             {current < pages ? (
-              <Link href={blogHref(topic, sort, current + 1)} className="inline-flex h-9 items-center gap-1 rounded-lg border border-border px-3 font-medium hover:bg-surface-2">
+              <Link href={blogHref(topic, sort, current + 1)} className="inline-flex h-9 items-center gap-1 rounded-[8px] border border-border px-3 font-medium hover:bg-surface-2">
                 Next <ChevronRight className="h-4 w-4" />
               </Link>
             ) : null}

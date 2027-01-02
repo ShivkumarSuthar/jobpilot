@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Url } from "@/components/Url";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { api } from "@/lib/api";
@@ -14,7 +15,7 @@ export function useLegalInfo(): Info {
   return useContext(InfoCtx);
 }
 
-/** Who runs the site, as set by the admin. Honest placeholder text when it isn't set yet. */
+/** Who runs the site, as set by the admin (Admin -> Website -> Contact & Team). */
 export function Operator() {
   const { operator_name } = useContext(InfoCtx);
   return <b>{operator_name || "the operator of this website"}</b>;
@@ -27,7 +28,9 @@ export function Contact() {
       <Url text={contact_email} />
     </a>
   ) : (
-    <span>the site admin (contact email not published yet)</span>
+    <Link href="/contact" className="font-semibold underline">
+      our contact page
+    </Link>
   );
 }
 
@@ -41,15 +44,27 @@ export function ContactResponseTime({ fallback }: { fallback: string }) {
   return <>{contact_response_time || fallback}</>;
 }
 
-/** Full contact block for the Contact and Refund pages. Missing details are said plainly, never invented. */
+/** "Direct email: ..." on the Contact page; nothing while there is no address. */
+export function DirectEmail() {
+  const { contact_email } = useContext(InfoCtx);
+  return contact_email ? (
+    <>
+      {" "}
+      Direct email: <Contact />.
+    </>
+  ) : null;
+}
+
+/** Contact block for the Contact and Refund pages. Only what the admin filled in: a row saying "not published yet" told a
+ *  visitor nothing and made the company look unfinished. */
 export function ContactDetails() {
-  const { operator_name, operator_address, operator_phone, contact_whatsapp, contact_hours } = useContext(InfoCtx);
+  const { operator_name, operator_address, operator_phone, contact_email, contact_whatsapp, contact_hours } = useContext(InfoCtx);
   const waDigits = (contact_whatsapp || "").replace(/[^\d]/g, "");
-  const rows: [string, ReactNode][] = [
-    ["Business", operator_name || <span className="text-muted">not published yet</span>],
-    ["Email", <Contact key="e" />],
-    ["Phone", operator_phone ? <a href={`tel:${operator_phone.replace(/[^\d+]/g, "")}`} className="font-semibold underline">{operator_phone}</a> : <span className="text-muted">not published yet</span>],
-  ];
+  const rows: [string, ReactNode][] = [];
+  if (operator_name) rows.push(["Business", operator_name]);
+  if (contact_email) rows.push(["Email", <Contact key="e" />]);
+  if (operator_phone)
+    rows.push(["Phone", <a key="p" href={`tel:${operator_phone.replace(/[^\d+]/g, "")}`} className="font-semibold underline">{operator_phone}</a>]);
   if (contact_whatsapp) {
     rows.push([
       "WhatsApp",
@@ -68,9 +83,10 @@ export function ContactDetails() {
     ]);
   }
   if (contact_hours) rows.push(["Hours", contact_hours]);
-  rows.push(["Address", operator_address ? <span className="whitespace-pre-line">{operator_address}</span> : <span className="text-muted">not published yet</span>]);
+  if (operator_address) rows.push(["Address", <span key="a" className="whitespace-pre-line">{operator_address}</span>]);
+  if (!rows.length) return null;
   return (
-    <dl className="grid gap-x-6 gap-y-3 rounded-2xl border border-border p-5 sm:grid-cols-[120px_1fr]">
+    <dl className="grid gap-x-6 gap-y-3 rounded-[16px] border border-border p-5 sm:grid-cols-[120px_1fr]">
       {rows.map(([k, v]) => (
         <div key={k} className="contents">
           <dt className="text-sm text-muted">{k}</dt>

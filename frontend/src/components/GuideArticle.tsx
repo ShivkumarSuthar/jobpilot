@@ -85,7 +85,7 @@ export function GuideArticle({
             </time>
           </p>
 
-          <div className="mt-6 rounded-2xl border border-border bg-surface p-5">
+          <div className="mt-6 rounded-[16px] border border-border bg-surface p-5">
             <p className="font-semibold">Short answer</p>
             <div className="mt-2 space-y-3 leading-relaxed">{shortAnswer}</div>
           </div>
@@ -112,7 +112,7 @@ export function GuideArticle({
             </section>
           ))}
 
-          <section className="mt-12 rounded-2xl border border-border bg-surface p-6">
+          <section className="mt-12 rounded-[16px] border border-border bg-surface p-6">
             <h2 className="text-xl font-bold tracking-tight">Where {SITE.name} fits</h2>
             <div className="mt-2 space-y-3 leading-relaxed [&_ul]:list-disc [&_ul]:space-y-1 [&_ul]:pl-5">{fits}</div>
             <div className="mt-5 flex flex-wrap gap-3">

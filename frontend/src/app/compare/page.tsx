@@ -7,7 +7,7 @@ import { COMPARE_PAGES } from "@/lib/compare";
 import { buildBreadcrumbJsonLd, buildRouteMetadata, fetchPublicBootstrap } from "@/lib/seo";
 import { SITE_URL } from "@/lib/site";
 
-export const revalidate = 3600;
+export const revalidate = 86400;
 
 export async function generateMetadata(): Promise<Metadata> {
   return buildRouteMetadata("/compare", {

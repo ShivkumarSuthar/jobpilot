@@ -24,7 +24,7 @@ import zlib
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
-from . import account, coins, db, errors, followup, mailer, notify, platform_settings, runs
+from . import account, coins, db, errors, followup, mailer, notify, outreach, platform_settings, runs, site_refresh
 from .config import DAILY_HOURS, search_ready
 
 log = logging.getLogger(__name__)
@@ -172,7 +172,8 @@ def _digest(conn, ctx, since: str) -> None:
            ORDER BY json_array_length(skill_matches) DESC, id DESC LIMIT ?""",
         (ctx.user_id, since, limit)).fetchall()
     nudges = followup.due(conn, ctx.user_id)
-    if not rows and not nudges:
+    people = outreach.remind(conn, ctx.user_id)  # asked on LinkedIn: time to see who answered
+    if not rows and not nudges and not people:
         return
     user = db.user_by_id(conn, ctx.user_id)
     parts = []
@@ -210,21 +211,43 @@ def _digest(conn, ctx, since: str) -> None:
                 "link_label": "Open follow-up message",
                 "link_url": f"{app_base}/tracker",
             })
+    n_people = sum(len(j["people"]) for j in people)
+    if people:
+        parts.append(f"{n_people} {'people' if n_people > 1 else 'person'} to follow up with on LinkedIn:\n\n"
+                     + "\n".join(f"- {j['title']} at {j['company']}: {', '.join(p['name'] for p in j['people'])}" for j in people)
+                     + f"\n\nSee who answered: {app_base}{outreach.OPEN_PATH}")
+        if rows or nudges:
+            blocks.append({"type": "section_label", "text": "People to follow up with"})
+        for j in people:
+            n = len(j["people"])
+            blocks.append({
+                "type": "job_card",
+                "title": j["title"],
+                "meta": f"{j['company']} · {n} {'people' if n > 1 else 'person'}",
+                "summary": ", ".join(p["name"] for p in j["people"]),
+                "link_label": "See who answered",
+                "link_url": f"{app_base}{outreach.OPEN_PATH}",
+            })
     if rows:
         subject = f"{len(rows)} new job match{'es' if len(rows) > 1 else ''} for you today"
         headline = f"{len(rows)} new job{'s' if len(rows) > 1 else ''} for you today"
         if nudges:
             subject += f" + {len(nudges)} follow-up{'s' if len(nudges) > 1 else ''}"
+        if people:
+            subject += f" + {n_people} to follow up with"
+    elif not nudges:
+        subject = headline = f"{n_people} {'people' if n_people > 1 else 'person'} to follow up with today"
     else:
         subject = f"{len(nudges)} application{'s' if len(nudges) > 1 else ''} to follow up on"
         headline = subject
-    cta_url = f"{app_base}/jobs" if rows else f"{app_base}/tracker"
-    cta_label = "See my matches" if rows else "Open tracker"
+    cta_url = f"{app_base}/jobs" if rows else f"{app_base}/tracker" if nudges else f"{app_base}{outreach.OPEN_PATH}"
+    cta_label = "See my matches" if rows else "Open tracker" if nudges else "See who answered"
     blocks.append({"type": "button", "label": cta_label, "url": cta_url, "fallback": False})
     template = {
         "headline": headline,
         "subtitle": (f"Hi {user['name']}, these match the most skills on your list." if rows
-                     else f"Hi {user['name']}, a short follow-up often gets a reply."),
+                     else f"Hi {user['name']}, a short follow-up often gets a reply." if nudges
+                     else f"Hi {user['name']}, you wrote to them on LinkedIn. See who answered."),
         "blocks": blocks,
     }
     body = "\n\n".join(parts)
@@ -514,6 +537,10 @@ def tick(now: datetime | None = None) -> bool:
             notify.check_sources(conn)
         except Exception:  # noqa: BLE001 - a health notice must never stop the daily search
             log.exception("Source health check failed")
+        try:
+            site_refresh.check_scheduled(conn)
+        except Exception:  # noqa: BLE001 - neither must a page refresh
+            log.exception("Scheduled posts check failed")
         s = platform_settings.settings(conn)
         if not s["auto_run_enabled"]:
             return False
@@ -701,12 +728,6 @@ def _loop() -> None:
         except Exception as e:  # noqa: BLE001 - keep the scheduler alive
             log.exception("Auto emails failed")
             errors.record("scheduler", "auto emails", e)
-        try:
-            from .apply_ready import followups  # here: its mail route needs this module's callers
-            followups.tick()
-        except Exception as e:  # noqa: BLE001 - keep the scheduler alive
-            log.exception("Auto apply follow-ups failed")
-            errors.record("scheduler", "auto apply follow-ups", e)
         if time.time() - _last_indexnow[0] >= INDEXNOW_EVERY_SECONDS:
             _last_indexnow[0] = time.time()
             try:

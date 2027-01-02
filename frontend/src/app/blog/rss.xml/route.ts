@@ -1,7 +1,7 @@
 import { fetchPublicBlogPosts } from "@/lib/seo";
 import { SITE, SITE_URL } from "@/lib/site";
 
-export const revalidate = 300;
+export const revalidate = 86400;
 
 function escXml(str: string): string {
   return (str || "")

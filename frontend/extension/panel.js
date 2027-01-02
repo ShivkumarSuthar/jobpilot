@@ -38,7 +38,6 @@ const state = {
   askSubmit: null, // {jobId, appId}: ask "Did your application go through?"
   marked: null, // {jobId, appId, previous}: just marked applied (Undo)
   applySession: null, // the form being filled: payload for the next steps, totals, questions left
-  profileOffer: null, // {jobId, changes}: values the user changed on a submitted form, offered for the Apply profile
   pendingAnswers: {}, // appId -> {jobId, answers}: the user's answers, saved once the form is submitted
   lastJob: null, // {id, at}: the last saved job opened, for an apply page on another site (Indeed, Workday...)
   applyContext: null, // {jobId, url}: this page was taken as that job's application form
@@ -83,7 +82,7 @@ const kept = async (key) => (await chrome.storage.session.get(key).catch(() => (
 function keepFill() {
   const f = state.applySession;
   if (!f || OWN_TAB === null) return;
-  keep(FILL_KEY, f.submitted ? null : { tabId: OWN_TAB, uid: state.me?.id, session: { ...f, forYou: [...f.forYou] } });
+  keep(FILL_KEY, f.submitted ? null : { tabId: OWN_TAB, uid: state.me?.id, session: { ...f, review: undefined, forYou: [...f.forYou] } });
 }
 /* What the last page's form said before it went, once. */
 async function takeSentForm() {
@@ -100,7 +99,6 @@ async function restorePage() {
   const last = await kept(LAST_JOB_KEY);
   if (last?.uid === state.me.id) state.lastJob = { id: last.id, at: last.at };
   const sent = await takeSentForm();
-  if (sent && window.ApplyReady && (await window.ApplyReady.takeSent(sent))) return;
   if (sent) {
     state.pendingAnswers = { ...sent.answers };
     if (sent.left) state.pendingSubmit = sent.left;
@@ -108,7 +106,6 @@ async function restorePage() {
   const f = await kept(FILL_KEY);
   if (f && f.uid === state.me.id && f.tabId === OWN_TAB && !state.applySession) state.applySession = { ...f.session, forYou: new Set(f.session.forYou) };
 }
-const boxStatus = (text) => { if (OWN_TAB !== null) chrome.tabs.sendMessage(OWN_TAB, { type: "applyalter-box-status", text }, { frameId: 0 }).catch(() => {}); };
 
 /* ------------------------------------------------------------------ helpers */
 const $ = (id) => document.getElementById(id);
@@ -226,6 +223,12 @@ function safeUrl(u) {
 
 /* What the server may ask for before the app works (backend account.gate, header X-Next-Step). */
 const GATE_STEPS = ["verify_phone", "verify_email"];
+/* The details every company form asks for. Same rule as the website's /onboarding (backend api._setup). An older server
+   doesn't send `details`: then only the old "something is saved" is known. */
+const profileDone = (s) => !!(s.details ?? s.apply_profile);
+/* Resume, role or details still missing: the panel opens on the setup screen, like the website (user, 2026-12-27). */
+const needsSetup = (me = state.me) => !!(me && me.role !== "admin" && me.setup && me.setup.details !== undefined && !(me.setup.resume && me.setup.target_role && me.setup.details));
+const gated = (me) => GATE_STEPS.includes(me.next_step) || needsSetup(me);
 
 function link(href, label, cls = "btn sec-btn sm") {
   const url = safeUrl(href);
@@ -235,7 +238,7 @@ function link(href, label, cls = "btn sec-btn sm") {
 /* "Send" for an email draft: a small sheet to pick where to write it. Gmail and Outlook open their compose page
    in a new tab with the draft filled in, which works on any computer. "Email app" uses mailto:, which Chrome
    blocks inside a side panel, so it goes through the active tab; it needs a default email app on the computer. */
-function mailButton(cls, label, subjectArg, bodyArg, toArg = "") {
+function mailButton(cls, label, subjectArg, bodyArg, toArg = "", file = null, opened = null) {
   const q = encodeURIComponent;
   // Each may be a function: read when the user presses Send, so edits typed in the sheet go along.
   const val = (v) => String((typeof v === "function" ? v() : v) || "");
@@ -247,9 +250,19 @@ function mailButton(cls, label, subjectArg, bodyArg, toArg = "") {
     ["app", "Email app on this computer", "Only if you've set a default email app", `mailto:${q(to)}?subject=${q(subject || "")}&body=${q(body || "")}`],
     ];
   };
-  const open = async (id, url) => {
+  const open = async (id, url, btn) => {
     try { localStorage.setItem("applyalter:mail-way", id); } catch { /* ignore */ }
+    let pdf = null; // made before the mail opens; if it can't be, the user hears it here and the mail doesn't go without it
+    if (file && !(await act(btn, "Adding your resume…", async () => { pdf = await file(); }), pdf)) return;
     closeExtSheet();
+    opened?.();
+    if (pdf && id === "gmail" && chrome?.tabs?.create) {
+      const tab = await chrome.tabs.create({ url });
+      if (await putInGmail(tab.id, pdf)) return toast("Your resume is attached. Check the mail and press Send.");
+      saveFile(pdf);
+      return toast("Add your resume to the mail: it's in your Downloads");
+    }
+    if (pdf) { saveFile(pdf); toast("Your resume is in your Downloads. Add it to the mail."); } // only Gmail's page can be given a file
     if (id === "app") {
       try {
         const [tab] = await ownTab();
@@ -268,12 +281,59 @@ function mailButton(cls, label, subjectArg, bodyArg, toArg = "") {
       let last = "";
       try { last = localStorage.getItem("applyalter:mail-way") || ""; } catch { /* ignore */ }
       box.append(h("div", { class: "stack" }, ...waysNow().map(([id, title, sub, url]) =>
-        h("button", { type: "button", class: `tpl-opt${last === id ? " on" : ""}`, onclick: () => open(id, url) },
-          h("div", null, h("b", { style: "display:block", text: title }), h("span", { class: "small muted", text: sub })),
+        h("button", { type: "button", class: `tpl-opt${last === id ? " on" : ""}`, onclick: (e) => open(id, url, e.currentTarget) },
+          h("div", null, h("b", { style: "display:block", text: title }), h("span", { class: "small muted", text: file ? (id === "gmail" ? "Opens Gmail with the email and your resume" : `${sub}. The resume is downloaded for you to add`) : sub })),
           last === id ? h("span", { class: "pill pill-good", text: "Last used" }) : null),
       )));
     }),
-  }, ...iconize(label));
+  }, ...(iconize(label) || [label]));
+}
+
+/* The resume made for this job as a PDF, in the look the user picked. */
+async function tailoredPdf(j) {
+  const res = await fetch(`${state.baseUrl}/api/resume/pdf`, {
+    method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ resume: j.tailored_resume, template: pdfTemplate(), font: pdfFont(pdfTemplate()), one_page: pdfOnePage() }),
+  });
+  if (!res.ok) throw new ApiError(errorText(await res.json().catch(() => ({})), res.status), res.status);
+  const name = ((res.headers.get("Content-Disposition") || "").match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i) || [])[1];
+  return { name: name ? decodeURIComponent(name) : `${(j.tailored_resume?.name || "Resume").replace(/\s+/g, "_")}_${(j.company || "job").replace(/\s+/g, "_")}.pdf`, bytes: Array.from(new Uint8Array(await res.arrayBuffer())) };
+}
+function saveFile(pdf) {
+  const a = h("a", { href: URL.createObjectURL(new Blob([new Uint8Array(pdf.bytes)], { type: "application/pdf" })), download: pdf.name });
+  document.body.append(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+}
+/* Gmail's address can carry the words but not a file, so the file is put in the open mail itself. True only when Gmail
+   shows it there; the user may have to sign in first, so it looks for a minute. We never press Send. */
+async function putInGmail(tabId, pdf) {
+  const run = (args) => chrome.scripting.executeScript({ target: { tabId }, func: gmailFile, args: [args] }).then((r) => r?.[0]?.result || "", () => "");
+  let put = 0;
+  for (let i = 0; i < 60; i++) {
+    await sleep(1000);
+    if (!(await chrome.tabs.get(tabId).catch(() => null))) return false; // closed
+    const at = await run({ name: pdf.name });
+    if (at === "there") return true;
+    if (at === "box" && !put) { await run(pdf); put = i; }
+    if (put && i - put > 15) return false;
+  }
+  return false;
+}
+/* Runs in Gmail: "there" = the file shows on the mail, "box" = it can take one. With bytes, gives it the file. */
+function gmailFile({ name, bytes }) {
+  if (location.hostname !== "mail.google.com") return "";
+  const stem = name.replace(/\.pdf$/i, "");
+  if (window.applyalterFile && [...document.querySelectorAll("a, div[aria-label], span[aria-label], input[name='attach']")].some((el) => `${el.getAttribute("aria-label") || ""} ${el.childElementCount > 6 ? "" : el.textContent}`.includes(stem))) return "there";
+  const box = document.querySelector('input[type="file"][name="Filedata"]') || [...document.querySelectorAll('input[type="file"]')].find((el) => !/image/i.test(el.accept || ""));
+  if (!box) return "";
+  if (!bytes) return "box";
+  const dt = new DataTransfer();
+  dt.items.add(new File([new Uint8Array(bytes)], name, { type: "application/pdf" }));
+  window.applyalterFile = true;
+  box.files = dt.files;
+  box.dispatchEvent(new Event("change", { bubbles: true }));
+  return "put";
 }
 
 /* global Swal */
@@ -331,22 +391,23 @@ window.addEventListener("unhandledrejection", (e) => {
 /* Every yes/no question is a SweetAlert popup with its own ring icon (user, 2026-12-26) and brand buttons, Cancel on the
    left. kind = warning | info | question; danger = a red confirm button for what can't be undone.
    Resolves true when the user confirms. */
-function confirmModal({ kind = "question", title, text, confirmText = "OK", cancelText = "Cancel", danger = false, focusCancel = false }) {
+function confirmModal({ kind = "question", title, text, body = null, confirmText = "OK", cancelText = "Cancel", danger = false, focusCancel = false, check = null, done = false, cls = "" }) {
   if (typeof Swal === "undefined") return Promise.resolve(false);
   return Swal.fire({
-    icon: kind,
+    ...(body ? { html: body, ...(done ? { icon: "success", iconHtml: icon("check").outerHTML } : {}) } : { icon: kind, text }), // a node of our own (the numbered steps) stands without the ring
     titleText: title, // plain text: SweetAlert2 renders `title` as HTML
-    text,
     showCancelButton: true,
     confirmButtonText: confirmText,
     cancelButtonText: cancelText,
     reverseButtons: true,
     focusCancel,
+    ...(check ? { preConfirm: check } : {}), // false = something is missing, it stays open
     buttonsStyling: false,
     heightAuto: false,
     customClass: {
-      popup: "applyalter-ext-popup sw-popup",
+      popup: `applyalter-ext-popup sw-popup ${cls}`,
       title: "applyalter-ext-title",
+      ...(done ? { icon: "dn-ic" } : {}),
       htmlContainer: "applyalter-ext-msg",
       confirmButton: danger ? "pri-btn sw-danger" : "pri-btn",
       cancelButton: "sec-btn",
@@ -880,10 +941,6 @@ function acc(title, body, { open = false, group, meta, id } = {}) {
   return el;
 }
 
-function working(text) {
-  return h("div", { class: "working" }, h("span", { class: "spinner" }), text);
-}
-
 /* Live multi-step progress card for extension actions; keeps elapsed seconds, bar & done/active checklist moving. */
 function liveProgress(progress) {
   const steps = Array.isArray(progress) ? progress : [String(progress || "Working...")];
@@ -1052,9 +1109,11 @@ async function extractFromPage() {
             let cur = aboutBox?.parentElement || null;
             // Up to the box that also holds the job's header (its company link or h1). Any h2 isn't enough: the
             // "About the job" heading itself is one, which stopped here and left the title/company outside.
-            for (let i = 0; cur && cur !== document.body && i < 8; i++) {
+            for (let i = 0; cur && cur !== document.body && i < 12; i++) {
               if (liListRoot && cur.contains(liListRoot)) break;
-              if (cur.querySelector("h1, a[href*='/company/']")) return cur;
+              // the header stands before the text; the "About the company" box after it has a company link too, and
+              // reading that gave "Acme91 followers" as the company and no city
+              if ([...cur.querySelectorAll("h1, a[href*='/company/']")].some((el) => el.compareDocumentPosition(aboutBox) & Node.DOCUMENT_POSITION_FOLLOWING)) return cur;
               cur = cur.parentElement;
             }
             return aboutBox;
@@ -1095,8 +1154,7 @@ async function extractFromPage() {
           ".job-details-jobs-unified-top-card__company-name a",
           ".job-details-jobs-unified-top-card__company-name",
           ".jobs-unified-top-card__company-name a",
-          "a[href*='/company/']",
-        ], scope) || company;
+        ], scope) || company || pick(["a[href*='/company/']"], scope);
         const metaLine = pick([
           ".job-details-jobs-unified-top-card__primary-description-container",
           ".job-details-jobs-unified-top-card__tertiary-description-container",
@@ -1270,7 +1328,8 @@ async function extractFromPage() {
   if (!company && source) company = clean(document.querySelector("meta[property='og:site_name']")?.content);
 
   // Indeed company names and locations sometimes carry rating or link text; tidy the obvious bits.
-  company = company.replace(/\s*\d(\.\d)?\s*out of 5 stars.*$/i, "").replace(/\s*\(opens in a new tab\)$/i, "").trim();
+  company = company.replace(/\s*\d(\.\d)?\s*out of 5 stars.*$/i, "").replace(/\s*\(opens in a new tab\)$/i, "")
+    .replace(/\s*\d{1,3}(,\d{2,3})*(\.\d+)?[KM]?\+?\s+followers?\b.*$/i, "").trim(); // LinkedIn puts "91 followers" right behind the name
   place = place.split(/\s*•\s*/)[0].trim();
 
   // 4. Selected text wins
@@ -1328,12 +1387,13 @@ async function extractFromPage() {
    Never submits, never presses Next, never answers personal questions (gender, caste, disability, birth date...).
    Inside an open dialog (LinkedIn / Indeed Easy Apply) only the dialog is read. */
 async function applyForm(mode, payload) {
-  const SENSITIVE = /\b(gender|sex|race|ethnic\w*|veteran|disab\w*|caste|(?<!(job|role|position|product|skill|functional) )category|religio\w*|birth|dob|age|marital|pronoun\w*|sexual\w*|nationality|passport|aadhaa?r|pan (card|number)|ssn|social security|password|signature|i (hereby )?(certify|confirm|agree|declare|consent)|terms|privacy policy|criminal|convict\w*|medical|health condition)\b/i;
+  const SENSITIVE = /\b(gender|sex|race|ethnic\w*|veteran|disab\w*|caste|(?<!(job|role|position|product|skill|functional) )category|religio\w*|birth|dob|age|marital|pronoun\w*|sexual\w*|nationality|passport|aadhaa?r|pan (card|number)|ssn|social security|password|signature|i (hereby )?(certify|confirm|agree|declare|consent|acknowledge)|by typing|terms|privacy policy|criminal|convict\w*|medical|health condition|captcha|salutation|transgender|communit(y|ies) do you (belong|identify))\b/i;
   const RULES = [
-    ["expected_ctc_lpa", /expected\s*(ctc|salary|compensation|pay|annual)|salary expectation|desired (salary|compensation|ctc)/i],
-    ["current_ctc_lpa", /current\s*(ctc|salary|compensation|annual|fixed)|present ctc|\bctc\b/i],
-    ["notice_period_days", /notice\s*period|how soon can you (join|start)|joining (time|period)|days to join|earliest start/i],
-    ["experience_years", /total\s*(work\s*|professional\s*|it\s*)?experience|years of (total |work |professional |overall |relevant )?experience|^\s*experience\s*\(?(in )?(years|yrs)|^\s*(how many years|years of experience)\s*[*✱?]?\s*$|^\s*(work|total|overall|relevant|professional)?\s*experience\s*(\(?\s*(in )?(years|yrs)\s*\)?)?\s*[*✱]?\s*$/i],
+    ["both_ctc", /\b(current|present|existing)\b.*\band\b.*\b(expected|desired)\b.*\b(ctc|salary|compensation)\b|\b(current|present)\b.*\b(ctc|salary|compensation)\b.*\b(expected|desired)\b.*\b(ctc|salary|compensation)\b/i],
+    ["expected_ctc_lpa", /\b(ctc|salary|compensation|package|pay)\b[^?]{0,40}\b(seeking|looking for)\b|\b(expected|desired|target|minimum expected)\b[^?]{0,45}\b(ctc|salary|compensation|remuneration|pay|package)\b|\b(salary|compensation|ctc|pay|package|remuneration)\b[^?]{0,12}\bexpectations?\b|expected\s*annual|\be-?ctc\b|\bsalary (you )?(desired?|expect(ed)?)\b/i],
+    ["current_ctc_lpa", /\b(current|present|existing)\b[^?]{0,45}\b(ctc|salary|compensation|remuneration)\b|current\s*(annual|fixed)|\bcc?tc\b/i],
+    ["notice_period_days", /notice\s*period|available (to|for) join\w*\b.{0,12}\bdays\b|how soon (are|can|could|would|will|you) (you )?(can )?((be )?(able|available) to )?(join|start)|when can you join|joining (time|period)|days to join|earliest start/i],
+    ["experience_years", /total\s*(work(ing)?\s*|professional\s*|it\s*)?experience|years of ((total|work|professional|overall|relevant) )*experience|^\s*experience\s*\(?(in )?(years|yrs)|^\s*(how many years|years of experience)\s*[*✱?]?\s*$|^\s*(work|total|overall|relevant|professional)?\s*experience\s*(\(?\s*(in )?(years|yrs)\s*\)?)?\s*[*✱]?\s*$/i],
     ["first_name", /first[\s_-]?name|given[\s_-]?name|\bfname\b|forename/i],
     ["last_name", /last[\s_-]?name|surname|family[\s_-]?name|\blname\b/i],
     ["email", /e-?mail/i],
@@ -1343,22 +1403,82 @@ async function applyForm(mode, payload) {
     ["linkedin", /linked\s?in/i],
     ["github", /git\s?hub/i],
     ["portfolio", /portfolio|personal\s*(web)?site|\bwebsite\b|\bblog\b|other (link|url|website)/i],
-    ["current_company", /current\s*(company|employer|organi[sz]ation)|present\s*(company|employer)|(latest|most recent)\s*(company|employer)/i],
-    ["current_title", /current\s*(job\s*)?(title|role|designation|position)|present designation/i],
+    ["current_company", /current\s*(company|employer|organi[sz]ation|firm)|(company|employer|firm|organi[sz]ation) (do|are) you (currently|presently) (work|employ)|present\s*(company|employer)|(latest|most recent)\s*(company|employer)/i],
+    ["current_title", /current\s*(job\s*)?(title|role|designation|position)|present designation|(latest|most recent)\s*(job\s*)?(title|role|designation|position)/i],
     ["graduation_month", /(graduation|passing|completion)\s*month|month of (graduation|passing|completion)/i],
     ["graduation_year", /graduation\s*(year|date)|year of (graduation|passing)|passing year/i],
-    ["college", /college|university|(?<!high |secondary )\bschool\b|institute/i],
-    ["degree", /\bdegree\b|highest qualification|education level|\bqualification\b/i],
+    ["college", /\bcollege\b|\buniversity\b|(?<!high |secondary )\bschool\b|\binstitute\b/i],
+    ["degree", /\bdegree\b|highest (academic |educational? )?(diploma\s*\/\s*)?qualification|education level|level of education|\bqualification\b/i],
     ["relocate", /relocat/i],
     ["postal_code", /postal|pin\s*code|\bpin\b|\bzip\b/i],
-    ["address_line", /address\s*(line)?\s*1\b|street|^\s*address\s*[*✱]?\s*$|residential address|current address|^address line/i],
+    ["address_line", /address\s*(line)?\s*1\b|\bstreet\b|^\s*address\s*[*✱]?\s*$|residential address|(current|residence|home|mailing) address|^address line/i],
+    ["city_state", /\bcity\b.*\b(state|province)\b/i],
+    ["country", /^\W*country\s*(\/|or|and)\s*region\b/i],
     ["state", /\bstate\b|province|\bregion\b/i],
+    ["country", /\bcountry\b(?!.*\bcity\b).*\bresiden/i],
     ["city", /current\s*(city|location)|^(?!.*\b(preferred|desired|willing|open to|comfortable|job|work|office)\b).*(\bcity\b|\blocation\b)|where are you (based|located)|residen/i],
     ["country", /\bcountry\b/i],
     ["full_name", /full[\s_-]?name|^\s*name\s*\*?\s*$|^your name|candidate name|legal name/i],
   ];
   // "How many years of experience do you have with React?" is about one skill, not total experience.
-  const SKILL_YEARS = /years?\b.*\bexperience\b.*\b(with|in|using|on|working with)\b\s*\S|experience (with|in|using) .+ years?|years of (?!(total|work|professional|overall|relevant|it)\b)\S+ experience|\b(?!(total|work|professional|overall|relevant|it)\b)\w+ experience\s*\(?(in )?(years|yrs)/i;
+  const SKILL_YEARS = /years?\b.*\bexperience\b.*\b(with|in|using|on|working with)\b\s*\S|experience (with|in|using) .+ years?|years of (?!(total|work|working|professional|overall|relevant|it)\b)\S+ experience|\b(?!(total|work|working|professional|overall|relevant|it)\b)\w+ experience\s*\(?(in )?(years|yrs)/i;
+  // What a label asks for, or null when it isn't plainly the user's own detail. A wrong answer costs the user the
+  // job, an empty box costs a few seconds: every doubt here means null. The cases come from the questions of 283
+  // real forms for jobs in India (Dec 2026), kept in test/questions.json.
+  const FOLLOW_UP = /^\W*(if (so|yes|no|other|not|any|applicable|referr\w+|you (answered|selected|chose|choose|replied|said|indicated|were|have|heard|know|are a (former|current|previous))|the (answer|country|state|city))\b|please (specify|explain|elaborate))/i;
+  const ASKS_YES_NO = /^\W*(\d+[.)]\s*)?(are|do|does|did|is|was|were|will|would|can|could|have|has|should)\b/i;
+  const FACT = /^(first_name|last_name|full_name|address_line|city|city_state|state|country|postal_code|college|degree|portfolio|current_company|current_title|current_ctc_lpa|expected_ctc_lpa|both_ctc|notice_period_days|graduation_year|graduation_month)$/;
+  // Experience in, with, as or doing something particular is not the user's total experience.
+  const TOTAL_ONLY = (q) => {
+    const t = q.replace(/\([^)]*\)/g, " ").replace(/\bin (total|years|yrs|all)\b/gi, " ");
+    return !/\brelevant\b|post-?\s?qualification/i.test(t) && !/experienced?\b.*\b(with|in|using|on|as|within|at|leading|managing|supporting|building|working|handling|developing|designing|doing)\b/i.test(t);
+  };
+  const FIXED_ONLY = /\b(fixed|base|basic)\b/i;
+  const PAY_PARTS = /variable|\bplus\b|\+|\btotal\b|benefits|bonus|break\s?-?up|\bsplit\b|in[\s-]?hand|take[\s-]?home|\bcurrency\b/i;
+  const known2 = (k) => (!payload?.profile || (payload.profile[k] ?? "") !== "" ? k : null);
+  // Pay asked in another currency: the profile's lakhs of rupees would be a wrong number there.
+  const OTHER_MONEY = (q) => /\b(USD|EUR|GBP|SGD|AED|CAD|AUD|dollars?|euros?|pounds?)\b|[$€£]/i.test(q) && !/\binr\b|rupee|₹|\blpa\b/i.test(q);
+  const RULED_OUT = {
+    experience_years: (q) => !TOTAL_ONLY(q),
+    // One part of the pay (fixed only, bonus, in hand) or a split of it: the profile knows only the yearly total.
+    current_ctc_lpa: (q) => OTHER_MONEY(q) || /\btotal (and|&) fixed\b|\bfixed (and|&) total\b/i.test(q) || /break\s?-?up|\bsplit\b|in[\s-]?hand|take[\s-]?home|\bcurrency\s*[*✱]?\s*$/i.test(q) && !/local currency/i.test(q)
+      || (/\b(variable|bonus|incentive|stocks?|esops?)\b/i.test(q) && !/\b(fixed|includ\w*|ctc|total)\b/i.test(q))
+      || (/\bvariable\s*\/\s*bonus\b/i.test(q))
+      || (/\b(fixed|base|basic)\b/i.test(q) && !/variable|\bplus\b|\+|\btotal\b|benefits/i.test(q)),
+    both_ctc: (q) => OTHER_MONEY(q),
+    expected_ctc_lpa: (q) => OTHER_MONEY(q) || /break\s?-?up|\bsplit\b|in[\s-]?hand|\bcurrency\s*[*✱]?\s*$/i.test(q) && !/local currency/i.test(q),
+    notice_period_days: (q) => (/negotiab|buy\s?-?out/i.test(q) && !/\b(what|how)\b/i.test(q) && /^\W*is\b/i.test(q)) || (/last working (day|date)/i.test(q) && !/\b(what('?s| is)|how (long|many))\b.*notice/i.test(q)) || /non-?compete/i.test(q),
+    address_line: (q) => /(line|address)\s*[23]\b/i.test(q),
+    degree: (q) => /\b(month|year|when)\b/i.test(q) || /\b(second|2nd|other|third|field of study)\b/i.test(q),
+    college: (q) => /\bevent\b|\bc?gpa\b|percentage|\bmarks\b/i.test(q),
+    current_title: (q) => /\b(describe|how|why|tell us|responsibilit\w+)\b/i.test(q),
+    phone_country: (q) => /\bnumber\b/i.test(q),
+    relocate: (q) => /\b(where|which)\b|specif/i.test(q),
+    email: (q) => /\b(former|previous|work) (employee|e-?mail)\b/i.test(q),
+    country: (q) => /\bwork location\b|\bright to work\b|\bvisa\b|spons[eo]r|authori[sz]/i.test(q),
+    state: (q) => /\bstate (your|the|any|if|why|how|whether|a)\b|\bvisa\b|spons[eo]r|authori[sz]/i.test(q),
+    portfolio: (q) => /portfolio compan/i.test(q),
+    phone: (q) => /^\W*((phone|telephone|mobile) )?ext(ension|n)?\b/i.test(q),
+    first_name: (q) => /\blocal\b/i.test(q), // Workday's "Local Given Name(s)": the name in the local script
+    last_name: (q) => /\blocal\b/i.test(q),
+    city: (q) => /\b(applying|apply for|work location|time ?zone|willing|in-?office)\b/i.test(q),
+  };
+  // "What tools have you used for state management?" is one to write about, whatever word is in it.
+  const TO_WRITE = /\b(tools?|approach(es)?|describe|explain|tell us|walk us|examples?|how (do|did|have|would))\b/i;
+  const keyFromLabel = (label) => {
+    if (/^\W*((your|legal|full|candidate'?s?|applicant'?s?) )*(name\W+)?first( name)?\s*(and|&|,|\/|\+)\s*(last|sur|family)\s?-?(name)?\W*$/i.test(label)) return "full_name";
+    if (/\blast( name)?\s*(and|&|,|\/|\+)\s*first( name)?\b/i.test(label)) return null; // the other way round: the user's
+    if (SKILL_YEARS.test(label) || FOLLOW_UP.test(label)) return null;
+    let key = (RULES.find(([, re]) => re.test(label)) || [])[0];
+    if (key === "phone_country" && /\bphone number\b/i.test(label)) key = "phone"; // "phone number, including the country code"
+    // The fixed part of the pay and relevant experience have their own boxes in the profile. Not filled in yet: a question.
+    if (key === "current_ctc_lpa" && FIXED_ONLY.test(label) && !PAY_PARTS.test(label)) return !ASKS_YES_NO.test(label) && known2("current_fixed_lpa");
+    if (key === "experience_years" && /\brelevant\b/i.test(label) && !/\btotal\b/i.test(label) && TOTAL_ONLY(label.replace(/\brelevant\b/gi, ""))) return known2("relevant_experience_years");
+    if (!key || RULED_OUT[key]?.(label)) return null;
+    if (/^(city|city_state|state|country|college|degree|portfolio|current_company|current_title)$/.test(key) && (TO_WRITE.test(label) || /\bstate (management|machines?|of)\b/i.test(label))) return null;
+    if (FACT.test(key) && ASKS_YES_NO.test(label)) return null; // "Do you have ... university work?" wants a yes or no
+    return key;
+  };
   const AUTOCOMPLETE = { "given-name": "first_name", "family-name": "last_name", email: "email", tel: "phone", name: "full_name",
     "address-level2": "city", "country-name": "country", organization: "current_company", "organization-title": "current_title" };
   const TEXTLIKE = /^(text|email|tel|url|number|search|date|month|)$/;
@@ -1371,11 +1491,6 @@ async function applyForm(mode, payload) {
   const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
   const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length) && getComputedStyle(el).visibility !== "hidden";
 
-  // An open dialog with form fields (LinkedIn / Indeed Easy Apply) is the form; the page behind it is not.
-  const dialogs = [...document.querySelectorAll('[role="dialog"], [aria-modal="true"], dialog[open]')].filter(
-    (d) => visible(d) && d.querySelector("input:not([type=hidden]), select, textarea"),
-  );
-  const root = dialogs.length ? dialogs[dialogs.length - 1] : document;
   // Some forms (SmartRecruiters, SuccessFactors) draw their fields inside web components, where querySelectorAll
   // can't see them: search open shadow roots too. Only elements that have a shadow root are walked into, and their
   // fields come after the page's own, so a page without web components gets exactly what it got before.
@@ -1391,13 +1506,76 @@ async function applyForm(mode, payload) {
     walk(scope);
     return out;
   };
+  // An open dialog with form fields (LinkedIn / Indeed Easy Apply) is the form; the page behind it is not.
+  const DIALOG = '[role="dialog"], [aria-modal="true"], dialog[open]';
+  const dialogs = deepAll(document, DIALOG).filter(
+    (d) => visible(d) && d.querySelector("input:not([type=hidden]), select, textarea"),
+  );
+  const root = dialogs.length ? dialogs[dialogs.length - 1] : document;
+  // LinkedIn's application is always a dialog. With none open, the page holds only its search boxes and chat: not a form.
+  // Naukri asks its questions one by one in a chat where the old ones stay on screen, so an answer could go to the wrong
+  // question: nothing is filled there until that has been built from a real one.
+  const noForm = (!dialogs.length && /(^|\.)linkedin\.com$/.test(location.hostname) && !/\/apply\b/.test(location.pathname)) || /(^|\.)naukri\.com$/.test(location.hostname);
+  // The site's own job search ("Enter location") is not a question about the user.
+  const SEARCH_AREA = 'header, nav, [role="search"], [role="navigation"], form[action*="search" i], form[id*="search" i], form[class*="search" i], [id*="search-results" i], [id*="searchresults" i]';
+  // A form inside a table doesn't hold its boxes in the page's tree (SuccessFactors job lists): the box still knows its form.
+  const inSearch = (el) => { const area = el.closest(SEARCH_AREA) || (el.form?.matches(SEARCH_AREA) ? el.form : null); return !!area && ![...area.querySelectorAll('input[type="file"], input[type="email"], textarea'), ...(area.elements || [])].some((x) => /^(file|email|textarea)$/.test(x.type)); };
+  // Where a field's own neighbours are looked up: a web component has its own ids and names.
+  const home = (el) => el.getRootNode();
+  const sameName = (name, el) => [...home(el).querySelectorAll(`input[name="${CSS.escape(name)}"]`)];
+  // Ashby: every question is a box of its own with the question as its title, not tied to lists and choices. A yes/no
+  // question is two buttons (the checkbox beside them is a hidden copy), and each tick box has its own name.
+  const ashbyBox = (el) => { const b = el.closest("[data-field-path]"); return b?.querySelector('[class*="question-title"]') ? b : null; };
+  const ashbyTitle = (el) => clean(ashbyBox(el)?.querySelector('[class*="question-title"]').textContent);
+  const ashbyChoice = (el) => (ashbyBox(el) ? el.closest('[class*="input-radio-group"]:not([class*="group-option"]), [class*="input-checkbox-group"]:not([class*="group-option"]), [class*="input-yesno"]:not(button)') : null);
+  // The choices of the question `el` belongs to, and whether one is chosen.
+  const matesOf = (el) => {
+    const box = ashbyChoice(el);
+    const buttons = box ? [...box.querySelectorAll("button[aria-pressed]")] : [];
+    if (box) return buttons.length ? buttons : [...box.querySelectorAll("input[type=radio], input[type=checkbox]")];
+    return el.name ? sameName(el.name, el) : [el];
+  };
+  const isOn = (x) => x.checked || (x.tagName === "BUTTON" && x.getAttribute("aria-pressed") === "true");
+  const oneOf = (x) => x.type === "radio" || x.tagName === "BUTTON"; // one choice only
+  const groupName = (el) => (ashbyChoice(el) ? ashbyBox(el).getAttribute("data-field-path") : el.name || el.id);
+  const ashbyMust = (el) => (ashbyChoice(el) || !/^(radio|checkbox)$/.test(el.type)) && !!ashbyBox(el)?.querySelector('[class*="question-title"][class*="_required"]');
   const deepOne = (scope, sel) => scope.querySelector(sel) || deepAll(scope, sel)[0] || null;
 
-  function labelOf(el) {
+  // Keka: the currency of a salary box is a box of its own ("currentSalary.currency" beside "currentSalary.amount").
+  const moneyOf = (el) => {
+    const m = (el.name || "").match(/^(\w*salary)\.amount$/i);
+    const cur = m && (document.getElementsByName(`${m[1]}.currency`)[0]?.value || "");
+    const per = m && document.getElementsByName(`${m[1]}.salaryPeriod`)[0];
+    return m ? ` ${/^inr$/i.test(cur) ? "₹" : cur} ${/month/i.test(per?.selectedOptions?.[0]?.textContent || per?.value || "") ? "per month" : ""}` : "";
+  };
+  // Taleo writes ". Required" into the label for screen readers and shows a star picture.
+  const SAID_REQUIRED = /\s*\.\s*Required\s*$/;
+  const labelOf = (el) => clean(plainLabel(el).replace(SAID_REQUIRED, "") + moneyOf(el)).slice(0, 300);
+  // Zoho: "Salary currency" can be a question of its own. With a currency picked, the amount is in full, not in lakhs.
+  const currencyPicked = () => {
+    const box = [...document.querySelectorAll("[cx-prop-label]")].find((x) => /currency/i.test(x.getAttribute("cx-prop-label")));
+    const code = (box?.querySelector('[role="combobox"]')?.textContent || "").match(/\b[A-Z]{3}\b/)?.[0] || "";
+    return code === "INR" ? "₹" : code;
+  };
+  function plainLabel(el) {
     const parts = [];
+    // Zoho Recruit writes the question on the component around the box; its <label> isn't tied to the box at all.
+    const zoho = el.closest("[cx-prop-label]");
+    if (zoho) {
+      const money = (zoho.closest(".crc-form-row") || zoho).textContent.match(/[₹$€£]|(?<![A-Z])INR(?![A-Za-z])/)?.[0].replace("INR", "₹") || currencyPicked(); // "Expected Salary ₹" wants rupees, not lakhs
+      const code = zoho.matches("crux-phone-component") && el.tagName !== "INPUT";
+      return clean(code ? "Phone country code" : `${zoho.getAttribute("cx-prop-label")} ${/salary|ctc/i.test(zoho.getAttribute("cx-prop-label")) ? money : ""}`).slice(0, 300);
+    }
+    if (!/^(radio|checkbox)$/.test(el.type) && el.tagName !== "BUTTON" && ashbyTitle(el)) return ashbyTitle(el).slice(0, 300);
     if (el.labels) for (const l of el.labels) parts.push(l.textContent);
     const by = el.getAttribute("aria-labelledby");
-    if (by) for (const id of by.split(/\s+/)) parts.push(document.getElementById(id)?.textContent || "");
+    if (by) for (const id of by.split(/\s+/)) parts.push(home(el).getElementById?.(id)?.textContent || "");
+    if (!parts.join("").trim()) {
+      // Workday's questionnaire: the question is the legend of its "formField" box, far above the button.
+      const own = el.closest('[data-automation-id^="formField-"]');
+      const q = own?.querySelector("legend") || own?.querySelector('label, [data-automation-id="richText"]');
+      if (q && !q.contains(el)) parts.push(q.textContent);
+    }
     if (!parts.join("").trim()) {
       // The question text near the field (Lever, Ashby): the closest ancestor holding only this one field.
       let p = el.parentElement;
@@ -1413,12 +1591,13 @@ async function applyForm(mode, payload) {
     return clean(parts.join(" ")).slice(0, 300);
   }
   function groupQuestion(el) {
+    if (ashbyChoice(el)) return ashbyTitle(el).slice(0, 300);
     const set = el.closest("fieldset, [role=radiogroup], [role=group]");
     const legend = set?.querySelector("legend, [role=heading]")?.textContent || set?.getAttribute("aria-label");
     if (legend || set) return clean(legend || labelOf(set) || labelOf(el)).slice(0, 300);
     // No fieldset (Lever): the closest box holding the whole group and nothing else; its text minus the options.
     const name = el.name || el.id;
-    const mates = name ? [...document.querySelectorAll(`input[name="${CSS.escape(name)}"]`)] : [el];
+    const mates = name ? sameName(name, el) : [el];
     let box = el.parentElement;
     while (box && !mates.every((m) => box.contains(m))) box = box.parentElement;
     for (let i = 0; box && i < 3; i++, box = box.parentElement) {
@@ -1436,7 +1615,7 @@ async function applyForm(mode, payload) {
     return clean([labelOf(el), el.name, el.id, el.placeholder, el.getAttribute("aria-label"), el.getAttribute("data-automation-id")].filter(Boolean).join(" | "));
   }
   // Someone else's details ("Email of your reference", "Manager's phone"): never the user's own.
-  const OTHER_PERSON = /\b(reference|referee|referrer|referred by|manager'?s?|supervisor|emergency|alternate|alternative|secondary|father|mother|spouse|guardian|parent)\b/i;
+  const OTHER_PERSON = /\b(reference|referee|referrer|referred by|manager'?s?|supervisor|emergency|alternate|alternative|secondary|friend|family member|colleague|father|mother|spouse|guardian|parent)\b/i;
   const PERSONAL_KEYS = /^(email|phone|phone_country|phone_type|full_name|first_name|last_name)$/;
   function keyFor(el, desc) {
     const k = keyForRaw(el, desc);
@@ -1448,38 +1627,82 @@ async function applyForm(mode, payload) {
       if (/previous|past|former|last (job|company|employer)|current (job|company|employer|role)|employment|internship|project|course start/i.test(l)) return null; // work history dates: the user's
       return JOIN_DATE.test(l) ? "join_date" : GRAD_DATE.test(l) && !/\b(year)\b/i.test(l) ? "graduation_date" : GRAD_DATE.test(l) && el.type !== "date" ? "graduation_year" : null; // other dates: the user's
     }
+    if (/countryCode$/i.test(el.name || "")) return "phone_country"; // Keka: no label of its own
     const ac = (el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/).pop();
     if (AUTOCOMPLETE[ac]) return AUTOCOMPLETE[ac];
     if (el.type === "email") return "email";
-    if (el.type === "tel") return "phone";
+    if (el.type === "tel" && !RULED_OUT.phone(labelOf(el))) return "phone";
     const label = labelOf(el) || desc;
-    if (SKILL_YEARS.test(label)) return null;
-    for (const [key, re] of RULES) if (re.test(label)) return key;
-    if (!labelOf(el)) for (const [key, re] of RULES) if (re.test(desc)) return key;
-    return null;
+    return keyFromLabel(label);
   }
   // Yes / no questions answered once in the Apply profile. Sponsorship before "authorized": "authorized to work
   // without sponsorship?" asks about authorization, "will you require sponsorship?" about sponsorship.
   const YES_NO = [
-    ["needs_sponsorship", /\b(require|need)s?\b.*\bsponsor|\bsponsorship\b(?!.*\bwithout\b)/i],
+    ["work_authorized", /(authori[sz]ed|eligible|permitted|right) to work\b.*\bwithout\b.*\bspons[eo]r/i],
+    ["needs_sponsorship", /\b(require|need)s?\b.*\bspons[eo]r|\bspons[eo]rship\b/i],
     ["work_authorized", /(legally )?(authori[sz]ed|eligible|permitted|right) to work|work (authori[sz]ation|permit)\b/i],
     ["relocate", /relocat/i],
-    ["office_ok", /work(ing)? from (the |our )?office|\bwfo\b|\bhybrid\b|on-?site|in[- ]office|(come|commute|report) to (the |our )?office|days? a week (in|at|from) (the )?office/i],
-    ["shifts_ok", /night shifts?|rotational shifts?|\b(us|uk) shifts?\b|\bshifts?\b.*\b(ok|okay|comfortable|willing|fine)\b|\b(ok|okay|comfortable|willing|fine)\b.*\bshifts?\b/i],
+    ["office_ok", /work(ing)? from (the |our )?office|\bwfo\b|\bhybrid\b|on-?site|in[- ]office|(come|commute|report) to (the |our )?office|\bdays?\b[^?.]{0,60}\boffice\b|\b(from|in|into) (our|the) (\w+ ){0,2}office\b/i],
+    ["shifts_ok", /\b(night|rotational|rotating|us|uk) shifts?\b|\bshifts?\b.*\b(ok|okay|comfortable|willing|fine)\b|\b(ok|okay|comfortable|willing|fine)\b.*\bshifts?\b/i],
     ["has_laptop", /\blaptop\b|own (computer|system|pc|device)/i],
     ["bond_ok", /\bbond\b|service agreement|employment agreement of/i],
   ];
   const prof = payload?.profile || null;
+  // The same city under its old and new name.
+  const CITIES = ["bengaluru|bangalore", "gurugram|gurgaon", "mumbai|bombay", "chennai|madras", "kolkata|calcutta", "pune", "hyderabad", "noida", "delhi", "ahmedabad", "jaipur", "kochi|cochin", "indore", "chandigarh", "coimbatore", "thiruvananthapuram|trivandrum", "mysuru|mysore", "vadodara|baroda", "nagpur", "lucknow", "bhubaneswar", "visakhapatnam|vizag"];
+  const cityNames = (c) => (CITIES.find((x) => x.split("|").includes(String(c).toLowerCase().trim())) || String(c).toLowerCase().trim()).split("|");
+  const cityIn = (c, text) => c.split("|").flatMap(cityNames).some((n) => n && ` ${text.toLowerCase().replace(/[^a-z]+/g, " ")} `.includes(` ${n} `));
+  const PLACES = [["united states", /\bUnited States\b|\bU\.S\.?(A\.?)?|\bUSA?\b/], ["united kingdom", /\bUnited Kingdom\b|\bU\.?K\b/], ["canada", /\bCanada\b/], ["australia", /\bAustralia\b/], ["singapore", /\bSingapore\b/], ["germany", /\bGermany\b/], ["ireland", /\bIreland\b/], ["netherlands", /\bNetherlands\b/], ["united arab emirates", /\bUAE\b|\bUnited Arab Emirates\b|\bDubai\b/], ["european union", /\bEU\b|\bEurope(an Union)?\b/], ["india", /\bIndia\b/]];
+  const abroad = (q) => {
+    const named = PLACES.filter(([, re]) => re.test(q)).map(([n]) => n);
+    if (!named.length) { // "in the country of this job": from the job's place. One we don't know is left to the user.
+      const at = clean(payload?.jobLocation || "");
+      if (!at || /\bindia\b|\banywhere\b|worldwide|^\W*(remote|work from home|hybrid)\W*$/i.test(at)) return false;
+      return ![...CITIES, prof?.city, prof?.state, prof?.country].some((c) => c && cityIn(c, at));
+    }
+    return named.length > 0 && !named.includes(String(prof?.country || "India").toLowerCase());
+  };
   const haveAnswer = (k) => !prof || prof[k] === "yes" || prof[k] === "no"; // scan: count it as known
   const yesNoKey = (q) => {
     if (!/\?|^\s*(are|do|does|is|will|would|can|have|has)\b/i.test(q) && !/\b(yes|no)\b/i.test(q)) return null;
-    const hit = YES_NO.find(([, re]) => re.test(q));
-    return hit && haveAnswer(hit[0]) ? hit[0] : null;
+    if (FOLLOW_UP.test(q)) return null;
+    // "Do you need a work permit?" is the opposite of "are you authorized?"; "we don't sponsor, do you accept?" asks neither.
+    if (/\b(acknowledge|accept|understand)\b/i.test(q)) return null;
+    const needsPermit = /\b(require|need)s?\b[^?.]{0,60}\b(visa|work permit|government authori[sz]ation)\b/i.test(q) && !/\bwithout\b/i.test(q);
+    if (/\bright to work\b[^?]{0,60}\b(based|depend\w*|conditional)\b.*\b(visa|permit)\b/i.test(q) && !/\bwithout\b/i.test(q)) return null;
+    const hours = /\bshifts?\b|\btimings?\b|\bhours\b|\d\s*(am|pm)\b/i.test(q); // "in the office, 9:30pm-5:30am": about the hours, not the office
+    const hit = needsPermit ? "needs_sponsorship" : YES_NO.find(([k, re]) => re.test(q) && !(hours && k === "office_ok"))?.[0];
+    // The profile knows about night and rotational shifts. "1 PM to 10 PM" is neither.
+    if (hit === "shifts_ok" && !/night|rotat|split|weekend|\b(us|uk|eu|emea|est|pst|et)\b|(to|-|–)\s*\d{1,2}([:.]\d\d)?\s*am\b/i.test(q) && /\d\s*(am|pm)\b/i.test(q)) return null;
+    if (!hit) return null;
+    // The profile's answers are about the user's own country, and about what they'd accept now, not what they did.
+    if (/^(needs_sponsorship|work_authorized)$/.test(hit) && abroad(q)) return null;
+    if (hit === "work_authorized" && /\bwithout\b.*\bsponsor/i.test(q) && prof?.needs_sponsorship === "yes") return null;
+    if (/^(office_ok|shifts_ok|relocate)$/.test(hit) && /^\W*have you\b|\b(before|previously)\b/i.test(q)) return null;
+    // "Work from our Bengaluru office?" when the user lives elsewhere and won't move: theirs to answer.
+    if (hit === "office_ok" && prof?.relocate !== "yes" && prof?.city && CITIES.some((c) => cityIn(c, q)) && !cityIn(prof.city, q)) return null;
+    return haveAnswer(hit) ? hit : null;
   };
-  const yesNoOptions = (opts) => opts.some((o) => /^\s*yes\b/i.test(o)) && opts.some((o) => /^\s*no\b/i.test(o));
+  // "Are you based in Pune?": from the profile's city, state and country. Null when the place isn't one we know.
+  const basedIn = (q) => {
+    const place = (q.match(/^\W*(?:are|do) you (?:currently |presently )?(?:based|located|living|residing|reside|live) (?:in|at) ([^?*✱]{2,40})[?*✱\s]*$/i) || [])[1];
+    if (!place || !prof?.city || /\b(or|and|willing|open|able|near)\b/i.test(place)) return null;
+    if (cityIn(prof.city, place)) return "yes";
+    if (CITIES.some((c) => cityIn(c, place))) return "no";
+    return prof.country && clean(place).toLowerCase() === prof.country.toLowerCase() ? "yes" : null;
+  };
+  const bare = (t) => clean(t).replace(/^[\s\-–•.*]+(?=[a-z])/i, ""); // "- Yes" is "Yes"
+  const yesNoOptions = (opts) => opts.some((o) => /^yes\b/i.test(bare(o))) && opts.some((o) => /^no\b/i.test(bare(o)));
   // "How many years of React experience?": the skill named in the question, from the Apply profile's list.
   const normSkill = (s) => ` ${(s || "").toLowerCase().replace(/[^a-z0-9+#]+/g, " ").trim()} `;
   const skillYearsFor = (q) => {
+    // "Angular and TypeScript": every one of them must be in the profile, and the least counts.
+    const tail = q.replace(/\([^)]*\)/g, " ").split("?")[0];
+    const parts = tail.split(/,|&|\band\b/i).map((x) => x.trim()).filter(Boolean);
+    const years = parts.map(oneSkillYears);
+    return years.some((y) => y === null) ? null : String(Math.min(...years.map(Number)));
+  };
+  const oneSkillYears = (q) => {
     const list = Array.isArray(prof?.skill_years) ? prof.skill_years : [];
     const text = normSkill(q);
     let best = null;
@@ -1498,24 +1721,35 @@ async function applyForm(mode, payload) {
   };
   const isEmpty = (el) => (el.tagName === "SELECT" ? !el.value || el.selectedIndex <= 0 : !clean(el.value));
   const optionText = (sel) => [...sel.options].filter((o) => o.value !== "" && !o.disabled).map((o) => clean(o.textContent)).filter(Boolean);
-  const radioLabel = (r) => clean(r.labels?.[0]?.textContent || r.closest("label")?.textContent || r.value);
+  const radioLabel = (r) => clean(r.tagName === "BUTTON" ? r.textContent : r.labels?.[0]?.textContent || r.closest("label")?.textContent || r.value);
 
   // Custom dropdowns: a button that opens a list (Workday "Select One"), or a search box with suggestions.
-  const EMPTY_TEXT = /^(select( one| an option| one or more)?|choose( one| an option)?|please select|--+|none selected|search|)$/i;
-  const comboInputs = [...root.querySelectorAll('input[role="combobox"], input[data-automation-id="searchBox"], input[aria-autocomplete="list"]')].filter(
-    (el) => visible(el) && !el.disabled && !el.readOnly,
+  const EMPTY_TEXT = /^(select( one| an option| one or more)?|choose( one| an option)?|please select|--+|-none-|none selected|search|month|year|)$/i;
+  // Workday's search boxes: they search only when Enter is pressed, and show what was chosen as a "pill" beside them.
+  const PROMPT = 'input[data-automation-id="searchBox"], [data-automation-id="multiSelectContainer"] input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"])';
+  const isWorkday = /\.myworkday(jobs|site)\.com$/.test(location.hostname) || !!document.querySelector('[data-automation-id="applyFlowPage"]');
+  // Boxes put there to catch bots: a person never sees them, and a filled one marks the user as a bot.
+  const TRAP = /beecatcher|honey ?pot|_gotcha|\brobots? only\b|\bif you('re| are) (a )?(human|(ro)?bot)\b|^\W*leave this (field |box )?(blank|empty)/i;
+  const isTrap = (el) => TRAP.test(describe(el)) || el.offsetWidth === 1 || el.offsetHeight === 1;
+  const comboInputs = deepAll(root, `input[role="combobox"], ${PROMPT}, input[aria-autocomplete="list"]`).filter(
+    (el) => visible(el) && !el.disabled && !el.readOnly && !inSearch(el),
   );
   const comboSet = new Set(comboInputs);
   // (repeat-section fields are taken out of comboInputs / listButtons below, once the sections are known)
-  const listButtons = [...root.querySelectorAll('button[aria-haspopup="listbox"], [role="button"][aria-haspopup="listbox"], [role="combobox"]:not(input)')].filter(
-    (el) => visible(el) && !el.disabled && el.getAttribute("aria-disabled") !== "true" && !el.querySelector("input"),
+  const listButtons = deepAll(root, 'button[aria-haspopup="listbox"], [role="button"][aria-haspopup="listbox"], [role="combobox"]:not(input)').filter(
+    (el) => visible(el) && !el.disabled && !inSearch(el) && el.getAttribute("aria-disabled") !== "true" && !el.querySelector("input") && !el.closest(".select2-container"), // select2 only draws a real <select>, which is filled itself
   );
+  // Experience asked in two boxes, years and months (Keka): the months go in with the years.
+  const monthsOf = (el) => (/\.years$/.test(el.name || "") ? document.getElementsByName(el.name.replace(/\.years$/, ".months"))[0] : null) || null;
   const isCustom = (el) => comboSet.has(el) || listButtons.includes(el);
   const pills = (el) => el.closest('[data-automation-id="multiselectInputContainer"], [data-uxi-widget-type="multiselect"], [data-automation-id="multiSelectContainer"]')?.querySelectorAll('[data-automation-id="selectedItem"], [data-automation-id="selectedItemList"] li');
+  const selectBox = (el) => el.closest('[class*="select__control"], [class*="-control"]');
   const customValue = (el) => {
     if (comboSet.has(el)) {
       const chosen = pills(el);
-      return chosen && chosen.length ? [...chosen].map((c) => clean(c.textContent)).join(", ") : clean(el.value);
+      // react-select (Greenhouse) shows the choice beside its search box, which stays empty
+      const shown = selectBox(el)?.querySelectorAll('[class*="single-value" i], [class*="singleValue"], [class*="multi-value__label" i], [class*="multiValueLabel"]');
+      return chosen?.length || shown?.length ? [...(chosen?.length ? chosen : shown)].map((c) => clean(c.textContent)).join(", ") : clean(el.value);
     }
     const t = clean(el.textContent);
     return EMPTY_TEXT.test(t) ? "" : t;
@@ -1524,20 +1758,25 @@ async function applyForm(mode, payload) {
   // ---- Work history / education sections that repeat a block per job ("Add" / "Add another", as on Workday).
   // Their fields are filled from the resume's jobs (fillHistory), never as the user's own current details.
   const HIST_ID = /^((workExperience|education)-\d+)--/i;
-  const ADD_BTN = /^\s*(\+\s*)?add( another| more| new)?\s*(work experience|experience|employment|education|job|degree)?\s*$/i;
-  const addButtonIn = (box) => [...box.querySelectorAll('button, [role="button"]')].find((b) => visible(b) && (ADD_BTN.test(clean(b.textContent)) || /^add\b/i.test(b.getAttribute("aria-label") || "")));
+  const ADD_BTN = /^\s*(\+\s*)?add( another| more| new)?\s*(work experience|experience|employment|education|job|degree)?( details)?\s*$/i;
+  const addButtonIn = (box) => [...box.querySelectorAll('button, [role="button"], a.kh-link')].find((b) => visible(b) && (ADD_BTN.test(clean(b.textContent)) || /^add\b/i.test(b.getAttribute("aria-label") || "")));
   const HEADS = {
-    work: /^(work experience|employment( history)?|experience|work history|professional experience)\s*[*✱]?$/i,
-    edu: /^(education|educational (details|qualifications?)|academics?)\s*[*✱]?$/i,
+    work: /^((work experience|employment|experience) details|work experience|employment( history)?|experience|work history|professional experience)\s*[*✱]?$/i,
+    edu: /^(education|education(al)? (details|qualifications?)|academics?)\s*[*✱]?$/i,
   };
   const HEADING = 'h2, h3, h4, h5, legend, [role="heading"], [data-automation-id*="sectionHeader" i]';
+  // Zoho puts "Clear" and "Collapse" inside the heading itself: they aren't part of its name.
+  const headText = (h) => clean([...h.querySelectorAll("button, a")].reduce((s, b) => s.replace(b.textContent, " "), h.textContent));
+  // Keka's tables of past jobs and education: one row each, filled as below.
+  const kekaTable = (kind) => (document.getElementById("jobApplicationForm") && document.getElementById(kind === "work" ? "experienceDetails" : "educationDetails")) || null;
   const sectionFor = (kind) => {
+    if (kekaTable(kind)) return kekaTable(kind).parentElement;
     for (const h of root.querySelectorAll(HEADING)) {
-      if (!HEADS[kind].test(clean(h.textContent))) continue;
+      if (!HEADS[kind].test(headText(h))) continue;
       let box = h.parentElement;
       for (let i = 0; box && i < 4; i++, box = box.parentElement) {
         // never a box that also holds another section, or the user's own contact fields
-        const otherHead = [...box.querySelectorAll(HEADING)].some((x) => x !== h && !h.contains(x) && (HEADS.work.test(clean(x.textContent)) || HEADS.edu.test(clean(x.textContent))));
+        const otherHead = [...box.querySelectorAll(HEADING)].some((x) => x !== h && !h.contains(x) && (HEADS.work.test(headText(x)) || HEADS.edu.test(headText(x))));
         const contact = [...box.querySelectorAll("input")].some((x) => x.type === "email" || /e-?mail|first[\s_-]?name|given[\s_-]?name/i.test(`${x.id} ${x.name} ${x.getAttribute("autocomplete") || ""}`));
         if (otherHead || contact) break;
         if (addButtonIn(box)) return box;
@@ -1548,9 +1787,13 @@ async function applyForm(mode, payload) {
   const histSections = { work: sectionFor("work"), edu: sectionFor("edu") };
   const inHistory = (el) => HIST_ID.test(el.id || "") || Object.values(histSections).some((s) => s && s.contains(el));
 
+  // Workday's dates are a Month, a Day and a Year box: one question, filled together (see dateFields).
+  const isDatePart = (el) => /dateSection(Month|Day|Year)/i.test(`${el.getAttribute("data-automation-id") || ""} ${el.id || ""}`);
   const all = deepAll(root, "input, select, textarea");
   const fields = all.filter((el) => {
-    if (el.disabled || el.readOnly || comboSet.has(el) || inHistory(el)) return false;
+    if (el.disabled || el.readOnly || comboSet.has(el) || inSearch(el) || inHistory(el) || el.closest('[role="option"]') || isDatePart(el)) return false;
+    if (/\.months$/.test(el.name || "") && document.getElementsByName(el.name.replace(/\.months$/, ".years")).length) return false;
+    if (el.tagName !== "SELECT" && !/^(radio|checkbox)$/.test(el.type) && isTrap(el)) return false;
     if (el.tagName === "INPUT" && !TEXTLIKE.test((el.getAttribute("type") || "").toLowerCase()) && !/^(radio|checkbox)$/.test(el.type)) return false;
     return visible(el) || (/^(radio|checkbox)$/.test(el.type) && visible(el.closest("label, fieldset, div") || el));
   });
@@ -1564,9 +1807,12 @@ async function applyForm(mode, payload) {
   const isCoverInput = (f) => COVER.test(fileDesc(f));
   const OTHER_DOC = /photo|picture|headshot|image|transcript|certificate|mark ?sheet|id proof|identity|aadhaa?r|\bpan\b|passport|work sample|additional|supporting|other (doc|file)/i;
   const takesPdf = (f) => !f.accept || /pdf|application\/|\*|\.docx?/i.test(f.accept);
+  // Ashby's "Autofill from resume" at the top reads a file and writes its guesses over the form. It is not the resume box.
+  const onlyReads = (f) => !!f.closest('[class*="autofill-pane"], [class*="autofill-input"]');
   const resumeInput =
-    files.find((f) => /resume|\bcv\b|curriculum|bio ?data/i.test(fileDesc(f)) && !isCoverInput(f) && takesPdf(f)) ||
-    files.find((f) => !isCoverInput(f) && !OTHER_DOC.test(fileDesc(f)) && takesPdf(f)) || null;
+    files.find((f) => f.closest('[cx-prop-label="Resume"]') && takesPdf(f)) || // Zoho: the box at the top only reads details out of a file
+    files.find((f) => /resume|\bcv\b|curriculum|bio ?data/i.test(fileDesc(f)) && !isCoverInput(f) && takesPdf(f) && !onlyReads(f)) ||
+    files.find((f) => !onlyReads(f) && !isCoverInput(f) && !OTHER_DOC.test(fileDesc(f)) && takesPdf(f)) || null;
   // No file box at all, only a drop area (some career sites): the file is dropped on it.
   const dropZone = !files.length
     ? [...root.querySelectorAll('[class*="dropzone" i], [data-testid*="drop" i], [class*="file-drop" i], [class*="drop-zone" i]')].find((z) => visible(z) && /resume|\bcv\b|upload|drag/i.test(z.textContent))
@@ -1581,10 +1827,10 @@ async function applyForm(mode, payload) {
   let sensitive = 0;
   for (const el of fields) {
     if (/^(radio|checkbox)$/.test(el.type)) {
-      const name = el.name || el.id;
+      const name = groupName(el);
       if (!name) continue;
-      if (!groups.has(name)) groups.set(name, []);
-      groups.get(name).push(el);
+      if (ashbyChoice(el)) groups.set(name, matesOf(el));
+      else groups.set(name, [...(groups.get(name) || []), el]);
       continue;
     }
     const desc = describe(el);
@@ -1597,23 +1843,99 @@ async function applyForm(mode, payload) {
       coverBox = el;
       continue;
     }
-    const key = el.tagName === "TEXTAREA" ? null : keyFor(el, desc);
+    if (el.tagName !== "TEXTAREA" && basedIn(label) && (el.tagName !== "SELECT" || yesNoOptions(optionText(el)))) {
+      known.push({ el, key: "based_in", value: basedIn(label) === "yes" ? "Yes" : "No" });
+      continue;
+    }
+    // A yes/no question first: "authorized to work in the country ...?" is not asking for a country.
+    const yn = el.tagName === "SELECT" ? (yesNoOptions(optionText(el)) ? yesNoKey(label) : null) : el.type === "text" && label.length <= 160 && ASKS_YES_NO.test(label) ? yesNoKey(label) : null;
+    if (yn) {
+      known.push({ el, key: yn });
+      continue;
+    }
+    let key = el.tagName === "SELECT" && yesNoOptions(optionText(el)) ? null : keyFor(el, desc);
+    // Lever asks "Expected CTC" or "Notice period" in a big box too; a long question there is one to write about.
+    if (el.tagName === "TEXTAREA" && !(label.length <= 60 && /^(expected_ctc_lpa|current_ctc_lpa|current_fixed_lpa|notice_period_days|experience_years|relevant_experience_years|both_ctc|degree|address_line|current_company|current_title|linkedin|github|portfolio)$/.test(key))) key = null;
     if (key) known.push({ el, key });
     else if (el.type === "date" || el.type === "month") continue;
     else if (el.tagName !== "TEXTAREA" && SKILL_YEARS.test(label) && (!prof || skillYearsFor(label))) known.push({ el, key: "skill_years", value: prof ? skillYearsFor(label) : "" });
-    else if (el.tagName === "SELECT" && yesNoKey(label) && yesNoOptions(optionText(el))) known.push({ el, key: yesNoKey(label) });
     else if (label) others.push({ el, question: label });
   }
   for (const [name, els] of groups) {
     const q = groupQuestion(els[0]);
     if (!q) continue;
-    if (SENSITIVE.test(q)) {
+    if (SENSITIVE.test(q) || /pronoun|gender|ethnic|veteran|disabilit|consent/i.test(name)) { // Lever's "He/him" boxes: only the name says it
       sensitive++;
       continue;
     }
-    const yn = els[0].type === "radio" ? yesNoKey(q) : null;
+    const home = oneOf(els[0]) && yesNoOptions(els.map(radioLabel)) ? basedIn(q) : null;
+    if (home) {
+      known.push({ el: els[0], key: "based_in", group: els, label: q, value: home === "yes" ? "Yes" : "No" });
+      continue;
+    }
+    const yn = oneOf(els[0]) ? yesNoKey(q) : null;
+    // "Notice period: 15 days or less / 30 days / 60 days": the option our number falls in.
+    const amount = oneOf(els[0]) && !yesNoOptions(els.map(radioLabel)) ? (SKILL_YEARS.test(q) ? (!prof || skillYearsFor(q) ? "skill_years" : null) : keyFromLabel(q)) : null;
     if (yn && yesNoOptions(els.map(radioLabel))) known.push({ el: els[0], key: yn, group: els, label: q });
+    else if (/^(notice_period_days|experience_years|relevant_experience_years|skill_years|current_ctc_lpa|expected_ctc_lpa|city)$/.test(amount || "")) known.push({ el: els[0], key: amount, group: els, label: q, value: amount === "skill_years" && prof ? skillYearsFor(q) : "" });
     else others.push({ el: els[0], question: q, group: els, name });
+  }
+  // The skills of the resume that goes in, else those with years in the Apply profile.
+  const skillNames = () => (payload?.history?.skills?.length ? payload.history.skills : (prof?.skill_years || []).map((x) => x.skill)).slice(0, 15);
+  const dateFields = new Map();
+  for (const el of all) {
+    if (!isDatePart(el) || inHistory(el) || !visible(el)) continue;
+    const box = el.closest('[data-automation-id="dateInputWrapper"], [data-automation-id^="formField-"]') || el;
+    dateFields.set(box, [...(dateFields.get(box) || []), el]);
+  }
+  // Skills one at a time: Zoho's box takes a suggestion, Keka's takes any word and has a tick to add it.
+  const zohoSkills = root.querySelector("skills-tag input.skillset-input");
+  const kekaSkills = document.getElementById("skillCheck") && root.querySelector("#skills-container input#skills");
+  const skillBox = [zohoSkills, kekaSkills].find((el) => el && visible(el));
+  if (skillBox) {
+    const i = others.findIndex((o) => o.el === skillBox);
+    if ((!payload || skillNames().length) && i >= 0) {
+      others.splice(i, 1);
+      known.push({ el: skillBox, key: "skills", label: "Skills" });
+    }
+  }
+  const addSkill = async (el, skill) => {
+    const set = (t) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, t);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new KeyboardEvent("keyup", { key: t.slice(-1), bubbles: true }));
+    };
+    el.focus({ preventScroll: true });
+    set(skill);
+    if (el === kekaSkills) {
+      document.getElementById("skillCheck").click();
+      await sleep(30);
+      if (!el.value) return true;
+      set("");
+      return false;
+    }
+    const tags = () => root.querySelectorAll(".skl-selected-skill-li").length;
+    const had = tags();
+    for (let end = Date.now() + 3500, listed = false; Date.now() < end; ) {
+      await sleep(120);
+      const rows = [...document.querySelectorAll(".skl-suggested-skill li")].filter(visible);
+      const hit = rows.find((x) => clean(x.textContent).toLowerCase() === skill.toLowerCase());
+      if (rows.length && !listed) { // answered: what isn't there a moment later isn't in their list
+        listed = true;
+        end = Math.min(end, Date.now() + 1200);
+      }
+      if (!hit) continue;
+      hit.click();
+      for (let i = 0; i < 8 && tags() === had; i++) await sleep(60);
+      break;
+    }
+    if (el.value) set("");
+    return tags() > had;
+  };
+  for (const parts of dateFields.values()) {
+    const label = labelOf(parts[0]);
+    const key = JOIN_DATE.test(label) ? "join_date" : GRAD_DATE.test(label) ? "graduation_date" : null; // any other date: the user's
+    if (key) known.push({ el: parts[0], key, parts, label });
   }
   for (const el of [...listButtons, ...comboInputs]) {
     if (inHistory(el)) continue;
@@ -1623,21 +1945,24 @@ async function applyForm(mode, payload) {
       sensitive++;
       continue;
     }
-    let key = null;
-    if (!SKILL_YEARS.test(label)) for (const [k, re] of RULES) if (re.test(label)) {
-      key = k;
-      break;
+    if (el.matches(PROMPT) && /^\W*(type to add )?((your|key|relevant|technical) )?skills\W*$/i.test(label)) {
+      if (!payload || skillNames().length) known.push({ el, key: "skills", custom: true, label });
+      continue;
     }
-    if (!key && SKILL_YEARS.test(label) && (!prof || skillYearsFor(label))) known.push({ el, key: "skill_years", custom: true, label, value: prof ? skillYearsFor(label) : "" });
-    else if (!key && yesNoKey(label)) known.push({ el, key: yesNoKey(label), custom: true, label });
+    const yn = ASKS_YES_NO.test(label) ? yesNoKey(label) : null;
+    const key = yn ? null : keyFromLabel(label);
+    if (basedIn(label)) known.push({ el, key: "based_in", custom: true, label, value: basedIn(label) === "yes" ? "Yes" : "No" });
+    else if (!key && !yn && SKILL_YEARS.test(label) && (!prof || skillYearsFor(label))) known.push({ el, key: "skill_years", custom: true, label, value: prof ? skillYearsFor(label) : "" });
+    else if (yn || (!key && yesNoKey(label))) known.push({ el, key: yn || yesNoKey(label), custom: true, label });
     else if (key) known.push({ el, key, custom: true, label });
     else others.push({ el, question: label, custom: true });
   }
   const historyCount = (histSections.work ? 1 : 0) + (histSections.edu ? 1 : 0);
-  const hasForm = known.length + historyCount >= 2 || ((!!resumeInput || !!dropZone) && known.length + historyCount >= 1) || (dialogs.length > 0 && (known.length + others.length > 0 || !!resumeInput));
+  const hasForm = !noForm && (known.length + historyCount >= 2 || ((!!resumeInput || !!dropZone) && known.length + historyCount >= 1) || (dialogs.length > 0 && (known.length + others.length > 0 || !!resumeInput)));
 
+  if (noForm && (mode === "fill" || mode === "review")) return { found: false, filled: [], questions: [], missing: [], rows: [], empty: [], optional: [], url: location.href };
   if (mode === "scan") {
-    return { found: hasForm, fields: known.length + historyCount, questions: others.length, resumeUpload: !!resumeInput || !!dropZone, coverUpload: !!coverInput || !!coverBox, url: location.href };
+    return { login: fields.length < 12 && [...document.querySelectorAll('input[type="password"]')].some(visible), found: hasForm, fields: known.length + historyCount, questions: others.length, resumeUpload: !!resumeInput || !!dropZone, coverUpload: !!coverInput || !!coverBox, url: location.href };
   }
 
   const setValue = (el, v) => {
@@ -1657,6 +1982,35 @@ async function applyForm(mode, payload) {
   const nums = (s) => (s.match(/\d+(\.\d+)?/g) || []).map(Number);
   // "no" starts "No, I don't" but not "Not applicable"
   const startsWord = (t, want) => t.startsWith(want) && !/[a-z0-9]/i.test(t.charAt(want.length));
+  // The option whose range holds a number: "3-5 years", "15 days or less", "1 month", "10+ years", "12 - 15 LPA".
+  const pickNumber = (opts, low, key, value) => {
+    const days = key === "notice_period_days";
+    const pay = /_lpa$/.test(key);
+    const n = pay && value >= 1000 ? value / 100000 : value; // rupees and lakhs compared as lakhs
+    const rows = opts.map((o) => {
+      const t = low(o).replace(/(\d),(?=\d)/g, "$1");
+      if (days && /immediate|serving|already|available now/.test(t) && !/\d/.test(t)) return { o, a: 0, b: 0 };
+      const unit = (x) => (days && /month/.test(t) ? x * 30 : days && /week/.test(t) ? x * 7 : pay && x >= 1000 ? x / 100000 : x);
+      const [a, b] = nums(t).map(unit);
+      if (a === undefined) return null;
+      if (b !== undefined && b >= a) return { o, a, b };
+      if (/\+|more|above|over|greater|after|later|>|≥/.test(t)) return { o, a, up: true };
+      if (/less|under|below|within|upto|up to|before|earlier|<|≤/.test(t)) return { o, b: a, down: true };
+      return { o, a, b: a };
+    }).filter(Boolean);
+    if (pay && opts.some((o) => /[$€£]|\b(usd|eur|gbp)\b/.test(low(o)))) return null;
+    const between = rows.filter((r) => !r.up && !r.down);
+    return (
+      between.find((r) => r.a === n && r.b === n) ||
+      // a border number: 30 days' notice belongs to "15-30 days", 4 years to "4-6 years"
+      between.find((r) => (days ? n > r.a && n <= r.b : n >= r.a && n < r.b)) ||
+      between.find((r) => n >= r.a && n <= r.b) ||
+      between.find((r) => /experience_years$/.test(key) && r.a === r.b && n >= r.a && n < r.a + 1) ||
+      rows.filter((r) => r.down && n <= r.b).sort((x, y) => x.b - y.b)[0] ||
+      rows.filter((r) => r.up && n >= r.a).sort((x, y) => y.a - x.a)[0] ||
+      null
+    )?.o || null;
+  };
   // The option for a value: exact text, then starts-with, then a number inside a range ("3-5 years"), then contains.
   const pickFrom = (opts, textOf, key, v) => {
     const want = String(v).toLowerCase().trim();
@@ -1667,24 +2021,32 @@ async function applyForm(mode, payload) {
         return opts.find((o) => { const t = textOf(o).toLowerCase(); return t.startsWith(want.slice(0, 3)) || t === n || t === n.padStart(2, "0"); }) || null;
       }
     }
-    let hit = opts.find((o) => textOf(o).toLowerCase() === want) || opts.find((o) => startsWord(textOf(o).toLowerCase(), want));
-    if (!hit && /^(experience_years|notice_period_days)$/.test(key) && !isNaN(Number(v))) {
-      // "3-5 years", "15 days or less", "1 month", "10+ years", "Immediate": the option whose range holds the number
-      const n = Number(v);
-      const days = key === "notice_period_days";
-      hit = opts.find((o) => {
-        const t = textOf(o).toLowerCase();
-        if (days && /immediate|serving|already/.test(t)) return n === 0 && /immediate/.test(t);
-        const unit = days && /month/.test(t) ? 30 : days && /week/.test(t) ? 7 : 1;
-        const [a0, b0] = nums(t);
-        if (a0 === undefined) return false;
-        const a = a0 * unit;
-        const b = b0 === undefined ? undefined : b0 * unit;
-        if (b !== undefined) return n >= a && n <= b;
-        if (/\+|more|above|over|greater/.test(t)) return n >= a;
-        if (/less|under|below|within|upto|up to/.test(t)) return n <= a;
-        return days ? n === a : n >= a && n < a + 1;
-      });
+    const low = (o) => bare(textOf(o)).toLowerCase();
+    let hit = opts.find((o) => low(o) === want);
+    if (!hit && /^(yes|no)$/.test(want)) {
+      // "Yes, ..." once is the yes; two different ones ("Yes, but I need sponsorship") are the user's to choose
+      const starts = opts.filter((o) => startsWord(low(o), want));
+      return starts.length === 1 ? starts[0] : null;
+    }
+    if (!hit && /^(experience_years|relevant_experience_years|notice_period_days|expected_ctc_lpa|current_ctc_lpa|current_fixed_lpa|graduation_year)$/.test(key) && !isNaN(Number(v))) {
+      hit = pickNumber(opts, low, key, Number(v)) || (/experience_years$/.test(key) ? pickNumber(opts, low, key, Math.floor(Number(v))) : null);
+      if (hit || key !== "graduation_year") return hit;
+    }
+    if (!hit) hit = opts.find((o) => startsWord(low(o), want));
+    if (!hit && key === "degree") { // "B.Tech" is "BTech"
+      const flat = (t) => t.toLowerCase().replace(/[^a-z]/g, "");
+      hit = opts.find((o) => flat(low(o)) === flat(want));
+      // "Highest level of education": the level of that degree, when only one choice says it
+      const LEVELS = [[/^(b\.?\s?(tech|e|sc|com|a|arch|ba|ca|pharm)|bachelor)\b/i, /\bbachelor|\bundergraduate degree/], [/^(m\.?\s?(tech|e|sc|com|a|ba|ca|pharm)|master|pgdm)\b/i, /\bmaster/], [/^(ph\.?\s?d|doctor)/i, /\bdoctor|\bph\.?d/], [/^(diploma|polytechnic)\b/i, /\bdiploma\b(?!.*(high|secondary))(?<!(high school|secondary) diploma)/]];
+      const level = LEVELS.find(([re]) => re.test(want))?.[1];
+      const same = !hit && level ? opts.filter((o) => level.test(low(o))) : [];
+      if (same.length === 1) hit = same[0];
+    }
+    if (!hit && key === "city") {
+      const names = cityNames(want);
+      hit = opts.find((o) => names.some((n) => startsWord(low(o), n)));
+      const land = String(payload?.profile?.country || "").toLowerCase();
+      if (!hit && land && opts.length > 60) hit = opts.find((o) => low(o) === land); // "Location": a list of countries
     }
     if (!hit && want.length >= 3) hit = opts.find((o) => textOf(o).toLowerCase().includes(want));
     // Phone country code: "India (+91)", "+91" when the country name isn't listed.
@@ -1701,9 +2063,13 @@ async function applyForm(mode, payload) {
   const choiceText = (o) => clean(o.getAttribute("data-automation-label") || o.getAttribute("aria-label") || o.textContent);
   const optionsFor = (el) => {
     const id = el.getAttribute("aria-controls") || el.getAttribute("aria-owns");
-    const scope = (id && document.getElementById(id)) || document;
-    return [...scope.querySelectorAll('[role="option"], [data-automation-id="promptOption"], [data-automation-id="menuItem"]')].filter(
-      (o) => visible(o) && o.getAttribute("aria-disabled") !== "true",
+    const mine = id && (home(el).getElementById?.(id) || document.getElementById(id));
+    // No list named: any open one, but not another field's (Greenhouse's phone country list is always on the page).
+    const others = mine ? [] : [...home(el).querySelectorAll("[aria-controls], [aria-owns]")].filter((x) => x !== el).map((x) => home(el).getElementById?.(x.getAttribute("aria-controls") || x.getAttribute("aria-owns"))).filter(Boolean);
+    const ROW = '[role="option"], [data-automation-id="promptOption"], [data-automation-id="menuItem"]';
+    // The innermost row only: on Workday the row around "promptOption" ignores clicks. Chosen pills aren't choices.
+    return [...(mine || home(el)).querySelectorAll(ROW), ...(!mine && home(el) !== document ? document.querySelectorAll(ROW) : [])].filter(
+      (o) => visible(o) && o.getAttribute("aria-disabled") !== "true" && !o.querySelector(ROW) && !o.closest('[data-automation-id="selectedItemList"]') && !/^no (items|results|matches)\b/i.test(clean(o.textContent)) && !others.some((l) => l.getAttribute("role") === "listbox" && l.contains(o)),
     );
   };
   const waitOptions = async (el, ms) => {
@@ -1723,8 +2089,97 @@ async function applyForm(mode, payload) {
       target?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }));
     }
   };
+  // Workday draws only the rows in view of a long list (countries): read it all by scrolling, choose, go back to it.
+  // Choosing from the first rows would take "British Indian Ocean Territory" for India.
+  const pickFromLong = async (el, key, v) => {
+    await sleep(150); // the first rows come a moment before the rest
+    const rows = () => optionsFor(el);
+    let box = rows()[0]?.parentElement;
+    while (box && box !== document.body && box.scrollHeight <= box.clientHeight + 4) box = box.parentElement;
+    if (!box || box === document.body) return pickFrom(rows(), choiceText, key, v);
+    const scrollThrough = async (see) => {
+      box.scrollTop = 0;
+      for (let i = 0, last = -1; i < 80 && box.scrollTop !== last; i++) {
+        await sleep(40);
+        const done = see();
+        if (done) return done;
+        last = box.scrollTop;
+        box.scrollTop = last + Math.max(40, box.clientHeight * 0.8);
+      }
+      return see();
+    };
+    const texts = new Set();
+    await scrollThrough(() => void rows().forEach((o) => texts.add(choiceText(o))));
+    const want = pickFrom([...texts], (t) => t, key, v);
+    return want === null ? null : scrollThrough(() => rows().find((o) => choiceText(o) === want));
+  };
+  // Workday's search box: type, press Enter, take the row that is the answer. Never "the first one".
+  const choosePrompt = async (el, v, more = false) => {
+    if (!more && customValue(el)) return false;
+    const put = (t) => { // no blur in between: leaving the box closes its list
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, t);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const same = (t) => clean(t).toLowerCase().replace(/^the /, "");
+    const want = same(String(v));
+    const had = pills(el)?.length || 0;
+    const gotIt = () => (pills(el)?.length || 0) > had;
+    el.focus({ preventScroll: true });
+    el.click();
+    put(String(v));
+    for (const t of ["keydown", "keyup"]) el.dispatchEvent(new KeyboardEvent(t, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+    let hit = null;
+    for (const end = Date.now() + 3000; Date.now() < end && !gotIt(); ) {
+      await sleep(100);
+      const opts = optionsFor(el);
+      hit = opts.find((o) => same(choiceText(o)) === want) || null;
+      if (hit) break;
+      // "Pune University" is "Savitribai Phule Pune University" when no other row has it. Skills must be exact.
+      const has = more ? [] : opts.filter((o) => ` ${same(choiceText(o)).replace(/[^a-z0-9+#.]+/g, " ")} `.includes(` ${want.replace(/[^a-z0-9+#.]+/g, " ")} `));
+      if (has.length === 1) {
+        hit = has[0];
+        break;
+      }
+      if (opts.length && Date.now() > end - 1800) break; // the answer to the search is there and we aren't in it
+    }
+    if (hit && !gotIt()) press(hit);
+    for (let i = 0; i < 12 && !gotIt(); i++) await sleep(80);
+    if (!gotIt()) put("");
+    escape(el);
+    await sleep(80);
+    return gotIt();
+  };
+  // A Workday date: every part typed into its own box, left only at the end (left halfway, it empties the others).
+  const putDateParts = async (parts, y, m, d) => {
+    const partOf = (el) => (`${el.getAttribute("data-automation-id") || ""} ${el.id || ""}`.match(/dateSection(Month|Day|Year)/i) || [])[1]?.toLowerCase();
+    const val = { year: y, month: m, day: d };
+    const two = (el) => (partOf(el) === "year" ? String(val.year) : String(val[partOf(el)]).padStart(2, "0"));
+    if (!parts.length || parts.some((el) => !val[partOf(el)] || !isEmpty(el))) return false; // half a date is refused: the user's
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    const wrong = () => parts.filter((el) => Number(el.value) !== Number(two(el)));
+    for (let round = 0; round < 2 && wrong().length; round++) {
+      let last = null;
+      for (const el of wrong()) {
+        el.focus({ preventScroll: true });
+        set.call(el, "");
+        for (const c of two(el)) {
+          el.dispatchEvent(new KeyboardEvent("keydown", { key: c, bubbles: true, cancelable: true }));
+          if (el.value.length < two(el).length && !(Number(el.value) === Number(two(el)) && el.value)) set.call(el, el.value + c);
+          el.dispatchEvent(new Event("input", { bubbles: true }));
+          el.dispatchEvent(new KeyboardEvent("keyup", { key: c, bubbles: true }));
+        }
+        last = el;
+      }
+      last?.blur();
+      await sleep(60);
+    }
+    if (wrong().length) return false;
+    parts.forEach((el) => mark(el));
+    return true;
+  };
   const chooseCustom = async (el, key, v) => {
     if (customValue(el)) return false;
+    if (el.matches(PROMPT)) return choosePrompt(el, v);
     let opts;
     if (comboSet.has(el)) {
       try {
@@ -1732,18 +2187,25 @@ async function applyForm(mode, payload) {
       } catch {
         /* ignore */
       }
-      setValue(el, String(v));
-      el.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
-      opts = await waitOptions(el, 2500);
+      const box = selectBox(el);
+      if (box) { // react-select opens on a press; typing alone leaves it shut
+        box.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, view: window, button: 0 }));
+        opts = await waitOptions(el, 600);
+      }
+      if (!opts || !pickFrom(opts, choiceText, key, v)) {
+        setValue(el, String(v));
+        el.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+        opts = await waitOptions(el, box ? 1200 : 2500);
+      }
     } else {
       el.click();
-      opts = await waitOptions(el, 700);
+      opts = await waitOptions(el, isWorkday ? 2500 : 700);
       if (!opts.length) {
         press(el);
         opts = await waitOptions(el, 1500);
       }
     }
-    const hit = pickFrom(opts, choiceText, key, v);
+    const hit = isWorkday && opts.length && !comboSet.has(el) ? await pickFromLong(el, key, v) : pickFrom(opts, choiceText, key, v);
     if (!hit) {
       if (comboSet.has(el)) setValue(el, "");
       escape(el);
@@ -1758,15 +2220,15 @@ async function applyForm(mode, payload) {
   };
   const COLORS = { profile: "#16a34a", memory: "#2563eb", ai: "#7c3aed" };
   const mark = (el, how = "profile") => {
-    const target = /^(radio|checkbox)$/.test(el.type) ? el.closest("fieldset, [role=radiogroup], label") || el : el;
+    const target = ashbyChoice(el) || (/^(radio|checkbox)$/.test(el.type) ? el.closest("fieldset, [role=radiogroup], label") || el : el);
     target.style.outline = `2px solid ${COLORS[how] || COLORS.profile}`;
     target.style.outlineOffset = "1px";
     target.setAttribute("data-applyalter", how);
   };
-  const putAnswer = (el, group, answer, how) => {
+  const putAnswer = (el, group, answer, how, over = false) => { // over: the user changed it in the panel
     const v = String(answer);
     if (group) {
-      if (!group.length || group.some((r) => r.checked)) return false;
+      if (!group.length || (group.some(isOn) && !over)) return false;
       if (group[0].type === "checkbox" && group.length === 1) {
         if (!/^(yes|true|checked|1)$/i.test(v)) return false;
         group[0].click();
@@ -1774,13 +2236,15 @@ async function applyForm(mode, payload) {
         return true;
       }
       const want = v.toLowerCase();
-      const hit = group.find((r) => radioLabel(r).toLowerCase() === want) || group.find((r) => startsWord(radioLabel(r).toLowerCase(), want));
+      const text = (r) => bare(radioLabel(r)).toLowerCase();
+      const starts = group.filter((r) => startsWord(text(r), want));
+      const hit = group.find((r) => text(r) === want) || (starts.length === 1 || !/^(yes|no)$/.test(want) ? starts[0] : null);
       if (!hit) return false;
       hit.click();
       mark(hit, how);
       return true;
     }
-    if (!isEmpty(el)) return false;
+    if (!isEmpty(el) && !over) return false;
     if (el.tagName === "SELECT") {
       const opt = pickOption(el, "", v);
       if (!opt) return false;
@@ -1799,11 +2263,13 @@ async function applyForm(mode, payload) {
     return new File([bytes], f.name, { type: "application/pdf", lastModified: Date.now() });
   };
   const dropFile = (zone, f) => {
+    if (zone?.hasAttribute("data-applyalter") && f?.b64) return zone.getAttribute("data-applyalter-file") === fileMark(f); // dropped before: this one, or an older one
     if (!zone || !f || !f.b64) return false;
     try {
       const dt = new DataTransfer();
       dt.items.add(pdfFile(f));
       for (const type of ["dragenter", "dragover", "drop"]) zone.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }));
+      zone.setAttribute("data-applyalter-file", fileMark(f));
       mark(zone);
       return true;
     } catch {
@@ -1819,6 +2285,7 @@ async function applyForm(mode, payload) {
       input.dispatchEvent(new Event("input", { bubbles: true }));
       input.dispatchEvent(new Event("change", { bubbles: true }));
       const shown = input.closest("div,label,section") || input;
+      input.setAttribute("data-applyalter-file", fileMark(f));
       if (input.files.length === 1 && visible(shown)) mark(shown);
       return input.files.length === 1;
     } catch {
@@ -1839,33 +2306,77 @@ async function applyForm(mode, payload) {
   };
 
   // Required fields still empty right now (after the user's own edits), each with a ref to jump to.
-  if (mode === "check") {
+  const sig = (el) => `${el.id || ""} ${el.getAttribute("data-automation-id") || ""} ${el.name || ""} ${labelOf(el) || el.getAttribute("aria-label") || ""}`.toLowerCase();
+  // Keka's end date is switched off until the start date is in.
+  const KEKA_DATE = /^(experienceDateOfJoining|educationDateOfJoining|dateOfRelieving|dateOfCompletion)_\d+$/;
+  const blockFields = (box) => [...box.querySelectorAll('input:not([type=hidden]):not([type=file]), select, textarea, button[aria-haspopup="listbox"], [role="combobox"]:not(input)')].filter((el) => !el.disabled || KEKA_DATE.test(el.id));
+  const TABLE_ROW = ".tabular-main-div, #experienceDetails > div, #educationDetails > div"; // Zoho, Keka
+  const blocksIn = (sec) => {
+    const rows = [...sec.querySelectorAll(TABLE_ROW)];
+    if (rows.length) return rows.map(blockFields);
+    // Workday: fields named "workExperience-3--jobTitle": one block per number
+    const byId = new Map();
+    for (const el of blockFields(sec)) {
+      const m = (el.id || "").match(HIST_ID);
+      if (m) {
+        if (!byId.has(m[1])) byId.set(m[1], []);
+        byId.get(m[1]).push(el);
+      }
+    }
+    if (byId.size) return [...byId.values()];
+    // elsewhere: each fieldset / group in the section that holds fields and no smaller group
+    const groups = [...sec.querySelectorAll('fieldset, [role="group"]')].filter((g) => blockFields(g).length && !g.querySelector('fieldset, [role="group"]'));
+    if (groups.length) return groups.map(blockFields);
+    const own = blockFields(sec);
+    return own.length >= 2 ? [own] : [];
+  };
+  // A question as a person reads it: some sites write it twice (one for screen readers) or mix a list's messages in.
+  const tidy = (label, max = 120) => {
+    let l = clean(label).replace(/\s*[*✱]\s*₹?\s*$/, "").replace(/\s*[*✱]\s*/g, " ").replace(/\bno (location|results?|options?|matches) found\b.*$/i, "").replace(/\b(select one|required)\b/gi, "").trim();
+    const half = l.slice(0, Math.floor(l.length / 2)).trim();
+    if (half.length > 2 && l === `${half} ${half}`) l = half;
+    return l.length > max ? `${l.slice(0, max - 1).trim()}…` : l;
+  };
+  // Required boxes with nothing in them.
+  const emptyRequired = () => {
     const out = [];
     const seenGroups = new Set();
-    const starred = (el) => /[*✱]\s*$/.test(labelOf(el)) || / required\b/i.test(el.getAttribute("aria-label") || "");
+    const zohoStar = (el) => !!el.closest("[cx-prop-label]") && !!el.closest(".crc-form-row, .crc-form-tabularrow")?.querySelector(".crc-form-mandatory");
+    const starred = (el) => zohoStar(el) || ashbyMust(el) || SAID_REQUIRED.test(plainLabel(el)) || /[*✱]\s*$/.test(labelOf(el)) || / required\b/i.test(el.getAttribute("aria-label") || "");
     for (const el of deepAll(root, "input:not([type=hidden]), select, textarea")) {
-      if (el.disabled || el.readOnly) continue;
+      if (el.disabled || el.readOnly || el.getAttribute("aria-hidden") === "true" || el.closest('[role="option"]') || (el.tagName === "INPUT" && !comboSet.has(el) && !/^(radio|checkbox|file)$/.test(el.type) && isTrap(el))) continue; // react-select's own hidden copy
       const required = el.required || el.getAttribute("aria-required") === "true" || starred(el);
-      if (!required) continue;
+      if (!required || (el === skillBox && root.querySelector(".skl-selected-skill-li, #skills-container [id^='skill-']"))) continue;
       if (el.type === "radio" || el.type === "checkbox") {
-        const name = el.name || el.id;
+        const name = groupName(el);
         if (!name || seenGroups.has(name)) continue;
         seenGroups.add(name);
-        const group = el.name ? [...document.querySelectorAll(`input[name="${CSS.escape(el.name)}"]`)] : [el];
-        if (group.length && !group.some((r) => r.checked)) out.push({ ref: refOf(group[0]), label: groupQuestion(el) });
+        const group = matesOf(el);
+        if (group.length && !group.some(isOn)) out.push({ ref: refOf(group[0]), label: groupQuestion(el) });
         continue;
       }
       if (el.type === "file") {
-        if (!el.files?.length) out.push({ ref: refOf(el), label: labelOf(el) || "A file upload" });
+        // many sites empty the box once they have the file: ours is marked
+        if (!el.files?.length && !el.closest("[data-applyalter]")) out.push({ ref: refOf(el), label: labelOf(el) || "A file upload" });
         continue;
       }
       if (comboSet.has(el) ? !customValue(el) : visible(el) && isEmpty(el)) out.push({ ref: refOf(el), label: labelOf(el) || el.name || "A required field" });
     }
     for (const el of listButtons) {
+      if ([...(el.closest("[cx-prop-label]")?.querySelectorAll("input") || [])].some((x) => !isEmpty(x))) continue; // Zoho: a list beside a filled box
       if ((el.getAttribute("aria-required") === "true" || starred(el)) && !customValue(el)) out.push({ ref: refOf(el), label: labelOf(el) || "A choice" });
     }
-    return { empty: out.map((x) => ({ ...x, label: x.label.replace(/\s*[*✱]\s*$/, "").slice(0, 90) })), url: location.href };
-  }
+    // Keka wants the month a course (or job) began; a resume often has only the year, so it is the user's to pick.
+    for (const [kind, name] of [["work", "Work experience"], ["edu", "Education"]]) {
+      if (!/true/i.test(kekaTable(kind)?.dataset.content || "")) continue;
+      [...kekaTable(kind).children].forEach((row, i) => {
+        const at = row.querySelector('[id*="DateOfJoining_"]');
+        if (at && !at.value && [...row.querySelectorAll('input[type="text"]')].some((x) => x.value)) out.push({ ref: refOf(at), label: `${name} ${i + 1}: start date` });
+      });
+    }
+    const label = (l) => (/^\W*captcha\W*$/i.test(l) ? "The code in the picture (captcha)" : tidy(l));
+    return out.map((x) => ({ ...x, label: label(x.label) })).filter((x, i, a) => a.findIndex((y) => y.label === x.label) === i);
+  };
   if (mode === "focus") {
     const el = deepOne(document, `[data-applyalter-ref="${CSS.escape(payload.ref)}"]`);
     if (!el) return { found: false };
@@ -1883,12 +2394,31 @@ async function applyForm(mode, payload) {
     return { found: true };
   }
 
+  // The words around one box, without what is typed in it: the form's own hint or complaint ("Message is too long").
+  const wordsNear = (el) => {
+    let box = el.parentElement;
+    for (let i = 0; i < 2 && box?.parentElement && box.parentElement.querySelectorAll("input:not([type=hidden]),select,textarea").length === 1; i++) box = box.parentElement;
+    return clean([...(box?.childNodes || [])].map((n) => (n === el ? "" : n.contains?.(el) ? [...n.childNodes].filter((x) => x !== el).map((x) => x.textContent).join(" ") : n.textContent)).join(" "));
+  };
+  const TOO_LONG = /\btoo long\b|\bexceed(s|ed|ing)?\b|\blonger than\b|\b(at most|no more than|less than|fewer than|maximum( of)?|max\.?|up to)\s*[\d,]+\s*(char|word|letter)/i;
   if (mode === "answer") {
     const filled = [];
+    // Many forms only say an answer is too long after it is in. Then its last sentences go, one by one, until it fits.
+    const makeItFit = async (el, before) => {
+      const over = () => { const now = wordsNear(el); return now !== before && TOO_LONG.test(now.replace(before, " ")); };
+      const settle = async () => { el.blur(); await sleep(150); };
+      await settle();
+      const parts = el.value.match(/[^.!?]+[.!?]*\s*/g) || [];
+      while (parts.length > 1 && over()) {
+        parts.pop();
+        setValue(el, parts.join("").trim());
+        await settle();
+      }
+    };
     for (const a of payload.answers || []) {
       const el = deepOne(root, `[data-applyalter-ref="${CSS.escape(a.ref)}"]`) || deepOne(document, `[data-applyalter-ref="${CSS.escape(a.ref)}"]`);
       if (!el) continue;
-      const how = a.source === "ai" ? "ai" : "memory";
+      const how = { ai: "ai", user: "page" }[a.source] || "memory";
       if (isCustom(el) || el.getAttribute("aria-haspopup") === "listbox" || el.getAttribute("role") === "combobox") {
         if (!comboSet.has(el) && !listButtons.includes(el)) {
           // the step re-rendered: treat it as a list button or a search box by what it is now
@@ -1901,8 +2431,12 @@ async function applyForm(mode, payload) {
         }
         continue;
       }
-      const group = /^(radio|checkbox)$/.test(el.type) && (el.name || el.id) ? [...document.querySelectorAll(`input[name="${CSS.escape(el.name || el.id)}"]`)] : null;
-      if (putAnswer(el, group, a.answer, how)) filled.push(a.ref);
+      const group = /^(radio|checkbox)$/.test(el.type) || ashbyChoice(el) ? matesOf(el) : null;
+      const before = group ? "" : wordsNear(el);
+      if (!putAnswer(el, group, a.answer, how, a.source === "user")) continue;
+      filled.push(a.ref);
+      if (a.source === "user") el.removeAttribute("data-applyalter-put"); // theirs now: "Fill again" leaves it
+      if (how !== "memory" && !group && el.tagName !== "SELECT") await makeItFit(el, before);
     }
     return { filled, url: location.href };
   }
@@ -1911,8 +2445,10 @@ async function applyForm(mode, payload) {
   const p = payload.profile || {};
   // A separate country-code field means the phone field wants the number without "+91".
   const hasPhoneCode = known.some((k) => k.key === "phone_country");
-  const valueFor = (key) => {
+  const valueFor = (key, label = "") => {
     if (key === "full_name") return [p.first_name, p.last_name].filter(Boolean).join(" ");
+    if (key === "city_state") return p.city;
+    if (key === "both_ctc") return p.current_ctc_lpa && p.expected_ctc_lpa ? `Current: ${p.current_ctc_lpa} LPA, expected: ${p.expected_ctc_lpa} LPA` : "";
     if (key === "phone_country") return p.phone || p.country ? p.country || "India" : "";
     if (key === "phone_type") return p.phone ? "Mobile" : "";
     if (key === "graduation_month") return p.graduation_month ? MONTH_NAMES[Number(p.graduation_month) - 1] || "" : "";
@@ -1927,6 +2463,7 @@ async function applyForm(mode, payload) {
       return d.toISOString().slice(0, 10); // yyyy-mm-dd, put in the field's own format by fitValue
     }
     if (key === "phone" && hasPhoneCode) return String(p.phone || "").replace(/^\+\d{1,3}[\s-]*/, "").replace(/[\s-]/g, "");
+    if (key === "relocate" && p.relocate === "no" && label && p.city && cityIn(p.city, label)) return "Yes"; // "in Pune, or willing to move?" and lives there
     if (YES_NO.some(([k]) => k === key)) return p[key] === "yes" ? "Yes" : p[key] === "no" ? "No" : "";
     const v = p[key];
     return v === undefined || v === null ? "" : String(v);
@@ -1936,10 +2473,19 @@ async function applyForm(mode, payload) {
   const fitValue = (el, key, v) => {
     if (!v) return v;
     const label = `${labelOf(el)} ${el.placeholder || ""}`.toLowerCase();
-    if (/_ctc_lpa$/.test(key) && !isNaN(Number(v))) {
+    if (key === "city_state" && el.tagName !== "SELECT") return [p.city, p.state, /country/.test(label) ? p.country : ""].filter(Boolean).join(", ");
+    if (key === "address_line" && el.tagName === "TEXTAREA") return [v, p.city, p.state, p.postal_code].filter(Boolean).join(", ");
+    if (key === "both_ctc" && (el.type === "number" || el.tagName === "SELECT")) return "";
+    // Boards whose text boxes take words: "16" alone means nothing to a company abroad.
+    const words = el.tagName === "TEXTAREA" || (el.type === "text" && !/numeric|decimal/.test(el.inputMode || "") && !el.pattern && !/numeric/i.test(el.getAttribute("data-automation-id") || "") && /(greenhouse\.io|lever\.co|ashbyhq\.com|\.myworkday(jobs|site)\.com|\.keka\.com|\.zohorecruit\.\w+)$/.test(location.hostname) && !el.closest("crux-number-component") && !/number|numeric|digit/.test(label));
+    if (words && !isNaN(Number(v)) && !/inr|₹|lpa|lakh|days/.test(label) && (/_lpa$/.test(key) ? !/#,##/.test(label) && (/annual|yearly/.test(label) || !/month/.test(label)) : !/month/.test(label))) { // no unit asked: say which one it is
+      if (/_lpa$/.test(key)) return `${v} LPA`;
+      if (key === "notice_period_days") return `${v} days`;
+    }
+    if (/_lpa$/.test(key) && !isNaN(Number(v))) {
       const lakhs = Number(v);
-      const monthly = /per month|monthly|\/\s*month|p\.?m\b/.test(label);
-      const rupees = /\binr\b|rupee|₹|\brs\.?\b|in numbers|absolute|amount/.test(label) && !/lakh|lac|\blpa\b/.test(label);
+      const monthly = /per month|monthly|\/\s*month|p\.?m\b/.test(label) && !/annual|yearly|per annum/.test(label);
+      const rupees = /\binr\b|rupee|₹|\brs\.?\b|in numbers|absolute|amount|#,##/.test(label) && !/lakh|lac|\blpa\b/.test(label);
       if (monthly) return String(Math.round((lakhs * 100000) / 12));
       if (rupees) return String(Math.round(lakhs * 100000));
       return v;
@@ -1954,17 +2500,190 @@ async function applyForm(mode, payload) {
       if (!fmt) return key === "graduation_date" ? `${m}/${y}` : `${d}/${m}/${y}`; // Indian forms: dd/mm/yyyy
       return fmt.replace(/yyyy/i, y).replace(/yy/i, y.slice(2)).replace(/mm/i, m).replace(/dd/i, d);
     }
-    if (/^(experience_years|skill_years)$/.test(key) && /\bmonths?\b/.test(label) && !/\byears?\b/.test(label) && !isNaN(Number(v))) return String(Math.round(Number(v) * 12));
+    if (/^(experience_years|relevant_experience_years|skill_years)$/.test(key) && /\bmonths?\b/.test(label) && !/\byears?\b/.test(label) && !isNaN(Number(v))) return String(Math.round(Number(v) * 12));
     if (key === "notice_period_days" && /month/.test(label) && !isNaN(Number(v))) return String(Math.round((Number(v) / 30) * 10) / 10);
     return v;
   };
-  const LEARN = /^(city|state|address_line|postal_code|current_company|current_title|experience_years|notice_period_days|current_ctc_lpa|expected_ctc_lpa|linkedin|github|portfolio)$/;
+  // A file box holds ours (the resume may have been made anew since: then it is replaced), or one the user picked, which stays.
+  const fileMark = (f) => `${f.name}:${f.b64?.length || 0}`;
+  const isOurs = (input) => !!input.files?.length && (input.getAttribute("data-applyalter-file") || "").startsWith(`${input.files[0].name}:`);
+  const wantsFile = (input, f) => !!f && (!input.files?.length || (isOurs(input) && input.getAttribute("data-applyalter-file") !== fileMark(f)));
+  // What is on the form right now, read from the page itself (never from what we think we wrote): every answered box,
+  // what deserves a second look and why, and what is empty. Changes nothing.
+  if (mode === "review") {
+    const byEl = new Map(known.map((k) => [k.el, k]));
+    const howOf = (el) => el.closest("[data-applyalter]")?.getAttribute("data-applyalter") || "page";
+    const numberIn = (s) => { const m = String(s).replace(/,/g, "").match(/\d+(\.\d+)?/); return m ? Number(m[0]) : NaN; };
+    const SAME = {
+      email: (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase(),
+      phone: (a, b) => a.replace(/\D/g, "").slice(-10) === b.replace(/\D/g, "").slice(-10),
+      first_name: (a, b) => clean(a).toLowerCase() === clean(b).toLowerCase(),
+    };
+    SAME.last_name = SAME.full_name = SAME.first_name;
+    SAME.current_ctc_lpa = SAME.expected_ctc_lpa = SAME.notice_period_days = (a, b) => numberIn(a) === numberIn(b);
+    const lookAt = (el, how, label, value) => {
+      const v = el.validity;
+      if (el.getAttribute("aria-invalid") === "true" || (v && !v.valid && !v.valueMissing)) return "The form doesn't accept this";
+      if (/\btoo long\b/i.test(wordsNear(el))) return "Too long for this form: shorten it";
+      if (how === "ai") return "Written by AI: read it";
+      if (el.tagName === "TEXTAREA" && how === "memory") return "Your answer from an earlier form: does it fit this job?";
+      if (el.maxLength > 20 && value.length >= el.maxLength) return "Cut off: the form takes no more";
+      const k = byEl.get(el);
+      if (!k || k.custom || k.group || k.parts || el.tagName === "SELECT") return "";
+      const mine = SAME[k.key] && fitValue(el, k.key, k.value || valueFor(k.key, labelOf(el)));
+      if (mine && !SAME[k.key](value, mine)) return `Your profile says ${mine}`;
+      if (/_lpa$/.test(k.key) && /^\s*\d+(\.\d+)?\s*$/.test(value) && numberIn(value) < 1000 && !/lpa|lakh|lac|month/i.test(`${label} ${el.placeholder || ""}`)) return "Lakhs or full rupees? The form doesn't say";
+      return "";
+    };
+    const rows = [];
+    const add = (el, label, value, how = howOf(el), look = lookAt(el, how, label, value)) => {
+      const l = tidy(label);
+      if (value && !/^\+\d{1,4}$/.test(value) && (l || how !== "page")) rows.push({ el, label: l || "An answer", value: clean(value).slice(0, 400), how, look });
+    };
+    const seenGroups = new Set();
+    const seenDates = new Set();
+    const boxes = [...deepAll(root, "input:not([type=hidden]), select, textarea"), ...listButtons];
+    for (const el of boxes) {
+      if (el.disabled || inSearch(el) || inHistory(el) || el === skillBox || el.closest('[role="option"]')) continue;
+      if (/^(radio|checkbox)$/.test(el.type)) {
+        const name = groupName(el);
+        if (!name || seenGroups.has(name)) continue;
+        seenGroups.add(name);
+        const group = matesOf(el);
+        const on = group.filter(isOn);
+        if (!on.length || !group.some((x) => visible(x.closest("label, fieldset, div") || x))) continue;
+        add(on[0], groupQuestion(el) || radioLabel(el), el.type === "checkbox" && group.length === 1 ? "Yes" : on.map(radioLabel).join(", "));
+        continue;
+      }
+      if (el.type === "file") {
+        const file = el === resumeInput ? "resume" : el === coverInput ? "cover" : "";
+        if (!el.files?.length) continue;
+        if (file) rows.push({ el, file, label: file === "resume" ? "Resume" : "Cover letter", value: el.files[0].name, how: "page", look: "" });
+        else add(el, labelOf(el) || "File", el.files[0].name);
+        continue;
+      }
+      if (!visible(el)) continue;
+      if (isDatePart(el)) {
+        const parts = [...dateFields.values()].find((x) => x.includes(el));
+        if (!parts || seenDates.has(parts)) continue;
+        seenDates.add(parts);
+        if (parts.every((x) => !isEmpty(x))) add(parts[0], labelOf(parts[0]), parts.map((x) => x.value).join("/"));
+        continue;
+      }
+      if (isCustom(el)) {
+        const label = labelOf(el) || el.getAttribute("aria-label") || "";
+        if (/country code/i.test(label)) continue;
+        add(el, label, customValue(el));
+        continue;
+      }
+      if (el.readOnly || isTrap(el) || isEmpty(el) || /\.(countryCode|currency|salaryPeriod|months)$/.test(el.name || "")) continue;
+      if (el.tagName === "INPUT" && !TEXTLIKE.test((el.getAttribute("type") || "").toLowerCase())) continue;
+      const months = monthsOf(el);
+      if (/^(country code|phone country code)$/i.test(labelOf(el))) continue;
+      const text = el.tagName === "SELECT" ? clean(el.selectedOptions[0]?.textContent) : el.value;
+      add(el, labelOf(el) || el.placeholder || "", months && !isEmpty(months) ? `${text} years ${clean(months.selectedOptions?.[0]?.textContent || months.value)} months` : text);
+    }
+    if (skillBox) add(skillBox, "Skills", [...root.querySelectorAll(".skl-selected-skill-li, #skills-container [id^='skill-']")].map((x) => clean(x.textContent)).filter(Boolean).join(", "), howOf(skillBox), "");
+    for (const [kind, name] of [["work", "Work experience"], ["edu", "Education"]]) {
+      if (!histSections[kind]) continue;
+      blocksIn(histSections[kind]).forEach((els, i) => {
+        const parts = [];
+        let last = null; // a date's parts read as one: "Jan 2021", "01/2021"
+        for (const el of els) {
+          if (el.tagName === "TEXTAREA" || !visible(el)) continue;
+          if (el.type === "checkbox" || el.type === "radio") { if (el.checked) parts.push(/current|present|still/i.test(sig(el)) ? "current" : radioLabel(el)); last = null; continue; }
+          const v = /^(INPUT|SELECT)$/.test(el.tagName) && !isCustom(el) ? (isEmpty(el) ? "" : el.tagName === "SELECT" ? clean(el.selectedOptions[0]?.textContent) : clean(el.value)) : customValue(el);
+          const date = (isDatePart(el) && el.closest('[data-automation-id="dateInputWrapper"]')) || (el.getAttribute("aria-controls") || "").match(/^(.*_(from|to))_(month|year)$/)?.[1] || null;
+          if (v && date && date === last) parts[parts.length - 1] += `${isDatePart(el) ? "/" : " "}${v}`;
+          else if (v) parts.push(v);
+          last = v ? date : null;
+        }
+        const from = els.find((el) => el.closest("[data-applyalter]")) || els[0];
+        if (parts.length) add(from, `${name} ${i + 1}`, parts.join(" · "), howOf(from), "");
+      });
+    }
+    rows.sort((a, b) => { const x = a.el.compareDocumentPosition(b.el); return x & 1 ? 0 : x & 4 ? -1 : x & 2 ? 1 : 0; });
+    // Empty because the Apply profile has nothing for it: the panel says so, and where to add it.
+    const lacks = new Set(known.filter((k) => k.el !== skillBox && !k.parts && !(k.value || valueFor(k.key, k.label || labelOf(k.el)))).map((k) => refOf(k.el)));
+    const empty = emptyRequired().map((x) => (lacks.has(x.ref) ? { ...x, lacks: true } : x));
+    const must = new Set(empty.map((x) => x.ref));
+    const blank = (k) => (k.parts ? k.parts.every(isEmpty) : k.group ? !k.group.some(isOn) : isCustom(k.el) ? !customValue(k.el) : isEmpty(k.el));
+    const optional = [...known, ...others]
+      .filter((k) => k.el !== skillBox && k.key !== "phone_country" && blank(k))
+      .map((k) => ({ ref: refOf(k.el), label: tidy(k.question || k.label || labelOf(k.el)) }))
+      .filter((x) => x.label && !must.has(x.ref) && !empty.some((e) => e.label === x.label));
+    // How it can be answered from the panel: words, a list to pick from, or (nothing said) only on the page itself.
+    const askOf = (el) => {
+      if (!el || el.type === "file" || isCustom(el) || listButtons.includes(el) || isDatePart(el) || inHistory(el) || el === skillBox) return {};
+      if (el.type === "checkbox" && !ashbyChoice(el)) return {};
+      if (el.type === "radio" || ashbyChoice(el)) {
+        const options = matesOf(el).map((x) => clean(radioLabel(x))).filter(Boolean);
+        return options.length > 1 && new Set(options).size === options.length ? { kind: "choice", options } : {};
+      }
+      if (el.tagName === "SELECT") {
+        const options = [...el.options].filter((o) => o.value && !o.disabled).map((o) => clean(o.textContent)).filter(Boolean);
+        return !el.multiple && options.length && options.length <= 60 ? { kind: "choice", options } : {};
+      }
+      const max = el.maxLength > 0 ? el.maxLength : 0;
+      if (el.tagName === "TEXTAREA") return { kind: "textarea", max };
+      return el.tagName === "INPUT" && !el.readOnly && /^(text|email|tel|url|number|)$/.test((el.getAttribute("type") || "").toLowerCase()) ? { kind: "text", max } : {};
+    };
+    const byRef = (ref) => deepOne(document, `[data-applyalter-ref="${CSS.escape(ref)}"]`);
+    return { found: hasForm || !!deepOne(document, "[data-applyalter]"), rows: rows.map(({ el, ...x }) => ({ ...x, ...(x.look ? askOf(el) : {}), ref: refOf(el) })), empty: empty.map((x) => ({ ...x, ...askOf(byRef(x.ref)) })), optional, url: location.href };
+  }
+
+  const kekaRows = { work: [], edu: [] }; // rows the user had filled before the resume went in
+  let kekaRead = false;
+  const LEARN = /^(city|state|address_line|postal_code|current_company|current_title|relevant_experience_years|current_fixed_lpa|experience_years|notice_period_days|current_ctc_lpa|expected_ctc_lpa|linkedin|github|portfolio)$/;
+  // Keka reads the resume it is given and writes what it understood over the form, so there the resume goes in first and
+  // the user's own details after it. Only boxes that were empty before are taken back from its guesses.
+  if (resumeInput && wantsFile(resumeInput, payload.file) && document.getElementById("jobApplicationForm") && document.getElementsByName("resume.location").length) {
+    const empty = known.filter((k) => !k.group && !k.custom && !k.parts && k.el !== skillBox && isEmpty(k.el));
+    const at = document.getElementsByName("resume.location")[0];
+    // What the user already typed is kept safe: Keka writes over it, and makes its two tables again from nothing.
+    const typed = known.filter((k) => !k.group && !k.custom && !k.parts && k.el !== skillBox && !isEmpty(k.el)).map((k) => [k.el, k.el.value]);
+    const rowValues = (kind) => [...(kekaTable(kind)?.children || [])].map((row) => [...row.querySelectorAll('input:not([type="hidden"])')].map((x) => [x.id.replace(/_\d+$/, ""), x.type === "checkbox" ? x.checked : x.value])).filter((row) => row.some(([, v]) => v));
+    for (const kind of ["work", "edu"]) kekaRows[kind] = rowValues(kind);
+    const failed = document.getElementById("resume-parse-error");
+    if (attachFile(resumeInput, payload.file)) {
+      for (const end = Date.now() + 15000; Date.now() < end && !at.value && !(failed && visible(failed)); ) await sleep(150);
+      await sleep(200);
+      for (const k of empty) if (!isEmpty(k.el) && fitValue(k.el, k.key, k.value || valueFor(k.key, labelOf(k.el)))) k.el.value = "";
+      for (const [el, v] of typed) if (el.value !== v) setValue(el, v);
+      kekaRead = true;
+    }
+  }
   const filled = [];
+  const zohoTyped = [];
+  const numbers = []; // boxes a number went into, checked again at the end
   let alreadyFilled = 0;
   const seen = new Set();
-  for (const { el, key, group, custom, label, value } of known) {
-    const valueOf = () => (key === "skill_years" ? value || "" : valueFor(key));
+  for (const { el, key, group, custom, label, value, parts } of known) {
+    const valueOf = () => (key === "skill_years" || key === "based_in" ? value || "" : valueFor(key, label || labelOf(el)));
     const rangeKey = key === "skill_years" ? "experience_years" : key;
+    if (parts) {
+      const [y, m, d] = String(valueOf()).split("-").map(Number);
+      if (parts.some((x) => !isEmpty(x))) alreadyFilled++;
+      else if (y && (await putDateParts(parts, y, m, d))) filled.push(label || key);
+      continue;
+    }
+    if (key === "skills") {
+      if (el === skillBox ? root.querySelector(".skl-selected-skill-li, #skills-container [id^='skill-']") : customValue(el)) {
+        alreadyFilled++;
+        continue;
+      }
+      let n = 0;
+      const by = Date.now() + 25000; // never keeps the user waiting for a slow list
+      const missed = [];
+      const one = (skill) => (el === skillBox ? addSkill(el, skill) : choosePrompt(el, skill, true));
+      for (const skill of skillNames()) if (Date.now() < by) (await one(skill)) ? n++ : missed.push(skill);
+      if (n && missed[0] === skillNames()[0] && Date.now() < by && (await one(missed[0]))) n++; // the first search can answer too late
+      if (n) {
+        mark(el);
+        filled.push(`${n} skill${n === 1 ? "" : "s"}`);
+      }
+      continue;
+    }
     if (custom) {
       if (customValue(el)) {
         alreadyFilled++;
@@ -1980,19 +2699,24 @@ async function applyForm(mode, payload) {
       continue;
     }
     if (group) {
-      if (group.some((r) => r.checked)) {
+      if (group.some(isOn)) {
         alreadyFilled++;
         continue;
       }
-      const v = valueOf();
+      let v = valueOf();
+      if (v && key === "city") { const at = group.filter((x) => cityIn(v, radioLabel(x))); v = at.length === 1 ? bare(radioLabel(at[0])) : ""; } // "Current location: Pune / Bengaluru"
+      if (v && /_lpa$|_days$|_years$/.test(key)) { const o = pickFrom(group, radioLabel, rangeKey, v); v = o ? bare(radioLabel(o)) : ""; }
       if (v && putAnswer(el, group, v, "profile")) filled.push(label || key);
       continue;
     }
-    if (!isEmpty(el)) {
+    // Full already: left alone. Only what we wrote ourselves, untouched since, is written again when the profile has
+    // changed meanwhile (the wrong email corrected, then "Fill again").
+    const ours = el.tagName !== "SELECT" && el.hasAttribute("data-applyalter-put") && el.getAttribute("data-applyalter-put") === el.value;
+    if (!isEmpty(el) && !(ours && ![el.getAttribute("data-applyalter-raw"), ""].includes(fitValue(el, key, valueOf())))) {
       alreadyFilled++;
       continue;
     }
-    if ((key === "first_name" || key === "last_name") && seen.has("full_name")) continue;
+    if ((key === "first_name" || key === "last_name") && seen.has("full_name") && !el.required) continue;
     const v = fitValue(el, key, valueOf());
     if (!v) continue;
     if (el.tagName === "SELECT") {
@@ -2000,10 +2724,23 @@ async function applyForm(mode, payload) {
       if (!opt) continue;
       setValue(el, opt.value);
     } else {
-      setValue(el, v);
+      const months = key === "experience_years" && monthsOf(el);
+      setValue(el, months ? String(Math.floor(Number(v))) : v);
+      if (months) {
+        const n = String(Math.round((Number(v) % 1) * 12));
+        if (months.tagName === "SELECT") {
+          const opt = [...months.options].find((o) => o.value === n || clean(o.textContent) === n);
+          if (opt) setValue(months, opt.value);
+        } else setValue(months, n);
+      } else if (!isNaN(Number(v)) && String(v).trim()) numbers.push({ el, key, v: Number(v) });
+      if (el.closest("[cx-prop-label]")) zohoTyped.push(el);
     }
     seen.add(key);
     mark(el);
+    if (el.tagName !== "SELECT") {
+      el.setAttribute("data-applyalter-raw", v);
+      el.setAttribute("data-applyalter-put", el.value);
+    }
     // What went in, so a change the user makes can be offered for the Apply profile (only values put in as is).
     if (el.tagName !== "SELECT" && LEARN.test(key) && v === valueOf()) {
       el.setAttribute("data-applyalter-key", key);
@@ -2014,25 +2751,6 @@ async function applyForm(mode, payload) {
 
   // ---- work history and education blocks
   const H = payload.history || {};
-  const sig = (el) => `${el.id || ""} ${el.getAttribute("data-automation-id") || ""} ${el.name || ""} ${labelOf(el) || el.getAttribute("aria-label") || ""}`.toLowerCase();
-  const blockFields = (box) => [...box.querySelectorAll('input:not([type=hidden]):not([type=file]), select, textarea, button[aria-haspopup="listbox"], [role="combobox"]:not(input)')].filter((el) => !el.disabled);
-  const blocksIn = (sec) => {
-    // Workday: fields named "workExperience-3--jobTitle": one block per number
-    const byId = new Map();
-    for (const el of blockFields(sec)) {
-      const m = (el.id || "").match(HIST_ID);
-      if (m) {
-        if (!byId.has(m[1])) byId.set(m[1], []);
-        byId.get(m[1]).push(el);
-      }
-    }
-    if (byId.size) return [...byId.values()];
-    // elsewhere: each fieldset / group in the section that holds fields and no smaller group
-    const groups = [...sec.querySelectorAll('fieldset, [role="group"]')].filter((g) => blockFields(g).length && !g.querySelector('fieldset, [role="group"]'));
-    if (groups.length) return groups.map(blockFields);
-    const own = blockFields(sec);
-    return own.length >= 2 ? [own] : [];
-  };
   const waitFor = async (ok, ms) => {
     const end = Date.now() + ms;
     while (Date.now() < end) {
@@ -2073,11 +2791,46 @@ async function applyForm(mode, payload) {
     if (el.type === "date") return false; // a full date needs a day the resume doesn't have
     return putText(el, month ? `${pad2(month)}/${year}` : String(year));
   };
+  // Keka's dates are "January 2021", from a calendar: written without opening it. No month known = left for the user.
+  const putKekaDate = (el, v) => {
+    el.value = v;
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    if (v) mark(el);
+    return !!v;
+  };
   const fillBlock = async (els, kind, e) => {
     let n = 0;
+    const dated = new Set();
+    const fieldApart = els.some((el) => /major|branch|speciali[sz]|field ?of ?study/.test(sig(el)));
+    const degree = fieldApart && e.degree && e.field && e.degree.toLowerCase().endsWith(` in ${e.field.toLowerCase()}`) ? e.degree.slice(0, -e.field.length - 4) : e.degree;
     for (const el of els) {
+      if (el.disabled) continue;
       const s = sig(el);
-      const custom = el.tagName !== "INPUT" && el.tagName !== "SELECT" && el.tagName !== "TEXTAREA" || el.getAttribute("role") === "combobox" || el.getAttribute("aria-autocomplete") === "list" || el.getAttribute("data-automation-id") === "searchBox";
+      if (KEKA_DATE.test(el.id)) {
+        const end = /^dateOf/.test(el.id);
+        const [y, m] = end ? [e.end_year, e.end_month] : [e.start_year, e.start_month];
+        if (!el.value && y && m && !(end && e.current) && putKekaDate(el, `${MONTH_NAMES[m - 1]} ${y}`)) n++;
+        continue;
+      }
+      // Zoho's "Duration": a month list and a year list, from and to
+      const part = (el.getAttribute("aria-controls") || "").match(/_(from|to)_(month|year)$/);
+      if (part) {
+        const [y, m] = part[1] === "to" ? [e.end_year, e.end_month] : [e.start_year, e.start_month];
+        const v = part[2] === "year" ? y : m && MONTH_NAMES[m - 1];
+        if (v && !(part[1] === "to" && e.current) && (await putChoice(el, [String(v)]))) n++;
+        continue;
+      }
+      const dateBox = isDatePart(el) && el.closest('[data-automation-id="dateInputWrapper"]');
+      if (dateBox) {
+        if (dated.has(dateBox)) continue;
+        dated.add(dateBox);
+        const end = /enddate|lastyear|\bto\b/.test(s);
+        if (end && kind === "work" && e.current) continue;
+        const parts = [...dateBox.querySelectorAll("input")].filter((x) => isDatePart(x) && !x.disabled);
+        if (await putDateParts(parts, end ? e.end_year : e.start_year, end ? e.end_month : e.start_month)) n++;
+        continue;
+      }
+      const custom = el.tagName !== "INPUT" && el.tagName !== "SELECT" && el.tagName !== "TEXTAREA" || el.getAttribute("role") === "combobox" || el.getAttribute("aria-autocomplete") === "list" || el.matches(PROMPT);
       let ok = false;
       if (kind === "work") {
         if (el.type === "checkbox") {
@@ -2095,7 +2848,7 @@ async function applyForm(mode, payload) {
       } else {
         if (/grade|gpa|cgpa|percentage|marks|score/.test(s)) continue;
         if (/field ?of ?study|fieldofstudy|major|speciali[sz]|discipline|branch|stream/.test(s)) ok = custom ? await putChoice(el, [e.field]) : putText(el, e.field);
-        else if (/degree|qualification|course|education level/.test(s)) ok = custom || el.tagName === "SELECT" ? (custom ? await putChoice(el, [e.degree, e.level]) : putText(el, e.degree) || putText(el, e.level)) : putText(el, e.degree);
+        else if (/degree|qualification|course|education level/.test(s)) ok = custom || el.tagName === "SELECT" ? (custom ? await putChoice(el, [e.degree, e.level]) : putText(el, e.degree) || putText(el, e.level)) : putText(el, degree);
         else if (/school|universit|institut|college/.test(s)) ok = custom ? await putChoice(el, [e.school]) : putText(el, e.school);
         else if (/first ?year|from|start/.test(s) && /date|year|attended/.test(s)) ok = putDate(el, s, e.start_year, null);
         else if (/last ?year|\bto\b|end|graduat|passing|completion/.test(s) && /date|year|attended|graduat|passing/.test(s)) ok = putDate(el, s, e.end_year, null);
@@ -2104,34 +2857,100 @@ async function applyForm(mode, payload) {
     }
     return n;
   };
+  // The company (or school) a block already names, and whether anything is in it at all
+  const nameIn = (els, kind) => els.filter((el) => (kind === "work" ? /company|employer|organi[sz]ation/ : /school|universit|institut|college/).test(sig(el))).map((el) => (/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) ? (isEmpty(el) ? "" : el.tagName === "SELECT" ? clean(el.selectedOptions[0]?.textContent) : el.value) : customValue(el))).find(Boolean) || "";
+  const flatName = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const sameOrg = (a, b) => { const [x, y] = [flatName(a), flatName(b)]; return x.length > 2 && y.length > 2 && (x.includes(y) || y.includes(x)); };
+  const orgOf = (e, kind) => (kind === "work" ? e.company : e.school);
+  const untouched = (els) => els.every((el) => (el.type === "checkbox" ? !el.checked : /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) ? isEmpty(el) : !customValue(el)));
+  // Keka has read the resume: its rows come one request at a time. The user's own rows go back in; its guesses make
+  // room for what the user's resume here says (a date stays when only its month is unknown to us and the year agrees).
+  const settleKeka = async (kind, sec, list, cap) => {
+    const rows = () => [...kekaTable(kind).children];
+    for (let same = 0, last = -1, i = 0; same < 6 && i < 50; i++) {
+      same = rows().length === last ? same + 1 : 0;
+      last = rows().length;
+      await sleep(100);
+    }
+    const mine = kekaRows[kind];
+    const dropRow = (row) => row.querySelector('[id$="Details_remove"]')?.click();
+    const put = (el, v) => {
+      if (el.type === "checkbox") { if (el.checked !== !!v && !el.disabled) el.click(); }
+      else if (KEKA_DATE.test(el.id)) putKekaDate(el, v || "");
+      else setValue(el, v || "");
+    };
+    if (mine.length) {
+      while (rows().length < mine.length) {
+        const n = rows().length;
+        press(addButtonIn(sec));
+        if (!(await waitFor(() => rows().length > n, 5000))) return;
+      }
+      rows().slice(mine.length).forEach(dropRow);
+      mine.forEach((vals, i) => vals.forEach(([id, v]) => { const el = rows()[i].querySelector(`[id^="${id}_"]`); if (el) put(el, v); }));
+      return;
+    }
+    rows().forEach((row, i) => {
+      const els = blockFields(row);
+      const e = list[i];
+      if (!e) { // more rows than the resume has jobs: misread, unless ours is a list cut short
+        if (list.length < cap || list.some((x) => sameOrg(nameIn(els, kind), orgOf(x, kind)))) dropRow(row);
+        return;
+      }
+      for (const el of els) {
+        if (KEKA_DATE.test(el.id)) {
+          const end = /^dateOf/.test(el.id);
+          const [y, m] = end ? [e.end_year, e.end_month] : [e.start_year, e.start_month];
+          if (el.value && (m || (end && e.current) || !y || !el.value.endsWith(String(y)))) putKekaDate(el, "");
+        } else if (el.type !== "checkbox" && !(/location/i.test(el.id) && sameOrg(el.value, e.location))) el.value = "";
+      }
+    });
+  };
   const historyFilled = [];
   for (const [kind, list, cap] of [["work", H.experience || [], 5], ["edu", H.education || [], 3]]) {
     const sec = histSections[kind];
     if (!sec || !list.length) continue;
+    const table = !!sec.querySelector(TABLE_ROW) || !!kekaTable(kind) || !!sec.querySelector(".tabular-group-add");
+    if (kekaRead && kekaTable(kind)) await settleKeka(kind, sec, list, cap);
     let blocks = blocksIn(sec);
     // Only an empty section gets new blocks: when the site already made some (from the resume it read), those are filled.
-    if (!blocks.length) {
-      for (let i = 0; i < Math.min(list.length, cap); i++) {
+    // A table that opens with one empty row (Keka) is still an empty one.
+    if (!blocks.length || (table && (kekaRead ? !kekaRows[kind].length : blocks.every(untouched)))) {
+      for (let i = blocks.length; i < Math.min(list.length, cap); i++) {
         const add = addButtonIn(sec);
         if (!add) break;
         const before = blocksIn(sec).length;
         press(add);
-        if (!(await waitFor(() => blocksIn(sec).length > before, 2500))) break;
+        if (!(await waitFor(() => blocksIn(sec).length > before, table ? 5000 : 2500))) break;
       }
       blocks = blocksIn(sec);
     }
-    for (let i = 0; i < blocks.length && i < list.length; i++) {
-      if (await fillBlock(blocks[i], kind, list[i])) historyFilled.push(kind === "work" ? `Work experience ${i + 1}` : `Education ${i + 1}`);
+    for (let i = 0; i < blocks.length; i++) {
+      // A block that already names a company gets that job's details, never those of the job at the same place in our list.
+      const named = nameIn(blocks[i], kind);
+      const e = named ? list.find((x) => sameOrg(named, orgOf(x, kind))) : list[i];
+      if (e && (await fillBlock(blocks[i], kind, e))) historyFilled.push(kind === "work" ? `Work experience ${i + 1}` : `Education ${i + 1}`);
     }
   }
   filled.push(...historyFilled);
+  // Zoho opens a list of places under City, State and Pin code a moment after typing: shut, or it covers the form.
+  if (zohoTyped.length) {
+    await sleep(700);
+    zohoTyped.forEach(escape);
+  }
+  // A box that takes only whole numbers turns "4.5" into 45. The nearest true answer goes in, or none.
+  for (const { el, key, v } of numbers) {
+    const now = () => Number(String(el.value).replace(/[,\s]/g, ""));
+    if ((now() === v && !el.validity?.stepMismatch) || key === "phone" || key === "postal_code") continue;
+    if (/experience_years$/.test(key) || key === "skill_years") setValue(el, String(Math.floor(v)));
+    if (now() !== Math.floor(v)) setValue(el, "");
+  }
 
   const attached = resumeInput
-    ? !resumeInput.files?.length ? attachFile(resumeInput, payload.file) : true
-    : dropZone && !dropZone.hasAttribute("data-applyalter") ? dropFile(dropZone, payload.file) : !!dropZone;
+    ? wantsFile(resumeInput, payload.file) ? attachFile(resumeInput, payload.file) : isOurs(resumeInput)
+    : dropFile(dropZone, payload.file);
   let coverAttached = false;
   if (payload.coverLetter) {
-    if (coverInput && !coverInput.files?.length) coverAttached = attachFile(coverInput, payload.coverLetter);
+    if (coverInput) coverAttached = wantsFile(coverInput, payload.coverLetter) ? attachFile(coverInput, payload.coverLetter) : isOurs(coverInput);
     else if (coverBox && isEmpty(coverBox) && payload.coverLetter.text) {
       setValue(coverBox, coverBox.maxLength > 0 ? payload.coverLetter.text.slice(0, coverBox.maxLength) : payload.coverLetter.text);
       mark(coverBox);
@@ -2139,34 +2958,49 @@ async function applyForm(mode, payload) {
     }
   }
 
+  // "Max 500 characters" written beside the box, where the box itself doesn't say.
+  const saidLimit = (el) => {
+    if (!/^(TEXTAREA|INPUT)$/.test(el.tagName) || /^(radio|checkbox)$/.test(el.type)) return 0;
+    const m = wordsNear(el).match(/\b(max(imum)?\.?( of)?|up to|at most|no more than|less than|under|limit( of)?:?)\s*([\d,]{2,6})\s*char|\b0\s*\/\s*([\d,]{2,6})\b/i);
+    const n = m ? Number((m[5] || m[6]).replace(/,/g, "")) : 0;
+    return n >= 50 && n <= 10000 ? n : 0;
+  };
   // The other questions, still empty: the panel answers them from saved answers, or offers AI for open ones.
   const questions = [];
+  for (const k of known) {
+    if (k.custom) {
+      if (!customValue(k.el)) others.push({ el: k.el, question: k.label, custom: true });
+      continue;
+    }
+    if (!(k.group || k.el.tagName === "SELECT") || (k.group ? k.group.some(isOn) : !isEmpty(k.el))) continue;
+    others.push({ el: k.el, question: k.label || labelOf(k.el) || k.key, group: k.group }); // no option fits what we know
+  }
   for (const o of others) {
     const el = o.el;
     if (o.custom) {
       if (customValue(el)) continue;
-      const required = el.getAttribute("aria-required") === "true" || / required\b|[*✱]/i.test(el.getAttribute("aria-label") || "");
+      const required = ashbyMust(el) || el.getAttribute("aria-required") === "true" || / required\b|[*✱]/i.test(el.getAttribute("aria-label") || "");
       questions.push({ ref: refOf(el), question: o.question.replace(/\s*[*✱]\s*$/, "").slice(0, 300), kind: "select", options: [], custom: true, required, max_chars: 0 });
       continue;
     }
-    if (o.group ? (!o.group.length || o.group.some((r) => r.checked)) : !isEmpty(el)) continue;
+    if (o.group ? (!o.group.length || o.group.some(isOn)) : !isEmpty(el)) continue;
     const kind = o.group && o.group.length ? (o.group[0].type === "checkbox" ? "checkbox" : "radio") : el.tagName === "SELECT" ? "select" : el.tagName === "TEXTAREA" ? "textarea" : "text";
     const options = o.group ? o.group.map(radioLabel).filter(Boolean) : el.tagName === "SELECT" ? optionText(el) : [];
-    const required = o.group ? o.group.some((r) => r.required) : el.required || el.getAttribute("aria-required") === "true";
-    questions.push({ ref: refOf(el), question: o.question.replace(/\s*[*✱]\s*$/, "").slice(0, 300), kind, options: options.slice(0, 60), required: !!required, max_chars: el.maxLength > 0 ? el.maxLength : 0 });
+    const required = ashbyMust(el) || (o.group ? o.group.some((r) => r.required) : el.required || el.getAttribute("aria-required") === "true");
+    questions.push({ ref: refOf(el), question: o.question.replace(/\s*[*✱]\s*$/, "").slice(0, 300), kind, options: options.slice(0, 60), required: !!required, max_chars: el.maxLength > 0 ? el.maxLength : saidLimit(el) });
   }
 
   // Required fields still empty (other than the questions above), for the user.
   const todo = [];
   for (const el of deepAll(root, "input:not([type=hidden]), select, textarea")) {
     if (el.disabled || !(el.required || el.getAttribute("aria-required") === "true")) continue;
-    if (el.hasAttribute("data-applyalter-ref")) continue;
+    if (questions.some((q) => q.ref === el.getAttribute("data-applyalter-ref"))) continue;
     if (el.type === "file") {
       if (!el.files?.length && el !== resumeInput && el !== coverInput) todo.push(labelOf(el) || "A file upload");
       continue;
     }
     if (el.type === "radio" || el.type === "checkbox") {
-      if (el.name && ![...document.querySelectorAll(`input[name="${CSS.escape(el.name)}"]`)].some((r) => r.checked)) todo.push(groupQuestion(el));
+      if (el.name && !matesOf(el).some(isOn)) todo.push(groupQuestion(el));
       continue;
     }
     if (visible(el) && isEmpty(el)) todo.push(labelOf(el) || el.name || "A required field");
@@ -2186,6 +3020,7 @@ async function applyForm(mode, payload) {
       /* the panel was closed or the extension reloaded */
     }
   };
+  window.__applyalterDialog = dialogs.length > 0;
   // The fields of the steps already seen, so only a new step is reported.
   window.__applyalterSeen = window.__applyalterSeen || new WeakSet();
   for (const el of deepAll(root, "input, select, textarea")) window.__applyalterSeen.add(el);
@@ -2196,12 +3031,13 @@ async function applyForm(mode, payload) {
     // for in the same LinkedIn/Indeed tab an hour later is still tracked.
     let until = Date.now() + 30 * 60_000;
     const live = () => Date.now() < until;
-    let before = DONE.test(document.body?.innerText || "");
+    const pageText = () => [document.body?.innerText || "", ...deepAll(document, DIALOG).filter((d) => home(d) !== document).map((d) => d.innerText || d.textContent)].join("\n");
+    let before = DONE.test(pageText());
     const answers = new Map(); // question -> {answer, kind}: what the user answered, across steps
     const changes = new Map(); // profile key -> {key, label, was, value}: filled values the user changed
-    const NUMBER_KEY = /^(experience_years|notice_period_days|current_ctc_lpa|expected_ctc_lpa)$/;
+    const NUMBER_KEY = /^(relevant_experience_years|current_fixed_lpa|experience_years|notice_period_days|current_ctc_lpa|expected_ctc_lpa)$/;
     const collect = () => {
-      const scope = [...document.querySelectorAll('[role="dialog"], [aria-modal="true"], dialog[open]')].filter(visible).pop() || document;
+      const scope = deepAll(document, DIALOG).filter(visible).pop() || document;
       const doneGroups = new Set();
       for (const el of deepAll(scope, "input, select, textarea")) {
         if (el.disabled || el.type === "hidden" || el.type === "file" || el.type === "password") continue;
@@ -2225,11 +3061,11 @@ async function applyForm(mode, payload) {
         let a = "";
         let kind = "text";
         if (el.type === "radio" || el.type === "checkbox") {
-          const name = el.name || el.id;
+          const name = groupName(el);
           if (!name || doneGroups.has(name)) continue;
           doneGroups.add(name);
-          const group = el.name ? [...document.querySelectorAll(`input[name="${CSS.escape(el.name)}"]`)] : [el];
-          const checked = group.filter((r) => r.checked);
+          const group = matesOf(el);
+          const checked = group.filter(isOn);
           if (!checked.length) continue;
           q = groupQuestion(el);
           kind = el.type === "checkbox" ? "checkbox" : "radio";
@@ -2246,12 +3082,19 @@ async function applyForm(mode, payload) {
         if (!q || !a || SENSITIVE.test(q)) continue;
         answers.set(q, { question: q, answer: a.slice(0, 5000), kind });
       }
+      // Workday's search boxes: the one pill chosen ("How did you hear about us?").
+      for (const el of scope.querySelectorAll(PROMPT)) {
+        const chosen = [...(el.closest('[data-automation-id="multiSelectContainer"]')?.querySelectorAll('[data-automation-id="selectedItem"]') || [])];
+        const q = clean(labelOf(el)).replace(/\s*[*✱]\s*$/, "");
+        if (chosen.length !== 1 || !q || inHistory(el) || el.getAttribute("data-applyalter") === "profile" || SENSITIVE.test(q) || /\bskills\b/i.test(q) || keyFromLabel(q)) continue;
+        answers.set(q, { question: q, answer: clean(chosen[0].textContent).slice(0, 5000), kind: "select" });
+      }
       // Custom dropdowns (Workday...): the chosen option is the button's text.
       for (const el of scope.querySelectorAll('button[aria-haspopup="listbox"], [role="button"][aria-haspopup="listbox"], [role="combobox"]:not(input)')) {
         if (el.getAttribute("data-applyalter") === "profile" || inHistory(el)) continue;
         const a = clean(el.textContent);
         const q = clean(labelOf(el) || el.getAttribute("aria-label") || "").replace(/\b(select one|required)\b/gi, "").replace(/\s*[*✱]\s*$/, "").trim();
-        if (!q || !a || EMPTY_TEXT.test(a) || SENSITIVE.test(q) || RULES.some(([, re]) => re.test(q))) continue;
+        if (!q || !a || EMPTY_TEXT.test(a) || SENSITIVE.test(q) || keyFromLabel(q)) continue;
         answers.set(q, { question: q, answer: a.slice(0, 5000), kind: "select" });
       }
     };
@@ -2264,7 +3107,7 @@ async function applyForm(mode, payload) {
       let n = 0;
       const t = setInterval(() => {
         n++;
-        if (!before && DONE.test(document.body?.innerText || "")) {
+        if (!before && DONE.test(pageText())) {
           clearInterval(t);
           watching = false;
           stopSteps();
@@ -2281,7 +3124,7 @@ async function applyForm(mode, payload) {
     document.addEventListener(
       "click",
       (e) => {
-        const b = e.target?.closest?.('button, input[type="submit"], [role="button"]');
+        const b = (e.composedPath?.()[0] || e.target)?.closest?.('button, input[type="submit"], [role="button"]');
         if (!b || !live()) return;
         const t = clean(b.innerText || b.value || b.getAttribute("aria-label") || "");
         if (/^(next|continue|review|save and continue|save & continue)\b/i.test(t)) collect(); // a step of a longer form
@@ -2305,12 +3148,24 @@ async function applyForm(mode, payload) {
         const fresh = deepAll(document, "input:not([type=hidden]), select, textarea").filter(
           (el) => !window.__applyalterSeen.has(el) && !el.disabled && (visible(el) || el.type === "file"),
         );
+        watchInside();
         if (!fresh.length) return;
+        // The form was in a dialog and that is closed: what is new belongs to the page, not to the form.
+        if (window.__applyalterDialog && !deepAll(document, DIALOG).some((d) => visible(d) && fresh.some((el) => d.contains(el)))) return;
         for (const el of fresh) window.__applyalterSeen.add(el);
         send({ type: "applyalter-step" });
       }, 700);
     });
-    obs.observe(document.body, { childList: true, subtree: true });
+    let inside = new WeakSet();
+    // Changes inside a web component aren't seen from outside it: each is watched on its own.
+    const watchInside = () => {
+      for (const x of [document.body, ...deepAll(document, "*").map((el) => el.shadowRoot).filter(Boolean)]) {
+        if (inside.has(x)) continue;
+        inside.add(x);
+        obs.observe(x, { childList: true, subtree: true });
+      }
+    };
+    watchInside();
     const stopSteps = () => obs.disconnect();
     let stopTimer = setTimeout(stopSteps, 30 * 60_000);
     // Another fill: 30 more minutes from now, and the step watcher back on if it had stopped.
@@ -2319,7 +3174,8 @@ async function applyForm(mode, payload) {
       clearTimeout(stopTimer);
       stopTimer = setTimeout(stopSteps, 30 * 60_000);
       obs.disconnect();
-      obs.observe(document.body, { childList: true, subtree: true });
+      inside = new WeakSet();
+      watchInside();
     };
     // A different job is filled in this tab: forget the last one's answers, and only a "thank you" that appears
     // from now on counts as this one going through.
@@ -2327,7 +3183,7 @@ async function applyForm(mode, payload) {
       answers.clear();
       changes.clear();
       watching = false;
-      before = DONE.test(document.body?.innerText || "");
+      before = DONE.test(pageText());
       window.__applyalterExtendWatch();
     };
   } else if (typeof window.__applyalterExtendWatch === "function") {
@@ -2983,161 +3839,6 @@ function looksLikeCareersSite(u) {
   return /(greenhouse\.io|lever\.co|ashbyhq\.com|myworkdayjobs\.com|smartrecruiters\.com|workable\.com|icims\.com|bamboohr\.com|jobvite\.com|applytojob\.com|darwinbox\.|zohorecruit\.|keka\.com|rippling\.com|careers\.|jobs\.|\/careers\b|\/jobs?\b|\/openings\b|\/vacancies\b)/i.test(u);
 }
 
-function jobMatchesPortal(job, portalId) {
-  if (!job || !portalId) return false;
-  const src = String(job.source || "").toLowerCase();
-  if (src === portalId) return true;
-  try {
-    const p = PORTAL_SITES.find((x) => x.id === portalId);
-    return !!(p && job.url && p.hostRx.test(new URL(job.url).hostname));
-  } catch {
-    return false;
-  }
-}
-
-function findJobsCard(currentPortal = null) {
-  if (state.searchPlan === undefined) {
-    loadMatchProfile().then(() => render());
-    return null;
-  }
-  const plan = state.searchPlan;
-  const activeSearchPortal = currentPortal ? FIND_PORTALS.find((p) => p.id === currentPortal.id) : null;
-  const otherPortals = activeSearchPortal ? FIND_PORTALS.filter((p) => p.id !== activeSearchPortal.id) : FIND_PORTALS;
-  return h(
-    "section",
-    { class: "card stack" },
-    h(
-      "div",
-      { class: "row between", style: "align-items:flex-start" },
-      h(
-        "div",
-        null,
-        h("p", { class: "card-title", text: activeSearchPortal ? `Search ${activeSearchPortal.name} for your role` : "Search a job site" }),
-        plan
-          ? h("p", { class: "muted small", text: `${plan.role} · ${plan.city || "India"} · last 7 days` })
-          : h("p", { class: "muted small", text: "Add the roles you want in Settings first, then search in one click." }),
-      ),
-      plan ? h("button", { class: "link small", type: "button", onclick: () => setView("settings") }, "Change") : null,
-    ),
-    !plan
-      ? h("button", { class: "pri-btn sm", type: "button", onclick: () => setView("settings") }, "Open Settings")
-      : activeSearchPortal
-        ? h(
-            "div",
-            { class: "stack", style: "gap:8px" },
-            h("button", { class: "pri-btn full", type: "button", onclick: () => openPortalSearch(activeSearchPortal) }, `Search ${activeSearchPortal.name} jobs ↗`),
-            h(
-              "div",
-              { class: "portal-more" },
-              h("span", { class: "muted small", text: "Other sites:" }),
-              ...otherPortals.map((p) => h("button", { class: "portal-chip", type: "button", onclick: () => openPortalSearch(p) }, `${p.name} ↗`)),
-            ),
-          )
-        : h(
-            "div",
-            { class: "portal-grid" },
-            ...FIND_PORTALS.map((p) =>
-              h(
-                "button",
-                { class: "portal-btn", type: "button", onclick: () => openPortalSearch(p) },
-                h("span", { text: p.name }),
-                h("span", { class: "muted", text: "↗" }),
-              ),
-            ),
-          ),
-    plan && SEARCH_BADGES
-      ? h("p", { class: "muted small", text: "Results open with your match % on every job." })
-      : null,
-  );
-}
-
-/* On a job site but not on one job (LinkedIn's jobs home, a list...): only the next step, nothing else (user,
-   2026-12-22: the old search shortcuts and saved-jobs list here were noise). A small picture of clicking a job in
-   the list and its match showing in the panel, then what the panel does with it. */
-function portalHome(siteName) {
-  const bar = (w) => h("em", { style: `width:${w}%` });
-  const row = (hot, a, b) => h("div", { class: `ph-row${hot ? " hot" : ""}` }, h("i"), h("div", null, bar(a), bar(b)),
-    hot ? h("span", { class: "ph-ptr" }, icon("mouse-pointer-click")) : null);
-  const step = (ic, title, text) => h("div", { class: "ph-step" }, h("span", null, icon(ic)), h("b", { text: title }), h("small", { text }));
-  return h("section", { class: "ph-hero" },
-    h("div", { class: "ph-illo", "aria-hidden": "true" },
-      h("div", { class: "ph-list" }, row(false, 70, 45), row(true, 80, 50), row(false, 60, 40)),
-      h("span", { class: "ph-arrow" }, icon("arrow-right")),
-      h("div", { class: "ph-mini" }, h("div", { class: "ph-ring" }, h("b", { text: "82" })), bar(80), bar(60), h("span", { class: "ph-btn" }))),
-    h("h2", { text: `Open any job on ${siteName}` }),
-    h("p", { text: "Click a job in the list on the left. ApplyAlter reads it here in a second." }),
-    h("div", { class: "ph-steps" },
-      step("target", "See your fit", "Match % and what's missing"),
-      step("file-text", "Tailor your resume", "Honest, for this job"),
-      step("wand-sparkles", "Autofill the form", "You check, you submit")));
-}
-
-function portalJobsCard(portalSite) {
-  if (!portalSite) return null;
-  const rank = (j) => (j.status === "shortlisted" || j.status === "interview" ? 2000 : 0) + (typeof j.score === "number" ? 100 + j.score : 0);
-  const list = (state.savedJobs || [])
-    .filter((j) => j.status !== "skipped" && jobMatchesPortal(j, portalSite.id))
-    .slice()
-    .sort((a, b) => rank(b) - rank(a) || String(b.fetched_at || b.status_at || "").localeCompare(String(a.fetched_at || a.status_at || "")));
-  const shown = list.slice(0, 6);
-  return h(
-    "section",
-    { class: "card stack" },
-    h(
-      "div",
-      { class: "row between", style: "align-items:center" },
-      h("p", { class: "big", text: `Your ${portalSite.name} jobs` }),
-      h("span", { class: "pill", text: `${list.length} job${list.length === 1 ? "" : "s"}` }),
-    ),
-    shown.length
-      ? h(
-          "div",
-          { class: "rows" },
-          ...shown.map((j) =>
-            h(
-              "div",
-              { class: "lrow" },
-              h(
-                "button",
-                { class: "lrow-head", type: "button", onclick: () => openJobFromList(j.id, "tab") },
-                h("strong", { text: [j.title, j.company].filter(Boolean).join(" · ") || "Job" }),
-                typeof j.score === "number" ? scorePill(j.score) : h("span", { class: "lrow-go", text: "→" }),
-              ),
-              h("span", { class: "small muted", text: [STATUS_LABELS[j.status] || j.status, j.location].filter(Boolean).join(" · ") }),
-            ),
-          ),
-        )
-      : h("p", { class: "small muted", text: `No ${portalSite.name} jobs saved yet. Open any job post on ${portalSite.name} or search above to see live Match % scores.` }),
-    list.length > shown.length
-      ? h("div", { class: "row between small muted" }, h("span", { text: `Showing ${shown.length} of ${list.length}` }), h("button", { class: "link small", type: "button", onclick: () => setView("new") }, "See all jobs →"))
-      : null,
-  );
-}
-
-/** A broader version of this search page: drops the experience filter, skills/NOT parts and title exclusions. */
-function broaderSearchUrl(u) {
-  try {
-    const url = new URL(u);
-    if (/(^|\.)linkedin\.com$/.test(url.hostname)) {
-      const kw = url.searchParams.get("keywords") || "";
-      url.searchParams.set("keywords", kw.replace(/\s+NOT\s*\(.*?\)\s*$/i, "").replace(/\s+AND\s*\(.*?\)/i, "").trim());
-      url.searchParams.delete("f_E");
-      url.searchParams.set("f_TPR", "r2592000");
-    } else if (/indeed\./.test(url.hostname)) {
-      const q = url.searchParams.get("q") || "";
-      url.searchParams.set("q", q.replace(/\s-title:("[^"]*"|\S+)/g, "").replace(/\)\s+\(.*?\)/, ")").trim());
-      url.searchParams.set("fromage", "14");
-    } else if (/naukri\.com$/.test(url.hostname)) {
-      url.searchParams.delete("experience");
-      url.searchParams.delete("wfhType");
-      url.searchParams.set("jobAge", "30");
-    } else return "";
-    return url.toString() === u ? "" : url.toString();
-  } catch {
-    return "";
-  }
-}
-
 const SCORE_SEARCH_KEY = "applyalterScoreSearch";
 let autoScoreTimer = 0;
 
@@ -3207,90 +3908,6 @@ function reportSearchResults(url, out) {
   api("/api/portal-results", { method: "POST", body: { url: url.slice(0, 2000), cards: out.scored, avg_match: out.avg, good: out.good } }).catch(() => {});
 }
 
-function searchTrackerBanner() {
-  const tabUrl = state.page?.tabUrl || "";
-  if (!isSearchResultsUrl(tabUrl)) return null;
-  const st = state.searchTracker;
-  const siteName = /naukri/i.test(tabUrl) ? "Naukri" : /indeed/i.test(tabUrl) ? "Indeed" : /foundit/i.test(tabUrl) ? "Foundit" : "LinkedIn";
-  const goodCount = Math.max(0, (st.total || 0) - (st.weak || 0));
-  const hideBox = h("input", { type: "checkbox", checked: !!st.hideTracked });
-  const weakBox = h("input", { type: "checkbox", checked: !!st.hideWeak });
-  weakBox.addEventListener("change", () => {
-    state.searchTracker.hideWeak = weakBox.checked;
-    if (state.searchTracker.active) runSearchHighlight(false);
-    else render();
-  });
-  hideBox.addEventListener("change", () => {
-    state.searchTracker.hideTracked = hideBox.checked;
-    if (state.searchTracker.active) runSearchHighlight(false);
-    else render();
-  });
-  const broader = st.active && st.total < 5 ? broaderSearchUrl(tabUrl) : "";
-  const sw = h("button", {
-    type: "button", role: "switch", class: `switch${st.active ? " on" : ""}`, "aria-checked": st.active ? "true" : "false",
-    "aria-label": `Score jobs on this ${siteName} page`, onclick: () => runSearchHighlight(st.active),
-  });
-
-  const headCard = h(
-    "section",
-    { class: "card stack" },
-    h(
-      "div",
-      { class: "row between", style: "align-items:flex-start" },
-      h(
-        "div",
-        null,
-        h("p", { class: "big" }, `Show match % on this page `, h("span", { class: "pill pill-good", text: "Free" })),
-      ),
-      sw,
-    ),
-    h("p", { class: "muted small", text: "Puts a match % and an Applied badge on every job in the list, so you can skip weak ones at a glance." }),
-    h(
-      "div",
-      { class: "mini-preview-wrap", style: st.active ? "" : "opacity:0.45" },
-      h("span", { class: "mini-lbl", text: "What you see on the job list" }),
-      h(
-        "div",
-        { class: "mini-listing" },
-        h("div", { class: "min0" }, h("p", { style: "font-size:12px;font-weight:700", text: "Frontend Engineer · Example" }), h("p", { class: "muted", style: "font-size:12px", text: "Bengaluru · 2d ago" })),
-        h("div", { style: "display:flex;flex-direction:column;align-items:flex-end;gap:3px" }, h("span", { class: "pill pill-good", text: "92% match" }), h("span", { class: "pill pill-dark", style: "font-size:12px", text: "Applied ✓" })),
-      ),
-    ),
-  );
-
-  if (!st.active) return headCard;
-
-  const statsCard = h(
-    "section",
-    { class: "card stack" },
-    h(
-      "div",
-      { class: "row between" },
-      h("strong", { style: "font-size:13px", text: `On this page (${st.total || 0} jobs)` }),
-      h("button", { class: "icon-btn", type: "button", title: "Score again", "aria-label": "Score again", onclick: () => runSearchHighlight(false) }, icon("refresh-cw")),
-    ),
-    h("p", { class: "muted small", text: "Stays on: badges update by themselves as you scroll, change pages or open another search." }),
-    h(
-      "div",
-      { class: "scan-stats" },
-      h("div", { class: "stat-tile" }, h("span", { class: "stat-num", style: "color:var(--green)", text: String(st.fresh || 0) }), h("span", { class: "stat-lbl", text: "New to you" })),
-      h("div", { class: "stat-tile" }, h("span", { class: "stat-num", style: "color:var(--success)", text: String(goodCount) }), h("span", { class: "stat-lbl", text: "Good fit" })),
-      h("div", { class: "stat-tile" }, h("span", { class: "stat-num", text: String(st.matched || 0) }), h("span", { class: "stat-lbl", text: "Saved / Applied" })),
-      h("div", { class: "stat-tile" }, h("span", { class: "stat-num muted", text: String(st.weak || 0) }), h("span", { class: "stat-lbl", text: "Low fit" })),
-    ),
-    h(
-      "div",
-      { class: "toggle-list" },
-      h("label", { class: "toggle-row" }, h("div", null, h("strong", { style: "display:block", text: "Hide low fit (<50%)" }), h("span", { class: "muted", style: "font-size:12px", text: `Dims wrong level & agency posts (${st.weak || 0})` })), weakBox),
-      h("label", { class: "toggle-row" }, h("div", null, h("strong", { style: "display:block", text: "Hide Applied & Skipped" }), h("span", { class: "muted", style: "font-size:12px", text: `Keep only fresh untouched listings (${st.matched || 0})` })), hideBox),
-    ),
-    broader
-      ? h("div", { class: "row between small muted" }, h("span", { text: st.total ? `Only ${st.total} jobs here.` : "No jobs on this search." }), h("button", { class: "link small", type: "button", onclick: () => chrome.tabs.update({ url: broader }) }, "Broaden search →"))
-      : null,
-  );
-  return h("div", { class: "stack" }, headCard, statsCard);
-}
-
 function freshTailor() {
   return {
     view: "resume",
@@ -3298,7 +3915,6 @@ function freshTailor() {
     saveStatus: "saved",
     similar: undefined,
     similarJobId: null,
-    prePicked: [],
     preNote: "",
     proj: { url: "", openImport: false, repos: null, draft: null, review: null },
     fix: { i: 0, finished: false, showAuto: false, off: [], ans: {}, own: {}, ownOpen: false, extra: "" },
@@ -3338,7 +3954,6 @@ async function loadJob(id, stale = null) {
   state.job = job;
   state.tab = "match";
   state.matchView = "tailored";
-  state.descOpen = false;
   state.tailor = freshTailor();
   state.people = undefined;
   state.warm = undefined;
@@ -3900,9 +4515,7 @@ function renderProfile(portal) {
   const ps = profileState();
   const isOwn = ps.own !== null ? ps.own : state.page && typeof state.page.ownProfile === "boolean" ? state.page.ownProfile : null;
   if (isOwn === false && !ps.trusted) {
-    const portalSite = detectJobPortalSite(state.page && state.page.tabUrl) || { id: portal.id, name: portal.name };
     return mountAll(
-      changedBanner(),
       h(
         "section",
         { class: "card stack" },
@@ -3918,8 +4531,6 @@ function renderProfile(portal) {
           h("button", { class: "link small", type: "button", onclick: () => { ps.trusted = true; render(); } }, "It's my profile — check anyway"),
         ),
       ),
-      portalJobsCard(portalSite),
-      findJobsCard(portalSite),
     );
   }
   if (!ps.fields) {
@@ -3927,7 +4538,6 @@ function renderProfile(portal) {
     const btn = h("button", { class: "pri-btn full", type: "button" }, "Audit & optimize my profile");
     btn.onclick = () => act(btn, "Reading…", async () => { await readProfile(portal); render(); }, err, ["Reading profile headline & about", "Checking skills & experience", "Preparing profile audit"]);
     return mountAll(
-      changedBanner(),
       h(
         "section",
         { class: "card stack" },
@@ -3939,7 +4549,7 @@ function renderProfile(portal) {
       ),
     );
   }
-  return mountAll(changedBanner(), ...(ps.audit ? profileAuditCard(portal) : [profileFieldsForm(portal)]));
+  return mountAll(...(ps.audit ? profileAuditCard(portal) : [profileFieldsForm(portal)]));
 }
 
 let hydrationTimer = 0;
@@ -3982,6 +4592,7 @@ async function reloadFromPage() {
 let detectGen = 0;
 async function detect({ quiet = false } = {}) {
   if (!state.me) return;
+  if (needsSetup()) return render();
   const gen = ++detectGen;
   const stale = () => gen !== detectGen;
   clearHydrationRetry();
@@ -4002,13 +4613,15 @@ async function detect({ quiet = false } = {}) {
   if (stale()) return;
   state.page = page;
   state.job = null;
+  state.jobEdit = false;
   state.jobFrom = null;
   // A form was just submitted and the page changed (often to a "thank you" page): finish that first.
   const pending = state.pendingSubmit && Date.now() - state.pendingSubmit.at < 3 * 60_000 ? state.pendingSubmit : null;
   state.pendingSubmit = null;
   try {
     state.applyContext = null;
-    const id = (await findSaved(state.page)) || (pending ? pending.jobId : null);
+    const listed = await listedHere(state.page); // the job "Start" opened in this tab (startlist.js)
+    const id = (await findSaved(state.page)) || (pending ? pending.jobId : null) || listed;
     if (stale()) return;
     // Opened from a tab that was on a job (Apply → the company's form in a new tab): that job, on the Apply tab.
     const carried = !id && !pending ? await jobFromOpener(state.page.tabId) : null;
@@ -4062,6 +4675,7 @@ async function detect({ quiet = false } = {}) {
     rememberTabJob(p.tabId, { page: { url: p.url || p.tabUrl, title: p.title, company: p.company, location: p.location, description: String(p.description || "").slice(0, 20000), source: p.source, site: p.site, posted: p.posted } });
   }
   render();
+  readyFill();
 
   // LinkedIn/Indeed search-results & SPA job views often populate the right-hand detail pane asynchronously after
   // the URL updates. Re-check briefly if the URL already names a specific job ID but the DOM wasn't ready yet.
@@ -4170,7 +4784,7 @@ async function refreshCoins() {
       maybeOpenDailyGift();
       // Back from the website with the resume added or the email confirmed: update the checklist now.
       if (setupSignature() !== before && !state.busy) {
-        state.daily = null;
+        state.daily = state.starts = null;
         render();
       }
     }
@@ -4218,32 +4832,22 @@ async function checkLogin(waits = [0, 2000, 5000]) {
 }
 
 /* quiet: a re-check from the "can't reach" page; it stays on screen (button spins) instead of the skeleton. */
-/* The user said yes to "Start auto apply" on the website: background.js left a note for this tab. Two minutes, so a
-   panel opened by hand after it still starts, and one opened tomorrow doesn't. */
-const START_AUTO_KEY = "applyalterStartAuto";
-async function autoApplyAsked() {
-  const note = (await chrome.storage.session.get(START_AUTO_KEY).catch(() => ({})))[START_AUTO_KEY];
-  await ownTabReady;
-  if (!note || note.tabId !== OWN_TAB) return false;
-  if (Date.now() - note.at > 120_000 || note.site !== new URL(state.baseUrl).origin) return false;
-  if (!state.me?.apply_ready || GATE_STEPS.includes(state.me.next_step) || !window.ApplyReady) return false;
-  await chrome.storage.session.remove(START_AUTO_KEY);
-  setView("ready");
-  window.ApplyReady.go();
-  return true;
-}
-
 async function start(opts = {}) {
   clearVerifyPhone();
   const quiet = !!(opts.quiet && state.down);
   clearTimeout(state.downTimer);
-  if (!quiet) renderLoading();
+  if (!quiet && !(await connectEarly()) && !(await followHere(true)) && !(await mailHere(true)) && !(await updateHere(true))) renderLoading();
   const s = await checkLogin(quiet ? [0] : undefined);
+  // The guide was shown before the login was checked (connectEarly): logged out, or somebody else now, ends it.
+  if (state.guide && (s !== "ok" || state.guide.flow.me !== state.me?.id)) { state.guide = null; state.view = "tab"; }
+  if (state.mailing && (s !== "ok" || state.mailing.me !== state.me?.id)) { state.mailing = null; state.view = "tab"; }
+  if (state.follow && (s !== "ok" || state.follow.me !== state.me?.id)) { state.follow = null; state.view = "tab"; }
+  if (state.updating && (s !== "ok" || state.updating.me !== state.me?.id)) { state.updating = null; state.view = "tab"; }
   if (s !== "ok") return renderAuth(s);
   startActivity();
   markIntroSeen();
   state.down = null;
-  state.daily = null;
+  state.daily = state.starts = null;
   state.masterText = undefined; // the Quick look reads the main resume fresh after each sign-in check
   applyPalette(state.me.brand_palette);
   showWho();
@@ -4251,11 +4855,19 @@ async function start(opts = {}) {
   loadJobCounts().then(renderTabbar, () => {}); // and the counts (only the numbers: a list loads its own rows)
   checkRun(); // a search started on the website shows "Searching…" here too
   await restorePage();
-  if (await autoApplyAsked()) return; // the tour and the daily gift wait for the next time the panel opens
-  if (state.me.apply_ready && (await window.ApplyReady?.runsHere())) return setView("ready"); // it goes on on this page
-  maybeOpenOnboarding().then(() => maybeOpenDailyGift()); // the gift waits while the first tour runs
-  if (state.view !== "tab") return render();
+  const updating = state.view === "update" || (!needsSetup() && (await updateHere()));
+  if (needsSetup() || !["tab", "follow", "mail", "update"].includes(state.view)) return render();
+  if (updating) return;
+  if (state.view === "follow" || state.view === "mail") return; // shown before the login check, and still going (followup.js)
+  if (await mailHere()) return; // the tab with the mail to the recruiter (gmail.js)
+  if (await connectHere()) return; // a tab opened to connect with someone (connect.js)
+  if ((await followHere()) || (await followMeet())) return; // following up, or someone from that list is open here
+  if (await fromFollowMail()) return;
   await detect();
+  // On a job its own popups come first. On Home: the first search starts by itself (startlist.js), the tour shows the tabs meanwhile
+  // (only right after log-in), then the gift, then "Follow up with 5 people?", once a day.
+  homeFirst();
+  loadFu().then(askFollow);
   // The form being filled went to its next page: ask to fill that one too.
   const f = openFillSession();
   if (f && state.apply?.scan?.found && !state.askSubmit) {
@@ -4282,7 +4894,7 @@ function scrollMainTop() {
 }
 
 function mount(...nodes) {
-  if (state.me && state.view !== "tab") return;
+  if (state.me && (state.view !== "tab" || needsSetup())) return;
   const top = state.me && state.tourStep == null ? setupCard() || rateCard() : null; // nothing extra under the tour
   markScreen();
   $("main").replaceChildren(...(top ? [top] : []), ...nodes.filter(Boolean));
@@ -4370,7 +4982,7 @@ function setupSteps() {
       : []),
     { done: !!s.resume, label: "Add your resume", why: "Needed to score jobs and tailor your resume.", view: "resume", must: true },
     { done: !!s.target_role, label: "Choose the roles you want", why: SEARCH_BADGES ? "For daily matches and the match % on job search pages." : "For your daily matches and match scores.", view: "settings" },
-    { done: !!s.apply_profile, label: "Fill your Apply profile once", why: "So application forms fill themselves.", view: "settings" },
+    { done: profileDone(s), label: "Fill your Apply profile once", why: "So application forms fill themselves.", view: "settings" },
   ];
 }
 
@@ -4422,12 +5034,364 @@ function setupCard() {
   );
 }
 
+/* ---- Setup, before anything else (user, 2026-12-27: the same as the website's /onboarding; look = design B, one
+   question a screen). Resume first; what it gave is not asked again, only shown on the last screen to check. No way
+   around it but Log out: a half-empty profile fills company forms wrong. What is typed is kept until saved, because
+   every page change starts the panel again. */
+const SETUP_DRAFT = "applyalterSetupDraft";
+const SETUP_CITIES = ["Bengaluru", "Hyderabad", "Pune", "Mumbai", "Delhi", "Chennai", "Gurugram", "Noida", "Kolkata"];
+const phoneOk = (v) => String(v || "").replace(/\D/g, "").length >= 10;
+const fresher = (v) => v.experience_years !== "" && Number(v.experience_years) === 0;
+const yearsText = (n) => `${n} year${Number(n) === 1 ? "" : "s"}`;
+const JOIN_IN = [["Right away", "0"], ["15 days", "15"], ["30 days", "30"], ["60 days", "60"], ["90 days", "90"], ["Other", null]];
+const SETUP_YES_NO = [["work_authorized", "Allowed to work in India"], ["needs_sponsorship", "Need visa sponsorship"], ["relocate", "Ready to move to another city"], ["office_ok", "OK with office or hybrid"], ["shifts_ok", "OK with night or rotating shifts"], ["bond_ok", "OK with a service bond"], ["has_laptop", "Have your own laptop"]];
+const SETUP_LINKS = [["linkedin", "LinkedIn"], ["github", "GitHub"], ["portfolio", "Portfolio"]];
+/* The same details as the website's setup (user, 2026-12-28: asking only five left the notice period, CTC and email
+   of every form to luck). `opt` = the website lets it stay empty too: a form that needs it then asks the user.
+   `skip` = makes no sense for this person. */
+const SETUP_STEPS = [
+  { key: "roles", title: "What job do you want?", sub: "We look for these jobs and score every post against them.", label: "Looking for", known: (v) => splitList(v.roles).length > 0 },
+  { key: "where", opt: true, title: "Where do you want to work?", sub: "Pick as many as you like.", label: "Work in", known: (v) => v.remote || splitList(v.where).length > 0, show: (v) => [v.where, v.remote ? "Remote" : ""].filter(Boolean).join(", ") },
+  { key: "name", title: "What's your name?", sub: "As it should go on application forms.", label: "Name", known: (v) => !!v.first_name, show: (v) => [v.first_name, v.last_name].filter(Boolean).join(" ") },
+  { key: "email", title: "Which email should companies write to?", sub: "This one goes on every form. Your login stays the same.", label: "Email on forms", known: (v) => !!v.email },
+  { key: "phone", title: "Your mobile number?", sub: "Companies call you on this one.", label: "Mobile", known: (v) => phoneOk(v.phone) },
+  { key: "city", title: "Which city do you live in?", sub: "Nearly every form asks for it.", label: "Lives in", known: (v) => !!v.city },
+  { key: "address", opt: true, title: "What's your address?", sub: "Some forms ask for the state and PIN code too.", label: "Address", known: (v) => !!(v.state && v.postal_code), show: (v) => [v.address_line, v.state, v.postal_code, /^(india)?$/i.test(v.country) ? "" : v.country].filter(Boolean).join(", ") },
+  { key: "experience_years", title: "How long have you worked?", sub: "Total years, all jobs together.", label: "Experience", known: (v) => v.experience_years !== "", show: (v) => (fresher(v) ? "Fresher" : yearsText(v.experience_years)) },
+  { key: "job", opt: true, skip: fresher, title: "Where do you work now?", sub: "Or your last job, if you are between jobs.", label: "Current job", known: (v) => !!(v.current_title || v.current_company), show: (v) => [v.current_title, v.current_company].filter(Boolean).join(" at ") },
+  { key: "notice_period_days", opt: true, title: "How soon can you join?", sub: "Your notice period. Most Indian forms ask for it.", label: "Notice period", known: (v) => v.notice_period_days !== "", show: (v) => (v.notice_period_days === "" ? "" : Number(v.notice_period_days) === 0 ? "Can join right away" : `${v.notice_period_days} days`) },
+  { key: "ctc", opt: true, title: "What about salary?", sub: "Only for forms that ask. In lakh a year.", label: "Salary", known: (v) => v.expected_ctc_lpa !== "" && (fresher(v) || v.current_ctc_lpa !== ""), show: (v) => [v.current_ctc_lpa !== "" && `Now ${v.current_ctc_lpa} LPA`, v.expected_ctc_lpa !== "" && `Expected ${v.expected_ctc_lpa} LPA`].filter(Boolean).join(" \u00b7 ") },
+  { key: "skills", opt: true, title: "How long with each skill?", sub: "Forms ask \u201cHow many years of React?\u201d", label: "Years per skill", known: (v) => v.skill_years.some((s) => s.years !== ""), show: (v) => { const own = v.skill_years.filter((s) => s.years !== ""); return own.slice(0, 4).map((s) => `${s.skill} ${s.years}`).join(", ") + (own.length > 4 ? ` +${own.length - 4}` : ""); } },
+  { key: "education", opt: true, title: "Your highest degree?", sub: "As on your certificate.", label: "Education", known: (v) => !!(v.degree && v.graduation_year !== ""), show: (v) => [v.degree, v.college, v.graduation_year].filter(Boolean).join(", ") },
+  { key: "links", opt: true, title: "Your profile links?", sub: "Many forms ask for LinkedIn.", label: "Links", known: (v) => !!v.linkedin, show: (v) => SETUP_LINKS.filter(([k]) => v[k]).map(([, name]) => name).join(", ") },
+  { key: "yesno", opt: true, title: "A few yes or no questions", sub: "Answer once, and forms fill them for you.", label: "Yes / no answers", known: (v) => !!(v.work_authorized && v.relocate), show: (v) => { const n = SETUP_YES_NO.filter(([k]) => v[k]).length; return n ? `${n} of ${SETUP_YES_NO.length} answered` : ""; } },
+];
+/* Few screens (user, 2026-12-28: "too many steps"): what no form goes out without on one, notice period and salary on
+   another, each only when the resume didn't say. Everything else is a line on the last screen, never a question. */
+const SETUP_SCREENS = [
+  { title: "Just what your resume didn\u2019t say", sub: "Every application form asks for this.", steps: ["roles", "name", "email", "phone", "city", "experience_years"] },
+  { title: "Notice period and salary", sub: "Most Indian forms ask. Can stay empty.", steps: ["notice_period_days", "ctc"] },
+];
+const SETUP_ASK = { roles: "Job you want", email: "Email companies should write to", phone: "Mobile number", city: "City you live in", experience_years: "Total experience in years (0 = fresher)", notice_period_days: "How soon can you join?" };
+const SETUP_TEXTS = ["first_name", "last_name", "email", "phone", "city", "experience_years", "current_company", "current_title", "relevant_experience_years", "notice_period_days", "current_ctc_lpa", "current_fixed_lpa", "expected_ctc_lpa", "degree", "college", "graduation_year", "graduation_month", "address_line", "state", "postal_code", "country", "linkedin", "github", "portfolio", ...SETUP_YES_NO.map(([k]) => k)];
+
+/* The same questions later, for someone already set up: only what is still empty, then the list to check and change.
+   Opened from the Apply tab, and goes back there. */
+function openDetails() {
+  state.detailsFrom = state.view === "details" ? state.detailsFrom : state.view;
+  state.view = "details";
+  $("main").replaceChildren();
+  renderTabbar();
+  render();
+}
+function closeDetails() {
+  state.settingUp = false;
+  state.view = state.detailsFrom || "tab";
+  renderTabbar();
+  scrollMainTop();
+  render();
+}
+
+function setupScreen(...nodes) {
+  if (state.view === "details" && !needsSetup()) return h("section", { class: "su su-edit" }, h("div", { class: "su-bar" }, h("button", { type: "button", class: "sub-back", onclick: closeDetails }, icon("arrow-left"), "Close")), ...nodes);
+  return h("section", { class: "su" },
+    h("div", { class: "su-bar" },
+      h("span", { class: "su-brand" }, h("img", { src: chrome.runtime.getURL("icons/icon-48.png"), alt: "" }), h("span", { text: "ApplyAlter" }))),
+    ...nodes);
+}
+/* Under the first and the last screen, never in the header (user, 2026-12-27): the way out for a wrong account. */
+const setupOut = () => h("button", { class: "su-out", type: "button", onclick: logOut }, "Log out");
+const setupHead = (at, total, title, sub) => [
+  h("div", { class: "su-seg", role: "img", "aria-label": `Step ${at} of ${total}` }, ...Array.from({ length: total }, (_, i) => h("i", { class: i < at ? "on" : "" }))),
+  h("div", { class: "su-head" }, h("h2", { text: title }), h("p", { text: sub })),
+];
+
+async function renderSetup(force) {
+  const edit = !needsSetup(); // openDetails(): already set up, back for the rest
+  const wanted = () => (edit ? state.view === "details" : needsSetup());
+  const has = edit || !!state.me.setup.resume;
+  const drawn = `${state.me.id}:${edit ? "edit" : has}`;
+  if (!force && state.settingUp === drawn && $("main").querySelector(".su")) return; // never over what is being typed
+  state.settingUp = drawn;
+  const after = () => (needsSetup() ? renderSetup(true) : render());
+  const err = h("div");
+  const fileIn = h("input", { type: "file", accept: ".pdf,.docx,.txt,.md", class: "hidden", "aria-label": "Resume file" });
+  const send = (f, btn) => f && uploadResume(f, btn, err, async () => { await keep(SETUP_DRAFT, null); after(); }); // a new resume fills everything afresh
+
+  if (!has) {
+    const up = h("button", { class: "pri-btn full su-go", type: "button", onclick: () => fileIn.click() }, icon("upload"), "Upload resume");
+    fileIn.addEventListener("change", () => { send(fileIn.files?.[0], up); fileIn.value = ""; });
+    const drop = h("button", { class: "su-drop", type: "button", onclick: () => fileIn.click() },
+      h("span", { class: "su-drop-ic" }, icon("file-text")),
+      h("span", null, h("b", { text: "Choose or drop a file" }), h("small", { text: "PDF, Word or text, up to 5 MB" })));
+    const screen = setupScreen(...setupHead(1, 4, "First, your resume", "It answers most of the next questions for you."), drop, fileIn, err, h("div", { class: "su-foot" }, up), setupOut());
+    screen.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+    screen.addEventListener("dragleave", () => drop.classList.remove("over"));
+    screen.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); send(e.dataTransfer?.files?.[0], up); });
+    mountView(screen);
+    return;
+  }
+
+  const wait = setupScreen(h("div", { class: "su-wait" }, h("span", { class: "spinner", "aria-hidden": "true" }), h("p", { class: "muted", text: "Reading your details…" })));
+  mountView(wait);
+  let cfg, ap, draft;
+  try {
+    [cfg, ap, draft] = await Promise.all([api("/api/config"), api("/api/apply/profile"), edit ? null : kept(SETUP_DRAFT)]);
+  } catch (e) {
+    if (wanted() && state.settingUp === drawn) mountView(viewError(e, () => renderSetup(true)));
+    return;
+  }
+  if (!wanted() || state.settingUp !== drawn || !wait.isConnected) return;
+
+  const profile = ap.profile || {};
+  const blank = (v) => v === "" || v === null || v === undefined || (Array.isArray(v) && !v.length);
+  const known = { ...(ap.suggested || {}) };
+  for (const [k, v] of Object.entries(profile)) if (!blank(v) || !(k in known)) known[k] = v;
+  if (profile.first_name || profile.last_name) Object.assign(known, { first_name: profile.first_name, last_name: profile.last_name }); // never half of two names
+  const mine = draft && draft.uid === state.me.id && Array.isArray(draft.screens) ? draft : null;
+  const search = cfg.search || {};
+  const v = { roles: (search.keywords || []).join(", "), where: (search.locations || []).filter((c) => !/^remote$/i.test(c)).join(", "), remote: !!search.remote_ok };
+  for (const k of SETUP_TEXTS) v[k] = blank(known[k]) ? "" : String(known[k]);
+  v.skill_years = (known.skill_years || []).map((s) => ({ skill: s.skill, years: String(s.years) }));
+  for (const s of search.skills || []) if (v.skill_years.length < 8 && !v.skill_years.some((x) => x.skill.toLowerCase() === s.toLowerCase())) v.skill_years.push({ skill: s, years: "" });
+  // Two addresses (the login's and the resume's): only the user knows which one companies should get. Someone who
+  // has been through this and only came to look sees it in the list instead.
+  const mails = [...new Set([ap.suggested?.email, state.me.email].filter(Boolean).map((m) => m.toLowerCase()))];
+  const unsure = mails.length > 1 && (!profile.email || profile.email.toLowerCase() === state.me.email.toLowerCase());
+  // Fixed at the start, so Back always finds the same screens.
+  const stepOf = (key) => SETUP_STEPS.find((s) => s.key === key);
+  const open = (key) => !stepOf(key).known(v);
+  const some = SETUP_SCREENS.some((x) => x.steps.some(open));
+  const screens = mine ? mine.screens : SETUP_SCREENS.map((x) => x.steps.filter((k) => open(k) || (k === "email" && unsure && (!edit || some))));
+  if (mine) Object.assign(v, mine.values);
+  const fits = (s) => !s.skip?.(v);
+  const todo = () => screens.map((keys, i) => ({ ...SETUP_SCREENS[i], keys: keys.filter((k) => fits(stepOf(k))) })).filter((x) => x.keys.length);
+  const total = () => todo().length + (edit ? 1 : 2); // the resume before them, the check after
+  const save = (at) => (edit ? null : keep(SETUP_DRAFT, { uid: state.me?.id, values: v, screens, at }));
+
+  const input = (k, attrs) => {
+    const el = h("input", { type: "text", name: k, value: v[k], required: true, ...attrs });
+    return el;
+  };
+  /* The boxes of one question. `next` = go on by itself after a tap on a ready answer. */
+  /* `next` missing = one of several questions on the screen: plain boxes with their own label, no big tiles. */
+  const boxesOf = (key, next) => {
+    const box = (label, el, hint) => h("label", { class: "field" }, h("span", null, label), el, hint ? h("span", { class: "su-hint", text: hint }) : null);
+    const free = { required: false };
+    if (key === "name") {
+      return [h("label", { class: "field" }, h("span", null, "First name"), input("first_name", { autocomplete: "given-name" })),
+        h("label", { class: "field" }, h("span", null, "Last name"), input("last_name", { autocomplete: "family-name", required: false }))];
+    }
+    if (!next && key === "city") return [box(SETUP_ASK.city, input("city", { autocomplete: "address-level2", placeholder: "e.g. Pune" }))];
+    if (!next && key === "experience_years") return [box(SETUP_ASK.experience_years, input("experience_years", { type: "number", min: "0", max: "60", step: "0.1", inputmode: "decimal", placeholder: "e.g. 3" }))];
+    if (!next && SETUP_ASK[key] && key !== "email") return [h("p", { class: "su-q", text: SETUP_ASK[key] }), ...boxesOf(key, () => {})];
+    if (key === "phone") return [input("phone", { type: "tel", autocomplete: "tel", pattern: "(\\D*\\d){10,}\\D*", placeholder: "98765 43210", "aria-label": "Mobile number" })];
+    if (key === "job") {
+      return [box("Job title", input("current_title", { ...free, placeholder: "e.g. Frontend Developer" })), box("Company", input("current_company", { ...free, autocomplete: "organization", placeholder: "Company name" })),
+        box("Years in this kind of work", input("relevant_experience_years", { ...free, type: "number", min: "0", max: v.experience_years || "60", step: "0.1", inputmode: "decimal", "data-over": `Not more than your total|You said ${yearsText(v.experience_years)} in all`, placeholder: "e.g. 3" }), "Forms call it relevant experience.")];
+    }
+    if (key === "address") {
+      return [box("House, street, area", input("address_line", { ...free, autocomplete: "street-address", maxlength: "200", placeholder: "e.g. Flat 12, MG Road" })),
+        h("div", { class: "su-two" }, box("State", input("state", { ...free, autocomplete: "address-level1", maxlength: "60", placeholder: "e.g. Maharashtra" })),
+          box("PIN code", input("postal_code", { ...free, autocomplete: "postal-code", pattern: "\\s*[A-Za-z0-9][A-Za-z0-9 \\-]{2,10}\\s*", "data-bad": "This isn't a PIN code|Like 411038", placeholder: "e.g. 411038" }))),
+        box("Country", input("country", { ...free, autocomplete: "country-name", maxlength: "60", placeholder: "e.g. India" }))];
+    }
+    if (key === "ctc") {
+      const lakh = { ...free, type: "number", min: "0", max: "1000", step: "0.01", inputmode: "decimal", "data-over": "Type it in lakh|\u20b912,00,000 a year = 12" };
+      // The fixed part only on its own page (`next`): one box less in the first setup.
+      const fixed = next && !fresher(v) && input("current_fixed_lpa", { ...lakh, max: v.current_ctc_lpa || "1000", "data-over": "Not more than your current CTC|It is a part of it", placeholder: "e.g. 10" });
+      const now = !fresher(v) && input("current_ctc_lpa", { ...lakh, placeholder: "e.g. 12", oninput: (e) => { if (fixed) fixed.max = e.target.value || "1000"; } });
+      return [h("div", { class: "su-two" }, now ? box("Current CTC (LPA)", now) : null, fixed ? box("Fixed part of it (LPA)", fixed) : null, box("Expected CTC (LPA)", input("expected_ctc_lpa", { ...lakh, placeholder: "e.g. 18" }))), h("p", { class: "su-hint", text: "In lakh: \u20b912,00,000 a year = 12" })];
+    }
+    if (key === "education") {
+      return [box("Degree", input("degree", { ...free, placeholder: "e.g. B.Tech Computer Science" })), box("College or university", input("college", { ...free, placeholder: "College name" })),
+        h("div", { class: "su-two" }, box("Year you passed", input("graduation_year", { ...free, type: "number", min: "1950", max: "2100", step: "1", inputmode: "numeric", placeholder: "e.g. 2021" })),
+          box("Month", h("select", { name: "graduation_month" }, ...["", ...Array.from({ length: 12 }, (_, i) => String(i + 1))].map((m) => h("option", { value: m, selected: v.graduation_month === m }, m ? new Date(2000, m - 1).toLocaleString("en", { month: "long" }) : "Not sure")))))];
+    }
+    if (key === "links") return SETUP_LINKS.map(([k, name]) => box(name, input(k, { ...free, inputmode: "url", pattern: "\\s*\\S+\\.\\S+\\s*", "data-bad": "This isn't a link|Like linkedin.com/in/yourname", placeholder: k === "portfolio" ? "yoursite.com" : `${k}.com/${k === "linkedin" ? "in/" : ""}yourname` })));
+    if (key === "yesno") {
+      return [h("div", { class: "su-yn" }, ...SETUP_YES_NO.map(([k, text]) => h("div", { class: "su-yn-row" }, h("span", { text }),
+        h("span", { class: "seg", role: "group", "aria-label": text }, ...["yes", "no"].map((x) => h("button", { type: "button", class: v[k] === x ? "on" : "", "aria-pressed": String(v[k] === x), onclick: (e) => {
+          v[k] = v[k] === x ? "" : x;
+          for (const b of e.currentTarget.parentElement.children) {
+            const on = b.textContent.toLowerCase() === v[k];
+            b.classList.toggle("on", on);
+            b.setAttribute("aria-pressed", String(on));
+          }
+          saveHere();
+        } }, x === "yes" ? "Yes" : "No"))))))];
+    }
+    if (key === "skills") {
+      const rows = h("div", { class: "su-sk" });
+      const row = (s) => h("label", { class: "su-sk-row" }, h("span", { text: s.skill }), h("input", { type: "number", min: "0", max: "40", step: "0.5", inputmode: "decimal", value: s.years, placeholder: "\u2013", "aria-label": `Years of ${s.skill}`, oninput: (e) => { s.years = e.target.value.trim(); saveHere(); } }), h("small", { text: "years" }));
+      rows.append(...v.skill_years.slice(0, 30).map(row));
+      const more = h("input", { type: "text", maxlength: "40", placeholder: "Add a skill and press Enter", "aria-label": "Add a skill" });
+      const add = () => {
+        const skill = more.value.replace(/,/g, " ").trim();
+        more.value = "";
+        if (!skill || v.skill_years.length >= 30 || v.skill_years.some((s) => s.skill.toLowerCase() === skill.toLowerCase())) return;
+        const s = { skill, years: "" };
+        v.skill_years.push(s);
+        rows.append(row(s));
+        rows.lastElementChild.querySelector("input").focus();
+        saveHere();
+      };
+      more.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } });
+      more.addEventListener("change", add);
+      return [rows, more];
+    }
+    if (key === "where") {
+      const el = input("where", { ...free, placeholder: "Other cities, with commas", "aria-label": "Cities to work in" });
+      const has = (c) => splitList(el.value).some((x) => x.toLowerCase() === c.toLowerCase());
+      const tile = (text, on, press) => h("button", { type: "button", class: `su-tile${on() ? " on" : ""}`, onclick: (e) => { press(); e.currentTarget.classList.toggle("on", on()); saveHere(); } }, text);
+      const list = h("div", { class: "su-tiles" }, tile("Remote", () => v.remote, () => { v.remote = !v.remote; }), ...SETUP_CITIES.slice(0, 8).map((c) => tile(c, () => has(c), () => {
+        v.where = el.value = (has(c) ? splitList(el.value).filter((x) => x.toLowerCase() !== c.toLowerCase()) : [...splitList(el.value), c]).join(", ");
+      })));
+      el.addEventListener("input", (e) => { // typing a city lights its tile, instead of clearing them all
+        e.stopPropagation();
+        v.where = el.value;
+        for (const b of [...list.children].slice(1)) b.classList.toggle("on", has(b.textContent));
+        saveHere();
+      });
+      return [list, el];
+    }
+    if (key === "roles") return [input("roles", { placeholder: "e.g. React Developer", "aria-label": "Jobs you want" }), h("p", { class: "su-hint", text: "More than one? Separate them with commas." })];
+    const tiles = (list, el, box, cls = "") => h("div", { class: `su-tiles${cls}` }, ...list.map(([text, value]) =>
+      h("button", { type: "button", class: `su-tile${value !== null && v[key] === value ? " on" : ""}`, onclick: (e) => {
+        if (value === null) { box.classList.remove("hidden"); el.value = ""; v[key] = ""; }
+        else { el.value = value; v[key] = value; }
+        for (const b of e.currentTarget.parentElement.children) b.classList.toggle("on", b === e.currentTarget);
+        if (value === null) el.focus();
+        else setTimeout(next, 180); // long enough to see the choice
+      } }, text)));
+    if (key === "email") {
+      const el = input("email", { type: "email", autocomplete: "email", maxlength: "120", "aria-label": "Email for applications" });
+      if (!next) { // the resume's address is in the box; the login's is one tap away
+        const other = mails.find((m) => m !== v.email.toLowerCase());
+        const swap = other && h("button", { type: "button", class: "link small su-swap", onclick: () => { el.value = v.email = other; swap.remove(); saveHere(); } }, `Use ${other} instead`);
+        return [box(SETUP_ASK.email, el), swap].filter(Boolean);
+      }
+      if (mails.length < 2) return [el];
+      el.classList.toggle("hidden", mails.includes(v.email.toLowerCase()));
+      return [tiles([...mails.map((m) => [m, m]), ["Another email", null]], el, el, " one"), el];
+    }
+    if (key === "notice_period_days") {
+      const el = input("notice_period_days", { ...free, type: "number", min: "0", max: "365", step: "1", inputmode: "numeric", placeholder: "Days, e.g. 45", "aria-label": "Notice period in days" });
+      el.classList.toggle("hidden", !v.notice_period_days || JOIN_IN.some(([, n]) => n === v.notice_period_days));
+      return [tiles(JOIN_IN, el, el), el];
+    }
+    if (key === "city") {
+      const el = input("city", { autocomplete: "address-level2", placeholder: "Type your city", "aria-label": "City" });
+      return [el, tiles(SETUP_CITIES.map((c) => [c, c]), el, el)];
+    }
+    const years = [["Fresher", "0"], ["1 year", "1"], ...["2", "3", "4", "5", "6", "7"].map((n) => [`${n} years`, n]), ["Other", null]];
+    const el = input("experience_years", { type: "number", min: "0", max: "60", step: "0.1", inputmode: "decimal", placeholder: "e.g. 8.5", "aria-label": "Total years of experience" });
+    el.classList.toggle("hidden", !v.experience_years || years.some(([, n]) => n === v.experience_years));
+    return [tiles(years, el, el), el];
+  };
+
+  let saveHere = () => {};
+  let livesIn = v.city;
+  const show = (at, back = null) => { // back = the check screen opened this one to change an answer
+    const end = todo().length;
+    saveHere = () => save(back === null ? at : end);
+    saveHere();
+    err.replaceChildren();
+    if (at >= end && back === null) return showCheck();
+    const page = back ? null : todo()[at];
+    const keys = back ? [back] : page.keys;
+    const steps = keys.map(stepOf);
+    const step = steps.length === 1 ? steps[0] : { ...page, opt: true, known: () => true }; // several: the screen's own title
+    const go = h("button", { class: "pri-btn su-go", type: "submit" }, ...(back ? ["Done"] : ["Next", icon("arrow-right")]));
+    const prev = back || at > 0 ? h("button", { class: "su-back", type: "button", "aria-label": "Back", onclick: () => show(back ? end : at - 1) }, icon("arrow-left")) : null;
+    const form = withFieldTips(h("form", { class: "su-form" },
+      ...setupHead(back ? total() : at + (edit ? 1 : 2), total(), step.title, step.sub),
+      h("div", { class: "su-boxes" }, ...steps.map((s) => h("div", { class: "su-part" }, ...boxesOf(s.key, steps.length > 1 ? null : () => form.isConnected && form.requestSubmit()))),
+        step.opt && !step.known(v) ? h("p", { class: "su-hint", text: step.key === "where" ? "Leave it empty for all of India." : "Can stay empty. We ask when a form needs it." }) : null),
+      h("div", { class: "su-foot" }, prev, go)));
+    form.addEventListener("input", (e) => {
+      if (e.target.name in v) v[e.target.name] = e.target.value;
+      for (const b of e.target.closest(".su-part").querySelectorAll(".su-tile.on")) b.classList.remove("on");
+      saveHere();
+    });
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      for (const el of form.querySelectorAll("input[name]")) { v[el.name] = el.value.trim(); if (el.required && steps.length === 1) el.classList.remove("hidden"); }
+      // Another city: the old one's state and PIN code would go on forms next to it.
+      if (keys.includes("city") && v.city.toLowerCase() !== livesIn.toLowerCase()) {
+        if (livesIn) v.address_line = v.state = v.postal_code = "";
+        livesIn = v.city;
+      }
+      const bad = steps.findIndex((s) => !s.opt && !s.known(v));
+      if (bad >= 0) { // only spaces or commas typed: the browser's own check lets that through
+        const el = form.querySelectorAll(".su-part")[bad].querySelector("input[name]");
+        el.classList.remove("hidden");
+        el.value = "";
+        return void setTimeout(() => form.requestSubmit(), 0); // inside its own submit event the browser ignores it
+      }
+      show(back ? todo().length : at + 1);
+    };
+    // A required box that is hidden (no year picked yet) can't show its message: open it when Next is pressed.
+    go.addEventListener("click", () => { for (const el of form.querySelectorAll("input.hidden")) if (el.required && !el.value) el.classList.remove("hidden"); });
+    mountView(setupScreen(form));
+    scrollMainTop();
+    if (!form.querySelector(".su-tile")) form.querySelector("input[name]")?.focus({ preventScroll: true });
+  };
+
+  const showCheck = () => {
+    const end = todo().length;
+    const left = SETUP_STEPS.find((s) => !s.opt && !s.known(v)); // a draft from before, or an answer emptied since
+    if (left) return show(end, left.key);
+    const go = h("button", { class: "pri-btn su-go", type: "button" }, icon("circle-check"), edit ? "Save" : "Yes, start");
+    const replace = h("button", { class: "link small", type: "button", onclick: () => fileIn.click() }, "Use another resume");
+    fileIn.addEventListener("change", () => { send(fileIn.files?.[0], replace); fileIn.value = ""; }, { once: true });
+    go.addEventListener("click", () => act(go, "Saving…", async () => {
+      const { roles, where, remote, skill_years, ...own } = v;
+      const next = JSON.parse(JSON.stringify(cfg));
+      const had = (next.search?.skills || []).map((s) => s.toLowerCase());
+      next.search = { ...(next.search || {}), keywords: splitList(roles), locations: splitList(where), remote_ok: remote,
+        skills: [...(next.search?.skills || []), ...skill_years.filter((s) => s.years !== "" && !had.includes(s.skill.toLowerCase())).map((s) => s.skill)] };
+      next.profile = { ...(next.profile || {}), experience_years: Number(own.experience_years), name: [own.first_name, own.last_name].filter(Boolean).join(" ") };
+      if (own.expected_ctc_lpa !== "") next.profile.min_salary_lpa = Number(own.expected_ctc_lpa); // as the website does
+      if (!next.profile.past_companies?.length) next.profile.past_companies = (ap.suggested_past_companies || []).slice(0, 5);
+      const filled = skill_years.filter((s) => s.years !== "").map((s) => ({ skill: s.skill, years: Number(s.years) }));
+      const res = await api("/api/apply/profile", { method: "PUT", body: { ...known, ...own, skill_years: filled } }); // first: it is the one that can be refused
+      await api("/api/config", { method: "PUT", body: next });
+      const open = state.applySession?.payload; // "Fill again" on the form that is open uses the new answers
+      if (open?.profile) for (const [k, x] of Object.entries(res.profile || {})) if (x !== "" && x !== null) open.profile[k] = x;
+      await keep(SETUP_DRAFT, null);
+      state.settingsData = null;
+      state.matchProfile = null;
+      state.searchPlan = undefined;
+      if (state.apply) state.apply.profile = undefined;
+      state.me = await api("/api/auth/me");
+      toast(edit ? (open && !state.applySession.submitted ? "Saved. Press Fill again to update the form." : "Saved. Forms fill with these details.") : "All set. Your forms fill with these details.");
+      if (edit) closeDetails();
+      else if (gated(state.me)) after();
+      else { // the sites right after the details (alerts.js; user, 2026-12-31), the first search runs meanwhile
+        state.settingUp = false;
+        state.portalsFrom = state.view === "tab" ? "tab" : "daily";
+        setView("portals");
+        firstSearch();
+      }
+    }, err));
+    mountView(setupScreen(
+      ...setupHead(total(), total(), "Is this right?", "Company forms are filled with exactly this. Tap a line to change it."),
+      h("div", { class: "su-list" }, ...SETUP_STEPS.filter(fits).map((s) => {
+        const text = s.show ? s.show(v) : v[s.key];
+        return h("button", { class: "su-row", type: "button", onclick: () => show(end, s.key) },
+          h("span", { class: "min0 grow" }, h("small", { text: s.label }), text ? h("b", { text }) : h("b", { class: "none", text: "Not added" })), icon(text ? "pencil" : "plus"));
+      })),
+      edit ? null : h("div", { class: "su-under" }, replace), fileIn, err,
+      h("div", { class: "su-foot stay" }, end ? h("button", { class: "su-back", type: "button", "aria-label": "Back", onclick: () => show(end - 1) }, icon("arrow-left")) : null, go), edit ? null : setupOut()));
+    scrollMainTop();
+  };
+  show(mine ? Math.min(mine.at, todo().length) : 0);
+}
+
 /* ---- the account must verify its mobile number before the app works: a 6-digit SMS code, typed here
    (backend agent/sms_otp.py). `skippable` = joined before phone checks or opened from Settings/Daily. */
-let verifyPhoneTimer = 0;
 function clearVerifyPhone() {
-  clearInterval(verifyPhoneTimer);
-  verifyPhoneTimer = 0;
   state.verifyingPhone = false;
 }
 
@@ -4435,7 +5399,7 @@ function renderVerifyPhone(skippable = false) {
   clearVerifyPhone();
   state.verifyingPhone = true;
   const err = h("div");
-  const box = h("div", { class: "stack-8" });
+  const box = h("div");
   const deadline = skippable && state.me.phone_prompt && state.me.phone_prompt.deadline;
   const parsedDeadline = deadline ? new Date(deadline) : null;
   const by = parsedDeadline && !Number.isNaN(parsedDeadline.getTime())
@@ -4444,11 +5408,9 @@ function renderVerifyPhone(skippable = false) {
 
   const askNumber = (prefill = "") => {
     clearFormError(err);
-    clearInterval(verifyPhoneTimer);
-    verifyPhoneTimer = 0;
     const num = h("input", { type: "tel", inputmode: "numeric", autocomplete: "tel-national", maxlength: "14", placeholder: "98765 43210", value: prefill, required: true });
-    const go = h("button", { class: "pri-btn full", type: "submit" }, "Send code");
-    const form = h("form", { class: "stack-8" }, h("label", { class: "field" }, h("span", null, "Mobile number (+91)"), num), err, go);
+    const go = h("button", { class: "pri-btn full lg", type: "submit" }, "Continue");
+    const form = h("form", { class: "au-form" }, h("label", { class: "field" }, h("span", null, "Mobile number (+91)"), num), err, go);
     form.onsubmit = (e) => {
       e.preventDefault();
       authAct(go, "Sending…", async () => {
@@ -4462,44 +5424,27 @@ function renderVerifyPhone(skippable = false) {
   };
 
   const askCode = (masked, wait, raw, channel = state.me?.phone_otp_channel) => {
-    const code = h("input", { type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "6", placeholder: "6-digit code", required: true });
-    code.addEventListener("input", () => {
-      const clean = code.value.replace(/\D/g, "").slice(0, 6);
-      if (code.value !== clean) code.value = clean;
-    });
-    const go = h("button", { class: "pri-btn full", type: "submit" }, icon("circle-check"), "Verify");
-    const again = h("button", { class: "link small", type: "button", disabled: true });
-    let left = wait;
-    const tick = () => {
-      again.disabled = left > 0;
-      again.textContent = left > 0 ? `Send again in 0:${String(left).padStart(2, "0")}` : "Send the code again";
-      left--;
-      if (left < -1) {
-        clearInterval(verifyPhoneTimer);
-        verifyPhoneTimer = 0;
-      }
-    };
-    clearInterval(verifyPhoneTimer);
-    verifyPhoneTimer = setInterval(tick, 1000);
-    tick();
-    again.onclick = () =>
-      authAct(again, "Sending…", async () => {
-        const r = await api("/api/auth/phone/send", { method: "POST", body: { phone: raw } });
-        askCode(r.phone, r.resend_in || 30, raw, r.channel || channel);
-      }, err);
+    const num = h("input", { type: "tel", inputmode: "numeric", autocomplete: "tel-national", maxlength: "14", value: raw, required: true });
+    const field = codeField(wait, (again) => authAct(again, "Sending\u2026", async () => {
+      const r = await api("/api/auth/phone/send", { method: "POST", body: { phone: raw } });
+      askCode(r.phone, r.resend_in || 30, raw, r.channel || channel);
+    }, err));
+    const more = h("div", { class: "au-more" }, field.row);
+    const go = h("button", { class: "pri-btn full lg", type: "submit" }, "Continue");
+    num.addEventListener("input", () => { more.classList.toggle("hidden", num.value.trim() !== raw); }); // another number: its own code first
     const viaTxt = channel === "whatsapp" ? " on WhatsApp" : "";
-    const form = h(
-      "form",
-      { class: "stack-8" },
-      h("p", { class: "muted small" }, `We sent a code${viaTxt} to `, h("b", { text: masked }), ". ", h("button", { class: "link small", type: "button", onclick: () => askNumber(raw) }, "Change number")),
-      code,
-      err,
-      go,
-      again,
-    );
+    const form = h("form", { class: "au-form" }, h("label", { class: "field" }, h("span", null, "Mobile number (+91)"), num), more, err, go,
+      h("p", { class: "au-terms" }, `We sent the code${viaTxt} to `, h("b", { text: masked }), "."));
     form.onsubmit = (e) => {
       e.preventDefault();
-      const cleaned = code.value.replace(/\D/g, "");
+      const now = num.value.trim();
+      if (now !== raw) {
+        return authAct(go, "Sending\u2026", async () => {
+          const r = await api("/api/auth/phone/send", { method: "POST", body: { phone: now } });
+          askCode(r.phone, r.resend_in || 30, now, r.channel || channel);
+        }, err);
+      }
+      const cleaned = field.digits();
       if (cleaned.length !== 6) {
         showFormError(err, "Enter the 6-digit code we sent to your mobile.");
         return;
@@ -4512,56 +5457,149 @@ function renderVerifyPhone(skippable = false) {
       }, err);
     };
     box.replaceChildren(form);
-    setTimeout(() => code.focus(), 0);
+    clearFormError(err);
+    setTimeout(() => field.code.focus(), 0);
   };
 
   askNumber();
   const exitLabel = state.me.phone_prompt ? "Skip for now" : "Back";
   const secondaryAction = skippable
-    ? h("button", { class: "link small", type: "button", onclick: () => { clearVerifyPhone(); state.phoneSkipped = true; maybeOpenOnboarding(); render(); } }, exitLabel)
-    : h("button", { class: "link small", type: "button", onclick: logOut }, "Log out");
+    ? h("button", { class: "link", type: "button", onclick: () => { clearVerifyPhone(); state.phoneSkipped = true; maybeOpenOnboarding(); render(); } }, exitLabel)
+    : h("button", { class: "link", type: "button", onclick: logOut }, "Log out");
   const viaInit = state.me?.phone_otp_channel === "whatsapp" ? "on WhatsApp" : "by SMS";
-  mountView(
-    emptyState(
-      "shield-check",
-      "Verify your mobile number",
-      (by ? `Please verify by ${by}. ` : "") + `We'll send a 6-digit code ${viaInit}. It keeps ApplyAlter free of fake accounts. We never share your number.`,
-      box,
-      secondaryAction,
-    ),
-  );
+  mountView(authBrand(), h("section", { class: "au-main" },
+    authHead("Verify your mobile number", (by ? `Please verify by ${by}. ` : "") + `We\u2019ll send a 6-digit code ${viaInit}. We never share your number.`),
+    box, h("p", { class: "au-foot" }, secondaryAction)));
 }
 
-/* ---- the account must confirm its email before AI actions work */
-function renderVerifyEmail() {
+/* The look of every logged-out and code screen (user picked "A", 2026-12-28): a dark top like the intro's, with a small
+   example job and the slogan, and the form on a light sheet that runs to the bottom. The example makes way when the
+   password box opens or the window is short (ui.css), so nothing needs scrolling. */
+function authBrand() {
+  return h("section", { class: "au-brand" }, authRibbon(),
+    h("h2", null, "Don\u2019t get ", h("s", { class: "au-word", text: "applied" }), ",", h("br"), "get ", h("span", { class: "au-word", text: "shortlisted." })), // the brand slogan, as on the home page
+    h("div", { class: "au-show", "aria-hidden": "true" },
+      h("div", { class: "au-show-top" }, h("span", { text: "Best match today" }), h("span", { text: "Example" })),
+      h("div", { class: "au-job" }, h("span", { class: "au-word au-num", text: "92" }),
+        h("span", { class: "au-job-t" }, h("b", { text: "Senior Frontend Engineer" }), h("small", { text: "Northwind Labs \u00b7 Bengaluru" }))),
+      h("div", { class: "au-done" }, h("span", null, icon("check"), "Resume ready"), h("span", null, icon("check"), "Form filled"))));
+}
+/* The two lines of light behind it, the same as on the website's Join page (AuthForm.tsx Ribbon). */
+function authRibbon() {
+  const el = (tag, attrs, ...kids) => { const n = document.createElementNS(SVG_NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); n.append(...kids); return n; };
+  const lines = ["M0 134 C 70 134 110 178 180 188 S 270 170 312 104 S 356 56 380 50", "M0 182 C 60 168 110 174 170 190 S 270 190 318 126 S 364 96 380 92"];
+  return el("svg", { class: "au-ribbon", viewBox: "0 0 380 336", preserveAspectRatio: "none", "aria-hidden": "true" },
+    el("defs", {}, el("linearGradient", { id: "au-line", x1: "0", x2: "1" }, ...[["0", "a", ".6"], [".5", "a", "1"], ["1", "b", "1"]].map(([offset, c, o]) => el("stop", { offset, class: `au-stop-${c}`, "stop-opacity": o }))),
+      el("filter", { id: "au-soft", x: "-10%", y: "-40%", width: "120%", height: "180%" }, el("feGaussianBlur", { stdDeviation: "6" }))),
+    ...lines.flatMap((d) => [el("path", { d, "stroke-width": "7", opacity: ".45", filter: "url(#au-soft)" }), el("path", { d, "stroke-width": "1.4", opacity: ".85", "vector-effect": "non-scaling-stroke" })]));
+}
+const authHead = (title, text) => h("div", { class: "au-head" }, h("h3", { text: title }), text ? h("p", { text }) : null);
+
+/* The code box, and "Send again" at the right of its label, where the password box has "Forgot password?". */
+function codeField(wait, onAgain) {
+  const code = h("input", { type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "7", placeholder: "Enter the code" });
+  const again = h("button", { class: "au-forgot", type: "button" });
+  let left = wait;
+  const tick = () => {
+    again.disabled = left > 0;
+    again.textContent = left > 0 ? `Send again in 0:${String(left).padStart(2, "0")}` : "Send again";
+    if (--left < 0) clearInterval(timer);
+  };
+  const timer = setInterval(() => (again.isConnected ? tick() : clearInterval(timer)), 1000);
+  tick();
+  again.onclick = (e) => { e.preventDefault(); onAgain(again); };
+  const row = h("label", { class: "field au-pass" }, h("span", { class: "au-lab" }, h("span", { text: "6-digit code" }), again), code);
+  return { row, code, digits: () => code.value.replace(/\D/g, "") };
+}
+
+/* ---- the account must confirm its email before the app works: the 6-digit code from the email, typed here (backend
+   agent/email_otp.py). Still the "Join ApplyAlter" screen: the code box opens where the password box was, and the
+   address is locked once a code went to it. "Change" swaps the two: only the email box, no code box, until a new code is
+   sent (same account) or the user goes back (user, 2026-12-28). */
+function renderVerifyEmail(force) {
+  if (!force && $("main").querySelector(".ve-box")) return; // never over a code being typed
   const err = h("div");
-  const resend = h("button", { class: "sec-btn full", type: "button" }, "Send the link again");
-  resend.onclick = () =>
-    act(resend, "Sending…", async () => {
-      const r = await api("/api/auth/resend-verification", { method: "POST" });
-      toast(r.message || "Link sent. Check your inbox and spam folder.");
-    }, err);
-  const done = h("button", { class: "pri-btn full", type: "button" }, icon("circle-check"), "I've confirmed it");
-  done.onclick = () =>
-    act(done, "Checking…", async () => {
-      await refreshCoins();
-      if (state.me && state.me.next_step === "verify_email") toast("Not confirmed yet. Open the link in the email first.");
-      else {
-        maybeOpenOnboarding();
-        detect();
+  const email = h("input", { type: "email", autocomplete: "email", maxlength: "254", required: true, value: state.me.email });
+  const more = h("div", { class: "au-more" });
+  const note = h("p", { class: "au-terms" });
+  const go = h("button", { class: "pri-btn full lg", type: "submit" }, "Continue");
+  const address = h("b", { text: state.me.email, title: state.me.email });
+  const sent = h("div", { class: "ve-sent" }, icon("mail"),
+    h("span", null, h("small", { text: "Code sent to" }), address),
+    h("button", { type: "button", onclick: () => edit(true) }, "Change"));
+  const change = h("label", { class: "field hidden" },
+    h("span", { class: "au-lab" }, h("span", { text: "New email" }), h("button", { class: "au-forgot", type: "button", onclick: (e) => { e.preventDefault(); edit(false); } }, "Cancel")), email);
+  const form = withFieldTips(h("form", { class: "au-form ve-box" }, sent, change, more, err, go));
+  let editing = false;
+  const edit = (on) => {
+    editing = on;
+    clearFormError(err);
+    for (const el of [sent, more, note]) el.classList.toggle("hidden", on);
+    change.classList.toggle("hidden", !on);
+    go.textContent = on ? "Send code" : "Continue";
+    email.value = state.me.email;
+    if (on) email.select();
+    else field?.code.focus();
+  };
+  const typed = () => email.value.trim();
+  let field = null;
+  let asked = ""; // the address we asked "did you mean" about: sent again, it counts as right
+  const watch = async (mine) => { // the email came back: say so instead of letting them wait
+    for (let i = 0; i < 20; i++) {
+      await sleep(6000);
+      if (!form.isConnected || field !== mine) return;
+      const s = document.hidden ? null : await api("/api/auth/email-otp/status").catch(() => null);
+      if (field !== mine) return;
+      if (s?.state === "bounced") return void note.replaceChildren("This address didn\u2019t work, so the code came back. Press Change to correct it.");
+      if (s?.state === "failed") return void note.replaceChildren("We couldn\u2019t send your code. Please try again in a minute.");
+    }
+  };
+  const openCode = (wait) => {
+    clearFormError(err);
+    field = codeField(wait, (again) => authAct(again, "Sending\u2026", async () => {
+      const r = await api("/api/auth/email-otp/send", { method: "POST", body: {} });
+      if (r.already_verified) return void start();
+      openCode(r.resend_in || 30);
+    }, err));
+    field.code.addEventListener("input", () => { if (field.digits().length === 6 && !go.disabled) check(); });
+    note.textContent = "No code after a minute? Look in your spam folder.";
+    more.replaceChildren(field.row);
+    watch(field);
+    const { code } = field;
+    setTimeout(() => code.focus(), 0);
+  };
+  const check = () => authAct(go, "Checking\u2026", async () => {
+    const r = await api("/api/auth/email-otp/verify", { method: "POST", body: { code: field.digits() } });
+    state.me = r.user;
+    form.remove();
+    toast("Email confirmed.");
+    await start();
+  }, err);
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const to = typed();
+    if (editing && to === state.me.email) return edit(false); // nothing changed: its code still works
+    if (!editing) return field.digits().length === 6 ? check() : showFormError(err, "Enter the 6-digit code we sent to your email.");
+    authAct(go, "Sending\u2026", async () => {
+      try {
+        const r = await api("/api/auth/email-otp/change", { method: "POST", body: { email: to, email_sure: asked === to } });
+        state.me.email = r.email;
+        address.textContent = address.title = r.email;
+        rememberLoginEmail(r.email);
+        edit(false);
+        openCode(r.resend_in || 30);
+      } catch (x) {
+        if (/did you mean/i.test(x.message)) asked = to;
+        throw x;
       }
-    });
-  mountView(
-    emptyState(
-      "mail",
-      "Confirm your email to start",
-      `We sent a link to ${state.me.email}. Open it (check spam too), then come back here.`,
-      done,
-      resend,
-      h("button", { class: "link small", type: "button", onclick: logOut }, "Log out"),
-      err,
-    ),
-  );
+    }, err).then(() => { go.textContent = editing ? "Send code" : "Continue"; }); // authAct puts the old words back
+  };
+  openCode(30);
+  // Opened again later: a code that still works stays, an old one is replaced.
+  api("/api/auth/email-otp/send", { method: "POST", body: { keep: true } }).then((r) => { if (r.already_verified) start(); }, () => {});
+  mountView(authBrand(), h("section", { class: "au-main" },
+    authHead("Join ApplyAlter"), form, note,
+    h("p", { class: "au-foot" }, "Not you? ", h("button", { class: "link", type: "button", onclick: logOut }, "Log out"))));
 }
 
 function mountView(...nodes) {
@@ -4600,7 +5638,7 @@ function renderLoading() {
 }
 
 /* ---- Intro before the first sign-in (user, 2026-12-22): the first time the panel opens logged out after install,
-   a full-panel screen says what ApplyAlter is (3 cards to swipe), then "Get started" opens sign up and "Log in" the
+   a full-panel screen says what ApplyAlter is (3 cards to swipe), then "Get started" opens the
    login form. Shown once per install (INTRO_SEEN_KEY); anyone who has been signed in here skips it, so logging out
    goes straight to the form. Card text = what the product does today (CLAUDE.md landing copy rule). */
 const INTRO_SEEN_KEY = "applyalterIntroSeen";
@@ -4648,9 +5686,9 @@ const INTRO_CARDS = [
 function openIntro() {
   if (document.getElementById("intro-screen")) return;
   const logoSrc = chrome?.runtime?.getURL ? chrome.runtime.getURL("icons/icon-48.png") : "icons/icon-48.png";
-  const go = (mode) => {
+  const go = () => {
     markIntroSeen();
-    state.authMode = mode;
+    state.authMode = "login";
     clearInterval(auto);
     el.remove();
     document.removeEventListener("keydown", onKey);
@@ -4697,15 +5735,13 @@ function openIntro() {
   const el = h("div", { id: "intro-screen", class: "intro-screen", role: "dialog", "aria-modal": "true", "aria-labelledby": "intro-heading" },
     h("div", { class: "in-glow", "aria-hidden": "true" }),
     h("div", { class: "in-top" },
-      h("div", { class: "in-brand" }, h("img", { src: logoSrc, alt: "" }), h("span", { text: "ApplyAlter" })),
-      h("button", { type: "button", class: "in-link", onclick: () => go("login") }, "Log in")),
+      h("div", { class: "in-brand" }, h("img", { src: logoSrc, alt: "" }), h("span", { text: "ApplyAlter" }))),
     h("h2", { id: "intro-heading" }, "Don\u2019t get ", h("s", { text: "applied" }), ",", h("br"), "get shortlisted."), // the brand slogan, as on the home page
     h("p", { class: "in-sub", text: "Your AI-powered job assistant, right beside every job post." }),
     track,
     h("div", { class: "in-dots" }, ...dots),
     h("div", { class: "in-foot" },
-      h("button", { type: "button", class: "in-cta", onclick: () => go("signup") }, "Get started", icon("arrow-right")),
-      h("p", { class: "in-have" }, "Already have an account? ", h("button", { type: "button", class: "in-link strong", onclick: () => go("login") }, "Log in"))));
+      h("button", { type: "button", class: "in-cta", onclick: go }, "Get started", icon("arrow-right"))));
   document.body.append(el);
   mark(0);
   requestAnimationFrame(() => show(0));
@@ -4741,13 +5777,9 @@ function renderAuth(kind) {
   if (!state.introSeen) openIntro(); // first open after install: what ApplyAlter is, then sign up or log in
   // Same look as the website's login (AuthForm): a deep brand card on top, then the form on the page itself.
   mount(
-    h("section", { class: "au-brand" },
-      h("div", { class: "au-lock" }, h("img", { src: "icons/icon-48.png", alt: "", width: "26", height: "26" }), h("span", { text: "ApplyAlter" })),
-      h("h2", null, "Don\u2019t get ", h("s", { text: "applied" }), ", get shortlisted."), // the brand slogan, as on the home page
-      h("p", { text: "Check your match, tailor your resume honestly, and autofill the form right beside any job post." })),
+    authBrand(),
     h("section", { class: "au-main" },
-      authForm(),
-      h("p", { class: "au-foot" }, "Logged in on the website already? ", h("button", { class: "link", type: "button", onclick: start }, "Check again"))),
+      authForm()), // logged in on the website instead? Coming back to this tab checks by itself (visibilitychange)
   );
 }
 
@@ -4775,7 +5807,7 @@ async function signInInTab(url) {
     clearTimeout(timer);
     chrome.tabs.onUpdated.removeListener(onUpd);
     chrome.tabs.onRemoved.removeListener(onRem);
-    if (closeLogin) await chrome.tabs.remove(loginTab.id).catch(() => {});
+    if (closeLogin) await Promise.all([tourDue(), chrome.tabs.remove(loginTab.id).catch(() => {})]);
     if (origin) {
       await chrome.tabs.update(origin.id, { active: true }).catch(() => {});
       await chrome.windows.update(origin.windowId, { focused: true }).catch(() => {});
@@ -4833,7 +5865,7 @@ async function authPost(path, body) {
    the website's components/FormError.tsx: keep them in step. */
 function authBadField(msg) {
   if (/password/i.test(msg)) return 'input[autocomplete*="password"]';
-  if (/already exists|valid email|receive mail/i.test(msg)) return 'input[type="email"]';
+  if (/already exists|valid email|receive mail|did you mean/i.test(msg)) return 'input[type="email"]';
   if (/mobile number|this number/i.test(msg)) return 'input[type="tel"]';
   if (/^(incorrect|wrong)\b.*code|6-digit code|code has expired|no active code|too many wrong/i.test(msg)) return 'input[autocomplete="one-time-code"]';
   return null;
@@ -4862,11 +5894,16 @@ function showFormError(spot, msg) {
     if (typed && email) email.value = typed;
   };
   const jump = (text, mode) => h("button", { class: "au-err-link", type: "button", onclick: toForm(mode) }, text);
+  const meant = msg.match(/did you mean (\S+@\S+?)\?/i)?.[1];
   const words = /incorrect email or password/i.test(msg)
-    ? [h("b", { text: "Wrong email or password" }), "Try again or ", jump("reset your password", "forgot")]
+    ? [h("b", { text: "Wrong password" }), "Try again or ", jump("reset your password", "forgot")]
     : /account with this email already exists/i.test(msg)
       ? [h("b", { text: "You already have an account" }), jump("Log in", "login"), " with this email"]
-      : [h("b", { text: msg })];
+      : meant
+        ? [h("b", { text: /receive mail/i.test(msg) ? "This email address doesn’t work" : "Check your email" }), "Did you mean ",
+          h("button", { class: "au-err-link", type: "button", onclick: () => { form.querySelector('input[type="email"]').value = meant; clearFormError(spot); } }, meant), "?",
+          /receive mail/i.test(msg) ? null : " If yours is right, press the button again."]
+        : [h("b", { text: msg })];
   const which = authBadField(msg);
   const input = which && form?.querySelector(which);
   let tip = null;
@@ -4919,6 +5956,7 @@ async function signedIn(me, isNew) {
     authPost("/api/auth/first-touch", { source: "chrome_extension", medium: "extension" }).catch(() => {});
   }
   toast(isNew ? "Account created. Welcome to ApplyAlter!" : `Logged in as ${me.email}`);
+  await tourDue();
   await start();
 }
 
@@ -4941,6 +5979,8 @@ function fieldProblem(input) {
     if (ac === "one-time-code") return ["Add the code", "From your authenticator app"];
     return ["Fill this in", ""];
   }
+  if ((v.rangeOverflow && input.dataset.over) || (v.patternMismatch && input.dataset.bad)) return (v.rangeOverflow ? input.dataset.over : input.dataset.bad).split("|");
+  if (v.patternMismatch && input.type === "tel") return ["Add the full number", "All 10 digits"];
   if (v.typeMismatch && isEmail) {
     const val = input.value.trim();
     if (!val.includes("@")) return ["Email needs an @", "Like name@gmail.com"];
@@ -5020,7 +6060,7 @@ function authForm(mode = state.authMode || "login", mfaToken = "") {
   // reset page; after it the user logs in here as normal. The brand card hides so the screen stays on this one task.
   document.body.classList.toggle("au-forgot-on", mode === "forgot");
   if (mode === "forgot") {
-    const back = h("button", { class: "au-back", type: "button", onclick: () => swap("login") }, icon("arrow-left"), "Back to log in");
+    const back = h("button", { class: "au-back", type: "button", onclick: () => swap("login") }, icon("arrow-left"), "Back");
     const [emailRow, email] = field("Email", { type: "email", autocomplete: "email", maxlength: "254", required: true, placeholder: "you@example.com" });
     email.value = state.forgotEmail || "";
     const go = h("button", { class: "pri-btn full lg", type: "submit" }, "Send reset link");
@@ -5042,7 +6082,7 @@ function authForm(mode = state.authMode || "login", mfaToken = "") {
       wrap.replaceChildren(back,
         head("mail-check", "Check your email", "We sent reset instructions if an account matches."),
         h("p", { class: "au-fp-box" }, "Sent to ", h("b", { text: to }), ". The link expires in 1 hour. Check spam if you don\u2019t see it."),
-        h("button", { class: "pri-btn full lg", type: "button", onclick: () => swap("login") }, "Back to log in"),
+        h("button", { class: "pri-btn full lg", type: "button", onclick: () => swap("login") }, "Back"),
         h("p", { class: "au-swap" }, "Didn\u2019t get it? ", again));
     };
     wrap.className = "au-wrap";
@@ -5057,103 +6097,120 @@ function authForm(mode = state.authMode || "login", mfaToken = "") {
   }
   if (mode === "mfa") {
     const [codeRow, code] = field("Code from your authenticator app", { type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "20", required: true, placeholder: "123456 or a recovery code" });
-    const go = h("button", { class: "pri-btn full", type: "submit" }, "Verify and log in");
-    form = withFieldTips(h("form", { class: "stack-8" }, h("p", { class: "muted small", text: "Two-factor authentication is on for this account." }), codeRow, err, go));
+    const go = h("button", { class: "pri-btn full lg", type: "submit" }, "Continue");
+    form = withFieldTips(h("form", { class: "au-form" }, codeRow, err, go));
     form.onsubmit = (e) => {
       e.preventDefault();
       authAct(go, "Checking…", async () => signedIn(await authPost("/api/auth/mfa/verify", { mfa_token: mfaToken, code: code.value.trim() }), false), err);
     };
-    wrap.replaceChildren(form, h("button", { class: "link small", type: "button", onclick: () => swap("login") }, "Back"));
+    wrap.className = "au-wrap";
+    wrap.replaceChildren(authHead("One more step", "Your account asks for a code too."), form,
+      h("p", { class: "au-swap" }, h("button", { class: "link", type: "button", onclick: () => swap("login") }, "Back")));
     setTimeout(() => code.focus(), 0);
     return wrap;
   }
-  const signup = mode === "signup";
+  // One screen for everybody (user, 2026-12-28), same as the website: it never turns into a "log in" or a "create account"
+  // screen. After the email the password box opens under it and everything else stays where it is.
   const legalLinks = () => [link(`${b}/terms`, "Terms of Service", "au-tlink"), " and ", link(`${b}/privacy`, "Privacy Policy", "au-tlink")];
-  const [nameRow, name] = field("Full name", { type: "text", autocomplete: "name", maxlength: "100", required: true, placeholder: "Asha Sharma" });
-  const [emailRow, email] = field("Email", { type: "email", autocomplete: "email", maxlength: "254", required: true, placeholder: "you@example.com" });
-  const pass = h("input", { type: "password", autocomplete: signup ? "new-password" : "current-password", minlength: signup ? "8" : null, maxlength: "200", required: true, placeholder: signup ? "Create a password (8+ characters)" : "Enter your password" });
-  const eye = h("button", { class: "au-eye", type: "button", "aria-label": "Show password" }, icon("eye"));
-  eye.addEventListener("click", () => {
-    const show = pass.type === "password";
-    pass.type = show ? "text" : "password";
-    eye.setAttribute("aria-label", show ? "Hide password" : "Show password");
-    eye.replaceChildren(icon(show ? "eye-off" : "eye"));
-  });
-  // "Forgot password?" sits on the label row, like the website; it opens the reset screen in the panel.
-  const passRow = h("label", { class: "field au-pass" },
-    h("span", { class: "au-lab" }, h("span", { text: "Password" }), signup ? null : h("button", { class: "au-forgot", type: "button", onclick: (e) => { e.preventDefault(); state.forgotEmail = email.value.trim(); swap("forgot"); } }, "Forgot password?")),
-    h("div", { class: "au-pw" }, pass, eye));
-  const go = h("button", { class: "pri-btn full lg", type: "submit" }, signup ? "Create account" : "Log in");
   const terms = h("input", { type: "checkbox", name: "terms", required: true });
+  const termsRow = h("label", { class: "au-agree" }, terms, h("span", null, "I agree to the ", ...legalLinks()));
   const termsTicked = () => chrome.storage.local.set({ [TERMS_TICKED_KEY]: true }).catch(() => {});
-  if (!signup) chrome.storage.local.get(TERMS_TICKED_KEY).then((v) => { if (v?.[TERMS_TICKED_KEY]) terms.checked = true; }, () => {});
-  form = withFieldTips(h(
-    "form",
-    { class: "au-form" },
-    signup ? nameRow : null,
-    emailRow,
-    passRow,
-    err,
-    h("label", { class: "au-agree" }, terms, h("span", null, "I agree to the ", ...legalLinks())),
-    go,
-  ));
+  // One button per provider with its logo. They sign in on the website in a new tab next to this one; signInInTab
+  // brings the user back here when it's done.
+  const under = h("p", { class: "au-terms hidden" }, "Continuing with Google means you agree to these too."); // Google makes an account without the box above: this line covers it
+  const providers = () => {
+    const box = h("div", { class: "au-oauth" });
+    fetch(`${b}/api/auth/oauth/providers`, { credentials: "include" })
+      .then((r) => (r.ok ? r.json() : { providers: [] }))
+      .then((d) => {
+        const ps = d.providers || [];
+        if (!ps.length) return;
+        box.replaceChildren(
+          ...ps.map((p) => {
+            const href = safeUrl(`${b}/api/auth/oauth/${encodeURIComponent(p.id)}/start?next=${encodeURIComponent(SIGNED_IN_PATH)}`);
+            return h("a", {
+              class: "au-prov", "data-oauth": p.id, href, target: "_blank", rel: "noopener noreferrer",
+              onclick: (e) => { e.preventDefault(); signInInTab(href); },
+            }, providerLogo(p.id), `Continue with ${p.name}`);
+          }),
+          h("div", { class: "au-or" }, h("span"), "or continue with email", h("span")));
+        under.classList.remove("hidden");
+      })
+      .catch(() => {});
+    return box;
+  };
+  const email = h("input", { type: "email", autocomplete: "email", maxlength: "254", required: true, placeholder: "you@example.com", value: state.forgotEmail || null });
+  const more = h("div", { class: "au-more" }); // what this address needs: a password box, or "use Google"
+  let account = null; // null = the address isn't checked yet
+  let pass = null;
+  let fresh = false; // ticked now, not kept from an earlier log-in
+  let asked = ""; // the address we asked "did you mean" about: sent again, it counts as right
+  terms.addEventListener("change", () => { fresh = terms.checked; });
+  chrome.storage.local.get([TERMS_TICKED_KEY, LOGIN_EMAIL_KEY]).then((v) => {
+    if (v?.[TERMS_TICKED_KEY] && !account) terms.checked = true;
+    const last = v?.[LOGIN_EMAIL_KEY];
+    if (typeof last === "string" && last && !email.value) email.value = last; // never over what the user already typed
+  }, () => {});
+  const need = (kind) => {
+    account = kind;
+    pass = null;
+    if (!kind) return more.replaceChildren();
+    const toForgot = (e) => { e.preventDefault(); state.forgotEmail = email.value.trim(); swap("forgot"); };
+    if (kind === "google") {
+      return more.replaceChildren(h("p", { class: "au-note", role: "status" }, "This email signs in with Google, no password needed. ",
+        h("button", { class: "link", type: "button", onclick: toForgot }, "Set a password")));
+    }
+    const isNew = kind === "new";
+    pass = h("input", { type: "password", autocomplete: isNew ? "new-password" : "current-password", minlength: isNew ? "8" : null, maxlength: "200", required: true, placeholder: isNew ? "8 or more characters" : "Enter your password" });
+    const eye = h("button", { class: "au-eye", type: "button", "aria-label": "Show password" }, icon("eye"));
+    eye.addEventListener("click", () => {
+      const show = pass.type === "password";
+      pass.type = show ? "text" : "password";
+      eye.setAttribute("aria-label", show ? "Hide password" : "Show password");
+      eye.replaceChildren(icon(show ? "eye-off" : "eye"));
+    });
+    more.replaceChildren(h("label", { class: "field au-pass" },
+      h("span", { class: "au-lab" }, h("span", { text: isNew ? "Choose a password" : "Password" }), isNew ? null : h("button", { class: "au-forgot", type: "button", onclick: toForgot }, "Forgot password?")),
+      h("div", { class: "au-pw" }, pass, eye)));
+    // A new account needs its own yes: a tick kept from an earlier log-in in this browser isn't one.
+    if (isNew && !fresh) terms.checked = false;
+    pass.focus();
+  };
+  email.addEventListener("input", () => { if (account) need(null); }); // another address: what it needs is asked again
+  const go = h("button", { class: "pri-btn full lg", type: "submit" }, "Continue", icon("arrow-right"));
+  form = withFieldTips(h("form", { class: "au-form" }, h("label", { class: "field" }, h("span", null, "Email"), email), more, err, termsRow, go));
   form.onsubmit = (e) => {
     e.preventDefault();
-    authAct(go, signup ? "Creating…" : "Logging in…", async () => {
-      const typed = email.value.trim();
-      if (signup) {
-        const r = await authPost("/api/auth/signup", { name: name.value.trim(), email: typed, password: pass.value, terms: true }); // the box is required
-        rememberLoginEmail(typed);
+    const to = email.value.trim();
+    if (account === "google") return wrap.querySelector('[data-oauth="google"]')?.click();
+    email.readOnly = true; // the answer is about this address
+    authAct(go, "One moment…", async () => {
+      try {
+        if (!account) return need((await authPost("/api/auth/email-check", { email: to, email_sure: asked === to })).account);
+        if (account === "new") {
+          const r = await authPost("/api/auth/signup", { email: to, password: pass.value, terms: true, email_sure: true }); // asked before
+          rememberLoginEmail(to);
+          termsTicked();
+          return await signedIn(r, true);
+        }
+        const r = await authPost("/api/auth/login", { email: to, password: pass.value });
+        rememberLoginEmail(to); // the password was right: worth filling in next time, even before the 2-step code
         termsTicked();
-        return signedIn(r, true);
+        if (r.mfa_required) return wrap.replaceWith(authForm("mfa", r.mfa_token));
+        return await signedIn(r, false);
+      } catch (x) {
+        if (x instanceof ApiError && !x.ours) {
+          if (/did you mean/i.test(x.message)) asked = to;
+          if (authBadField(x.message) === 'input[type="email"]') need(null); // about the address: ask again after it's corrected
+        }
+        throw x;
+      } finally {
+        email.readOnly = false;
       }
-      const r = await authPost("/api/auth/login", { email: typed, password: pass.value });
-      rememberLoginEmail(typed); // the password was right: worth filling in next time, even before the 2-step code
-      termsTicked();
-      if (r.mfa_required) return wrap.replaceWith(authForm("mfa", r.mfa_token));
-      return signedIn(r, false);
     }, err);
   };
-  if (!signup) {
-    chrome.storage.local.get(LOGIN_EMAIL_KEY).then((v) => {
-      const last = v?.[LOGIN_EMAIL_KEY];
-      if (typeof last !== "string" || !last || email.value) return; // never over what the user already typed
-      email.value = last;
-      if (email.isConnected && document.activeElement === email) pass.focus();
-    }, () => {});
-  }
-  // One button per provider with its logo, then "or", like the website. They sign in on the website in a new tab
-  // next to this one; signInInTab brings the user back here when it's done.
-  const others = h("div", { class: "au-oauth" });
-  fetch(`${b}/api/auth/oauth/providers`, { credentials: "include" })
-    .then((r) => (r.ok ? r.json() : { providers: [] }))
-    .then((d) => {
-      const ps = d.providers || [];
-      if (!ps.length) return;
-      others.replaceChildren(
-        ...ps.map((p) => {
-          const href = safeUrl(`${b}/api/auth/oauth/${encodeURIComponent(p.id)}/start?next=${encodeURIComponent(SIGNED_IN_PATH)}`);
-          return h("a", {
-            class: "au-prov", href, target: "_blank", rel: "noopener noreferrer",
-            onclick: (e) => { e.preventDefault(); signInInTab(href); },
-          }, providerLogo(p.id), `${signup ? "Sign up" : "Continue"} with ${p.name}`);
-        }),
-        h("div", { class: "au-or" }, h("span"), "or", h("span")));
-    })
-    .catch(() => {});
   wrap.className = "au-wrap";
-  wrap.replaceChildren(
-    h("div", { class: "au-head" },
-      h("h3", { text: signup ? "Create your account" : "Welcome back" }),
-      h("p", { text: signup ? "Free to start. Sparks only for AI work." : "Log in to check your fit on this job." })),
-    others,
-    form,
-    h("p", { class: "au-swap" },
-      signup ? "Already have an account? " : "New to ApplyAlter? ",
-      h("button", { class: "link", type: "button", onclick: () => swap(signup ? "login" : "signup") }, signup ? "Log in" : "Create a free account")),
-    // Google makes an account without the box above, from the login screen too: this line covers it.
-    h("p", { class: "au-terms" }, `${signup ? "Signing up" : "Continuing"} with Google means you agree to these too.`),
-  );
+  wrap.replaceChildren(authHead("Join ApplyAlter", "Create an account or sign in to get started"), providers(), form, under); // as on the website: Google first (user, 2026-12-31)
   return wrap;
 }
 
@@ -5182,7 +6239,7 @@ function renderDown(kind) {
   state.down = kind;
   const secs = [10, 20, 30, 60][Math.min(state.downTries, 3)];
   const count = h("span", { class: "dn-count" });
-  const retry = h("button", { class: "dn-btn-pri", type: "button" }, icon("refresh-cw"), "Try again now");
+  const retry = h("button", { class: "jp-btn", type: "button" }, "Try again");
   retry.addEventListener("click", () => {
     retry.disabled = true;
     retry.replaceChildren(h("span", { class: "spinner xs", "aria-hidden": "true" }), "Checking…");
@@ -5201,74 +6258,21 @@ function renderDown(kind) {
   clearTimeout(state.downTimer);
   state.downTimer = setTimeout(tickDown, 1000);
 
-  const hero = h(
-    "section",
-    { class: `dn-hero${off ? " off" : ""}` },
-    h(
-      "div",
-      { class: "dn-htop" },
-      h("div", { class: "dn-live" }, h("span", { class: `dn-dot${off ? " off" : ""}` }), count),
-      h(
-        "span",
-        { class: "dn-safe" },
-        off ? null : icon("shield-check"),
-        off ? "Auto-reconnect" : "Data safe",
-      ),
-    ),
-    h(
-      "div",
-      { class: "dn-center" },
-      h("div", { class: "dn-ic" }, icon(off ? "wifi-off" : "cloud-off")),
-      h("h2", { class: "dn-title", text: off ? "You're offline" : "ApplyAlter isn't answering" }),
-      h("p", {
-        class: "dn-text",
-        text: off
-          ? "Check your Wi-Fi or mobile hotspot. ApplyAlter will automatically reconnect the moment you're back online."
-          : "Our server is momentarily busy or waking up. Nothing is lost — your jobs, resumes & Sparks are safe.",
-      }),
-    ),
-    h(
-      "div",
-      { class: "dn-acts" },
-      retry,
-      off ? null : h("a", { class: "dn-btn-sec", href: safeUrl(state.baseUrl), target: "_blank", rel: "noopener noreferrer" }, "Open ApplyAlter ↗"),
-    ),
-  );
-
-  const supportList = off
-    ? h(
-        "div",
-        { class: "dn-reassure" },
-        icon("shield-check"),
-        h("span", { text: "Your saved jobs, tailored PDFs, and Sparks balance are stored safely in your account." }),
-      )
-    : h(
-        "section",
-        { class: "dx-list" },
-        h(
-          "button",
-          {
-            type: "button",
-            class: "dx-row mo-row-btn",
-            onclick: () =>
-              openExtSheet("Report problem", (box) => {
-                const r = reportButton(MSG.busy, closeExtSheet);
-                box.append(r);
-                r.querySelector("button")?.click();
-              }),
-          },
-          h("div", { class: "dx-rl" }, h("span", { class: "dx-ric" }, icon("flag")), h("div", { class: "dx-rtxt" }, h("b", { text: "Report this problem" }), h("small", { text: "Confirmed bugs earn bonus Sparks" }))),
-          h("span", { class: "dx-rr" }, h("span", { class: "dn-spark-chip", text: "+Sparks" }), icon("chevron-right")),
-        ),
-        h(
-          "a",
-          { class: "dx-row mo-row-btn", href: safeUrl(`${state.baseUrl}/status`), target: "_blank", rel: "noopener noreferrer" },
-          h("div", { class: "dx-rl" }, h("span", { class: "dx-ric n" }, icon("info")), h("div", { class: "dx-rtxt" }, h("b", { text: "Site status page" }), h("small", { text: "Live service & API uptime" }))),
-          h("span", { class: "dx-rr" }, icon("arrow-up-right")),
-        ),
-      );
-
-  mount(hero, supportList);
+  const more = off ? null : h("div", { class: "msg-links" },
+    h("button", {
+      type: "button",
+      class: "cl-link",
+      onclick: () =>
+        openExtSheet("Report problem", (box) => {
+          const r = reportButton(MSG.busy, closeExtSheet);
+          box.append(r);
+          r.querySelector("button")?.click();
+        }),
+    }, "Report this"),
+    h("a", { class: "cl-link", href: safeUrl(`${state.baseUrl}/status`), target: "_blank", rel: "noopener noreferrer" }, "Is it down for everyone?"));
+  mount(bigMessage(off ? "wifi-off" : "cloud-off", off ? "You're offline" : "ApplyAlter isn't answering",
+    off ? "Check your internet. Your jobs and resumes are safe in your account." : "Our server is busy. Nothing is lost, your jobs and resumes are safe.",
+    retry, count, more));
 }
 
 /* ---- Activity: visits, active minutes and screens opened, for Admin -> Users -> Activity (backend
@@ -5365,149 +6369,55 @@ function render() {
     return renderVerifyEmail();
   }
   renderTabbar();
+  if (needsSetup()) return state.me.phone_prompt && !state.phoneSkipped ? renderVerifyPhone(true) : renderSetup();
+  if (state.view === "details") return renderSetup();
+  if (state.settingUp) { // just finished, here or on the website: open the panel properly
+    state.settingUp = false;
+    state.view = "tab";
+    return void start();
+  }
   if (state.view === "me") return renderMe(); // account and log out stay reachable
   // joined before phone checks: asked once per panel session, skippable until the deadline
   if (state.me.phone_prompt && !state.phoneSkipped && state.view !== "me") return renderVerifyPhone(true);
-  if (state.view === "ready") return renderReady();
-  if (state.view === "daily") return renderDaily();
-  if (state.view === "today") return renderToday();
+  if (state.view === "connect") return renderConnect();
+  if (state.view === "follow") return renderFollow();
+  if (state.view === "mail") return renderMail();
+  if (state.view === "update") return renderUpdate();
+  if (state.view === "portals") return renderPortals();
+  if (state.view === "daily") return renderHome();
   if (state.view === "jobs") return renderJobs();
-  if (state.view === "new") return renderNew();
   if (state.view === "resume") return renderResume();
   if (state.view === "settings") return renderSettings();
   if (state.view === "profile") return renderProfileHub();
   if (state.job) return renderJob();
   const portal = profilePortal(state.page && state.page.tabUrl);
   if (portal) return renderProfile(portal);
-  if (!looksLikeJob(state.page)) return renderNotAJob();
+  if (!looksLikeJob(state.page)) return renderHome();
   return renderForm();
-}
-
-/* Auto apply lives in ready/ready.js, a module that loads after this file. */
-function renderReady() {
-  if (state.me.apply_ready && window.ApplyReady) return window.ApplyReady.mount();
-  state.view = "tab"; // switched off meanwhile (Admin -> Settings)
-  renderTabbar();
-  return render();
-}
-
-/* Where the user is: an icon tile, a line saying what the panel sees on this tab, and "Read again". */
-function contextBar(ic, title, sub, readable = true) {
-  return h(
-    "section",
-    { class: "ctx-bar" },
-    h("span", { class: "ctx-ic" }, icon(ic)),
-    h("div", { class: "min0 grow" }, h("p", { class: "ctx-title", text: title }), sub ? h("p", { class: "ctx-sub", text: sub }) : null),
-    readable ? h("button", { class: "icon-btn", type: "button", title: "Read this tab again", "aria-label": "Read this tab again", onclick: () => reloadFromPage() }, icon("refresh-cw")) : null,
-  );
 }
 
 /* A centred message with an icon: empty lists, errors, sign-in. */
 function emptyState(ic, title, text, ...actions) {
-  return h(
-    "section",
-    { class: "card empty" },
+  return h("section", { class: "card empty" }, ...messageParts(ic, title, text, actions));
+}
+/* A whole view that couldn't open: what happened, one line, one button. No box around it. */
+function bigMessage(ic, title, text, ...actions) {
+  return h("section", { class: "empty msg" }, ...messageParts(ic, title, text, actions));
+}
+function messageParts(ic, title, text, actions) {
+  const list = actions.filter(Boolean);
+  return [
     h("span", { class: "empty-ic" }, icon(ic)),
-    h("p", { class: "empty-title", text: title }),
+    h("h2", { class: "empty-title", text: title }),
     text ? h("p", { class: "empty-text", text }) : null,
-    actions.filter(Boolean).length ? h("div", { class: "empty-actions" }, ...actions.filter(Boolean)) : null,
-  );
-}
-
-/* ---- the page isn't a job post: Portal hub, Careers prompt, or calm Workspace */
-function renderNotAJob() {
-  // A job site shows the saved jobs from it (portalJobsCard: the rows); anywhere else only the Tracker number.
-  const needRows = !!detectJobPortalSite((state.page && state.page.tabUrl) || "");
-  if (!state.jobsAt && (needRows || !state.jobCounts) && !state.bgJobsPending) {
-    state.bgJobsPending = true;
-    (needRows ? loadSavedJobs() : loadJobCounts())
-      .catch(() => {})
-      .finally(() => {
-        state.bgJobsPending = false;
-        if (state.view === "tab" && !state.job) render();
-      });
-  }
-  const p = state.page || {};
-  const tabUrl = p.tabUrl || "";
-  const portalSite = detectJobPortalSite(tabUrl);
-  const isCareers = !portalSite && looksLikeCareersSite(tabUrl);
-  const isSearch = isSearchResultsUrl(tabUrl);
-  // switch left on: a search page this panel hasn't scored yet gets its badges without a click
-  const st0 = state.searchTracker;
-  if (isSearch && st0.active && st0.scoredUrl !== tabUrl && st0.triedUrl !== tabUrl) {
-    st0.triedUrl = tabUrl; // once per page, so a page that can't be scored isn't retried on every redraw
-    autoScoreSearch(1000);
-  }
-  const siteName = portalSite ? portalSite.name : "";
-  if (isSearch) {
-    return mount(
-      ...[
-        changedBanner(),
-        contextBar("search", `${siteName || "Job"} search results`, "Open any job on the left to check your fit, tailor and apply.", p.readable),
-        searchTrackerBanner(),
-        portalJobsCard(portalSite),
-      ].filter(Boolean),
-    );
-  }
-  if (portalSite) {
-    return mount(...[changedBanner(), p.readable ? portalHome(siteName) : contextBar("globe", "Chrome can't read this tab", "Reload the page, then open a job post.", false)].filter(Boolean));
-  }
-  const addManually = link(`${state.baseUrl}/jobs`, "Add a job by hand ↗", "btn sec-btn full");
-  if (isCareers) {
-    return mount(
-      ...[
-        changedBanner(),
-        contextBar("building-2", !p.readable ? "Chrome can't read this tab" : "Careers page, no job post open", !p.readable ? "Reload the page, or open the job in a normal tab." : "Open one job, or select its description and read the tab again.", p.readable),
-        h(
-          "section",
-          { class: "card stack" },
-          h("p", { class: "card-title", text: "Job not picked up?" }),
-          h(
-            "ol",
-            { class: "how-list" },
-            h("li", null, "Open the job's own page (not the list)."),
-            h("li", null, "Still nothing? Select the job description text with your mouse."),
-            h("li", null, "Press ", icon("refresh-cw"), " above to read the tab again."),
-          ),
-          addManually,
-        ),
-        findJobsCard(),
-      ].filter(Boolean),
-    );
-  }
-  // Any other site (Gmail, Docs, a new tab...): say what the panel needs, then the user's own jobs and job sites.
-  const jobs = state.savedJobs || [];
-  const jc = !state.jobsAt && state.jobCounts ? state.jobCounts.counts : null;
-  const trackedCount = jc
-    ? Object.entries(jc).reduce((n, [st, k]) => (st && st !== "new" && st !== "skipped" ? n + (Number(k) || 0) : n), 0)
-    : jobs.filter((j) => j.status && j.status !== "new" && j.status !== "skipped").length;
-  const stat = (num, label, go) => h("button", { class: "stat-btn", type: "button", onclick: go }, h("b", { text: state.jobsAt || jc ? String(num) : "–" }), h("span", { text: label }));
-  return mount(
-    ...[
-      changedBanner(),
-      emptyState(
-        "scan-text",
-        !p.readable ? "Chrome can't read this tab" : "Open a job post to begin",
-        "ApplyAlter works beside any job on LinkedIn, Naukri, Indeed or a company careers page: fit score, tailored resume and form filling.",
-        p.readable ? h("button", { class: "sec-btn", type: "button", onclick: () => reloadFromPage() }, icon("refresh-cw"), "Read this tab again") : null,
-      ),
-      h("div", { class: "stat-row", style: "grid-template-columns:1fr" }, stat(trackedCount, "Tracker", () => setView("jobs"))),
-      findJobsCard(),
-      h("p", { class: "foot-note" }, "Found a job somewhere else? ", link(`${state.baseUrl}/jobs`, "Add it by hand ↗", "link")),
-    ].filter(Boolean),
-  );
-}
-
-/* No "This page changed · Reload" card at the top any more (user, 2026-12-19): a page change is only ever asked
-   about in the popup (askSwitch / askFormStep). Kept as a stub so the views that place it need no change. */
-function changedBanner() {
-  return null;
+    list.length ? h("div", { class: "empty-actions" }, ...list) : null,
+  ];
 }
 
 /* Skills the "Quick look" knows, as [shown name, pattern]. A free, rough check (no AI): which of these the job
    names, and which of those the user's main resume has. */
 const QL_SKILLS = [
-  ["JavaScript", "javascript|\\bjs\\b"], ["TypeScript", "typescript"], ["React", "react(\\.js|js)?(?!\\s*native)"], ["React Native", "react\\s*native"], ["Next.js", "next\\.?js"],
+  ["JavaScript", "javascript|(?<![.\\w])js\\b"], ["TypeScript", "typescript"], ["React", "react(\\.js|js)?(?!\\s*native)"], ["React Native", "react\\s*native"], ["Next.js", "next\\.?js"],
   ["Vue", "vue(\\.js|js)?"], ["Angular", "angular"], ["Svelte", "svelte"], ["Redux", "redux"], ["HTML", "html5?"], ["CSS", "css3?"], ["Tailwind", "tailwind"],
   ["Sass", "sass|scss"], ["Bootstrap", "bootstrap"], ["Node.js", "node(\\.js|js)?\\b"], ["Express", "express(\\.js|js)?"], ["NestJS", "nest\\.?js"],
   ["Python", "python"], ["Django", "django"], ["Flask", "flask"], ["FastAPI", "fastapi"], ["Java", "java(?!script)"], ["Spring Boot", "spring\\s*boot|\\bspring\\b"],
@@ -5521,182 +6431,6 @@ const QL_SKILLS = [
   ["Android", "android"], ["iOS", "\\bios\\b"], ["Flutter", "flutter"], ["Three.js", "three\\.?js"], ["WebSockets", "websocket|socket\\.io"], ["Performance", "web vitals|performance optimi"],
   ["SEO", "\\bseo\\b"], ["Salesforce", "salesforce"], ["SAP", "\\bsap\\b"], ["Communication", "communication skills"], ["Leadership", "leadership|team lead"],
 ];
-
-async function fillQuickLook(box, jdText) {
-  try {
-    if (state.masterText === undefined) {
-      const info = await api("/api/resume").catch(() => null);
-      state.masterText = String(info?.text || "");
-    }
-  } catch { state.masterText = ""; }
-  if (!box.isConnected && !document.body.contains(box)) { /* re-rendered meanwhile: still fill, harmless */ }
-  const asked = QL_SKILLS.filter(([, re]) => new RegExp(re, "i").test(jdText));
-  const resume = state.masterText || "";
-  const names = (list) => list.map(([n]) => n).join(", ");
-  if (!asked.length) {
-    box.replaceChildren(qlRow("nu", "search", "Skills", "", "No named skills found in this post. Check my fit reads the whole description."));
-    return;
-  }
-  if (!resume) {
-    box.replaceChildren(qlRow("nu", "list-checks", "Skills it asks for", String(asked.length), names(asked.slice(0, 12))),
-      qlRow("warn", "circle-alert", "No resume yet", "", "Add your resume to see which of these you have."));
-    return;
-  }
-  const have = asked.filter(([, re]) => new RegExp(re, "i").test(resume));
-  const miss = asked.filter((x) => !have.includes(x));
-  // Verdict first (one ring, one sentence), then the gap, since the gap is what tailoring fixes.
-  const ratio = have.length / asked.length;
-  const tone = ratio >= 0.7 ? ["good", "Strong skill match"] : ratio >= 0.4 ? ["mid", "Partial skill match"] : ["low", "Weak skill match"];
-  box.replaceChildren(
-    h("div", { class: `nq-hero ${tone[0]}` },
-      h("div", { class: "nq-ring", style: `--p:${Math.round(ratio * 100)}`, role: "img", "aria-label": `${have.length} of ${asked.length} skills` },
-        h("b", null, String(have.length), h("span", { text: `/${asked.length}` }))),
-      h("div", { class: "nq-verdict" }, h("h3", { text: tone[1] }),
-        h("p", { text: `${have.length} of the ${asked.length} skills this job names ${have.length === 1 ? "is" : "are"} on your resume` }))),
-    miss.length
-      ? qlRow("warn", "circle-alert", "Missing", String(miss.length),
-        h("span", null, h("b", { text: names(miss.slice(0, 8)) }), miss.length === 1 ? ": add it if you have really used it" : ": add the ones you have really used"))
-      : null,
-    have.length ? qlRow("ok", "check", "You have", String(have.length), names(have.slice(0, 12))) : null,
-  );
-}
-
-/* One line of the Quick look list: status dot, label, value on the right, a muted line under it. */
-function qlRow(kind, ic, label, value, sub) {
-  return h("div", { class: "nq-row" },
-    h("span", { class: `nq-st ${kind}`, "aria-hidden": "true" }, icon(ic)),
-    h("div", { class: "nq-rt" },
-      h("div", { class: "nq-rk" }, h("span", { text: label }), value ? h("em", { text: value }) : null),
-      sub ? h("p", null, sub) : null));
-}
-
-/* The spark price as a small pill at the end of a button, so the label itself stays short. */
-function costPill(kind) {
-  return null; // no price pills on buttons (see cost())
-}
-
-/* ---- not saved yet: Preview-First Card + Expandable Edit Fallback */
-function renderForm() {
-  const p = state.page || {};
-  const field = (id, label, value, attrs = {}) =>
-    h("label", { class: "field" }, h("span", null, label), h("input", { id, type: "text", value: value || "", ...attrs }));
-  const desc = h("textarea", { id: "f-description", rows: "4", maxlength: "20000", placeholder: "The job description. Tip: select it on the page, then click Re-read." });
-  desc.value = p.description || "";
-  const count = h("small", { class: "muted" });
-  const updateCount = () => {
-    const n = desc.value.trim().length;
-    count.textContent = n < MIN_DESC ? `${n}/${MIN_DESC} min` : `${n.toLocaleString()} chars`;
-  };
-  desc.addEventListener("input", () => {
-    desc.classList.remove("invalid");
-    updateCount();
-  });
-  updateCount();
-
-  const good = (p.description || "").trim().length >= MIN_DESC && !!(p.title || "").trim() && !!(p.company || "").trim();
-  // Title and company show in the header (and change there as the user edits them), not again in this card.
-  const words = (p.description || "").trim().split(/\s+/).filter(Boolean).length;
-  const jdText = `${p.title || ""}\n${p.description || ""}`;
-  // Location is already in the header, so the card lists only what the header doesn't say.
-  const years = (jdText.match(/(\d{1,2})\s*(?:\+|-\s*\d{1,2})?\s*(?:years?|yrs)/i) || [])[0];
-  const facts = [
-    /\bremote\b|work from home|\bwfh\b/i.test(jdText) ? "Remote" : /\bhybrid\b/i.test(jdText) ? "Hybrid" : /\bon[- ]?site\b|in[- ]office|work from office/i.test(jdText) ? "On-site" : null,
-    /\bintern(ship)?\b/i.test(jdText) ? "Internship" : /\bcontract\b/i.test(jdText) ? "Contract" : /\bfull[- ]?time\b/i.test(jdText) ? "Full-time" : null,
-  ].filter(Boolean);
-  const quick = h("div", { class: "nq-quick" }, h("div", { class: "nq-hero" }, h("div", { class: "skel", style: "width:64px;height:64px;border-radius:50%" }),
-    h("div", { class: "grow" }, h("div", { class: "skel", style: "height:16px;width:55%" }), h("div", { class: "skel", style: "height:12px;width:85%;margin-top:8px" }))));
-  fillQuickLook(quick, jdText);
-  const previewBox = h(
-    "div",
-    { class: `nq-body${good ? "" : " hidden"}` },
-    quick,
-    years || facts.length ? qlRow("nu", "briefcase-business", "Experience", years ? years.replace(/\s+/g, " ").replace(/Years?/, "years").replace(/Yrs/, "yrs") : "", facts.join(" · ")) : null,
-    words < 150
-      ? qlRow("warn", "triangle-alert", "Short description", `${words} words`, h("span", null, "Select the full job text on the page, then ↻, for a true score. ", h("button", { class: "link small", type: "button", onclick: () => toggleEdit() }, "Edit")))
-      : qlRow("ok", "check", "Description", `${words.toLocaleString()} words`, h("span", null, "Read from the page. ", h("button", { class: "link small", type: "button", onclick: () => toggleEdit() }, "Review"))),
-  );
-  const editFields = h(
-    "div",
-    { class: `stack${good ? " hidden" : ""}` },
-    field("f-title", "Role", p.title, { maxlength: "200", placeholder: "e.g. Frontend Engineer" }),
-    h(
-      "div",
-      { class: "grid-2" },
-      field("f-company", "Company", p.company, { maxlength: "120", placeholder: "Company name" }),
-      field("f-location", "Location", p.location, { maxlength: "120", placeholder: "City or Remote" }),
-    ),
-    h("label", { class: "field" }, h("span", null, "Description", count), desc),
-    field("f-url", "Job link", p.url, { maxlength: "2000", placeholder: "https://…", type: "url" }),
-  );
-  const editToggle = h("button", { class: "sec-btn sm nq-tool", type: "button", onclick: () => toggleEdit(), title: "Edit the job details" }, good ? "✎ Edit" : "✓ Done");
-  function toggleEdit(forceOpen) {
-    const show = forceOpen === true ? true : editFields.classList.contains("hidden");
-    editFields.classList.toggle("hidden", !show);
-    previewBox.classList.toggle("hidden", show);
-    if (!show) updateHeader();
-    editToggle.replaceChildren(...iconize(show ? "✓ Done" : "✎ Edit"));
-  }
-
-  const errorSpot = h("div");
-  const saveBtn = h("button", { class: "pri-btn full lg nq-go", type: "submit", title: "Exact match %, skill gaps and a scam check" }, icon("sparkles"), h("span", { text: "Check my fit" }), costPill("score"));
-  const tailorBtn = h("button", { class: "sec-btn grow nq-tailor", type: "button", title: "Save this job and tailor your resume right away" }, icon("file-text"), h("span", { text: "Tailor resume" }), h("small", { text: cost("resume") }));
-  tailorBtn.addEventListener("click", () => {
-    if (!good || desc.value.trim().length < MIN_DESC) toggleEdit(true);
-    tailorManualJob(tailorBtn, errorSpot);
-  });
-  const laterBtn = h("button", { class: "sec-btn nq-sq", type: "button", title: "Save for later (uses no AI)", "aria-label": "Save for later" }, icon("bookmark"));
-  laterBtn.addEventListener("click", () => { if (desc.value.trim().length < MIN_DESC) toggleEdit(true); saveJob(laterBtn, errorSpot, false); });
-  const skipBtn = h("button", { class: "sec-btn nq-sq", type: "button", title: "Not for me (stays dimmed on searches)", "aria-label": "Not for me" }, icon("thumbs-down"));
-  skipBtn.addEventListener("click", () => {
-    // couldn't read the title or company: open the fields so the user sees what to fill
-    if (!($("f-title")?.value || "").trim() || !($("f-company")?.value || "").trim()) toggleEdit(true);
-    skipUnsavedJob(skipBtn, errorSpot);
-  });
-
-  const card = h(
-    "div",
-    { class: "card nj-card" },
-    h(
-      "div",
-      { class: "row between" },
-      good ? h("p", { class: "nq-kicker", text: "Free quick look" }) : h("span", { class: "pill pill-warn" }, icon("circle-alert"), "Check the job details"),
-      h("div", { class: "row", style: "gap:2px" }, editToggle, h("button", { class: "icon-btn", type: "button", onclick: () => reloadFromPage(), title: "Read the page again", "aria-label": "Read the page again" }, icon("refresh-cw"))),
-    ),
-    previewBox,
-    editFields,
-    errorSpot,
-  );
-  const actions = h(
-    "section",
-    { class: "nj-actions" },
-    // one strong button; tailor, save and skip share the row under it (save/skip as icons with tooltips)
-    saveBtn,
-    h("div", { class: "nq-more" }, tailorBtn, laterBtn, skipBtn),
-  );
-  const form = h("form", { class: "nj-form stack", novalidate: true }, card, actions);
-  form.addEventListener("input", () => { state.formDirty = true; }); // typed in the form: never auto-replace it
-  form.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (!good || desc.value.trim().length < MIN_DESC) toggleEdit(true);
-    saveJob(saveBtn, errorSpot);
-  });
-  form.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-      e.preventDefault();
-      if (desc.value.trim().length < MIN_DESC) toggleEdit(true);
-      saveJob(saveBtn, errorSpot);
-    }
-  });
-  mount(...[changedBanner(), form].filter(Boolean));
-  for (const id of ["f-title", "f-company"]) $(id)?.addEventListener("input", () => $(id).classList.remove("invalid"));
-  // Edits show in the header as the user types.
-  for (const [id, key] of [["f-title", "title"], ["f-company", "company"], ["f-location", "location"]]) {
-    $(id)?.addEventListener("input", (e) => {
-      if (state.page) state.page[key] = e.target.value.trim();
-      updateHeader();
-    });
-  }
-}
 
 function readManualJobForm(errorSpot) {
   const v = (id) => ($(id).value || "").trim();
@@ -5721,24 +6455,6 @@ function readManualJobForm(errorSpot) {
 async function saveJob(btn, errorSpot, score = true) {
   const payload = readManualJobForm(errorSpot);
   if (!payload) return;
-  // Checking fit: the form makes way for the same live screen as tailoring (ring, stage, dots).
-  const form = score ? btn.closest("form") : null;
-  let run = null, ok = false, showBelow = () => {};
-  if (form) {
-    run = startTailorRun(null, ["Saving the job", "Reading requirements", "Scoring against your resume", "Your fit is ready"], {
-      sub: "About 15 seconds. You get your match %, missing skills and a scam check.",
-      failTitle: "Couldn't check your fit",
-      failSub: "Your job details are still here.",
-      onBack: () => { run.node.remove(); form.classList.remove("hidden"); showBelow(); },
-    });
-    form.classList.add("hidden");
-    form.before(run.node);
-    showBelow = hideBelow(run.node);
-    errorSpot = run.errSpot;
-    loadMatchProfile().then((profile) => {
-      quickFitChecks(payload, profile, state.searchPlan).forEach((it, i) => run.timers.push(setTimeout(() => run.check(it), 350 * (i + 1))));
-    }, () => {});
-  }
   await act(btn, "Saving…", async () => {
     const res = await api("/api/jobs/manual", {
       method: "POST",
@@ -5746,14 +6462,8 @@ async function saveJob(btn, errorSpot, score = true) {
     });
     upsertSavedJobCache(res.job);
     await loadJob(res.job.id);
-    ok = true;
     const unscored = score && !res.duplicate && !res.scored;
-    // Not scored (short of sparks...): no ring running up to 100% as if it had checked; straight to the job + popup.
-    if (run && run.node.isConnected && !unscored) await run.reveal([], res.duplicate ? "Already saved" : "Your fit is ready");
     state.tab = "match";
-    // Saved but not scored: never write the reason into the card. Short of sparks = the one "Add sparks?"
-    // question; anything else = a popup (ours: the calm message).
-    state.scoreNote = !score && !res.duplicate && !res.scored ? "Saved for later. Score it when you're ready to apply." : null;
     if (state.searchTracker.active) runSearchHighlight(false);
     render();
     toast(res.duplicate ? "Already in ApplyAlter. Opened it." : res.scored ? "Saved and scored" : "Saved for later");
@@ -5763,162 +6473,25 @@ async function saveJob(btn, errorSpot, score = true) {
       else if (/^Scoring failed/i.test(why)) showErrorModal(MSG.busy, "Saved, but couldn't check your fit", true, "error");
       else showErrorModal(why, "Saved, but not checked yet", false, "warning");
     }
-  }, errorSpot, form ? null : score ? ["Saving job details", "Reading requirements", "Scoring against your resume"] : ["Saving job details"]);
-  if (run && !ok && run.node.isConnected) run.fail();
+  }, errorSpot);
 }
 
 async function tailorManualJob(btn, errorSpot) {
   const payload = readManualJobForm(errorSpot);
   if (!payload) return;
-  const form = btn.closest("form");
-  let showBelow = () => {};
-  const run = startTailorRun(null, ["Saving the job", "Reading the job post", "Rewriting your resume", "Checking the new score"], {
-    master: state.resumeStruct || null,
-    failTitle: "Couldn't tailor right now",
-    failSub: "Your job details are still here.",
-    onBack: () => {
-      if (state.tailorRun === run) state.tailorRun = null;
-      run.node.remove();
-      if (form && form.isConnected) {
-        form.classList.remove("hidden");
-        showBelow();
-      } else if (state.job) {
-        state.view = "tab";
-        state.tab = "match";
-        renderJob();
-      } else {
-        detect({ quiet: true });
-      }
-    },
-  });
-  if (form) {
-    form.classList.add("hidden");
-    form.before(run.node);
-    showBelow = hideBelow(run.node);
-    errorSpot = run.errSpot;
-  }
-  let savedId = null;
-  let startedTailor = false;
+  let made = null;
   await act(btn, "Saving…", async () => {
-    const res = await api("/api/jobs/manual", {
-      method: "POST",
-      body: { ...payload, score: false },
-    });
+    const res = await api("/api/jobs/manual", { method: "POST", body: { ...payload, score: false } });
     upsertSavedJobCache(res.job);
     await loadJob(res.job.id);
-    savedId = res.job.id;
     if (state.searchTracker.active) runSearchHighlight(false);
-    if (state.job?.tailored_resume) {
-      if (run.node.isConnected) await run.reveal([], "Already tailored");
-      state.view = "tab";
-      state.tab = "resume";
-      renderJob();
-      toast("Already in ApplyAlter. Opened tailored resume.");
-      return;
-    }
-    startedTailor = true;
-    run.jobId = savedId;
-    state.tailorRun = run;
     state.view = "tab";
     state.tab = "resume";
-    startResumeTailor(state.job, { existingRun: run });
+    made = state.job;
   }, errorSpot);
-  if (!startedTailor && !savedId && run.node.isConnected) run.fail();
-}
-
-/* Fit check, "Quick check": what the extension can read itself from the job text and your search settings while
-   the AI scores (no AI, instant, nothing leaves the panel). The AI's match % that follows is the real score. */
-function quickFitChecks(job, profile, plan) {
-  const norm = (x) => ` ${String(x || "").toLowerCase().replace(/[^a-z0-9+#./]+/g, " ").trim()} `;
-  const has = (text, term) => !!term && norm(text).includes(norm(term));
-  const title = job.title || "";
-  const text = `${title}\n${job.description || ""}`;
-  const out = [];
-  if (profile) {
-    const t = profile.titles.find((x) => has(title, x));
-    out.push(t
-      ? { ok: true, text: `Title fits your search: "${t}"`, where: "Job title" }
-      : { ok: false, text: "The title is a different role from the ones you search for", where: "Job title" });
-    const bad = [...profile.levelBad, ...profile.excludes].find((w) => has(title, w));
-    if (bad) out.push({ ok: false, text: `The title says "${bad}"`, where: "Level" });
-    const found = profile.skills.filter((k) => has(text, k));
-    const missing = profile.skills.filter((k) => !has(text, k));
-    if (profile.skills.length) {
-      out.push(found.length
-        ? { ok: found.length * 2 >= profile.skills.length ? true : null, text: `Asks for ${found.slice(0, 6).join(", ")}${found.length > 6 ? ` +${found.length - 6}` : ""}`, where: `Your skills · ${found.length} of ${profile.skills.length} in the job` }
-        : { ok: false, text: "None of your skills are named in the job text", where: "Your skills" });
-      if (found.length && missing.length) out.push({ ok: null, text: `Not mentioned: ${missing.slice(0, 5).join(", ")}`, where: "Your skills" });
-    }
-    const yrs = text.match(/(\d{1,2})\s*(?:-|–|to)\s*(\d{1,2})\s*(?:\+\s*)?(?:yrs?|years?)/i) || text.match(/(\d{1,2})\s*\+?\s*(?:yrs?|years?)/i);
-    if (yrs && typeof profile.years === "number") {
-      const lo = Number(yrs[1]), hi = yrs[2] ? Number(yrs[2]) : lo + 3;
-      const fits = profile.years >= lo - 1 && profile.years <= hi + 1;
-      out.push({ ok: fits, text: `Asks ${yrs[2] ? `${lo}-${hi}` : `${lo}+`} years, you have ${profile.years}`, where: "Experience" });
-    }
-  }
-  if (plan) {
-    const loc = `${job.location || ""} ${title}`;
-    const remote = /remote|work from home|wfh/i.test(`${loc} ${job.description || ""}`);
-    if (plan.city && has(loc, plan.city)) out.push({ ok: true, text: `In ${plan.city}`, where: "Location" });
-    else if (remote && plan.remote) out.push({ ok: true, text: "Remote, and you're open to remote", where: "Location" });
-    else if (job.location) out.push({ ok: null, text: `${job.location}${plan.city ? `, not ${plan.city}` : ""}`, where: "Location" });
-  }
-  const scam = [
-    [/(registration|training|security|joining|processing)\s*(fee|charges?|deposit)|pay\s*(?:rs\.?|₹|inr)?\s*\d+\s*(?:to|for)\s*(?:join|apply)/i, "Asks you to pay a fee"],
-    [/whats\s?app\s*(only|me|your cv|resume)/i, "WhatsApp-only contact"],
-    [/[\w.+-]+@(gmail|yahoo|outlook|hotmail|rediffmail)\.com/i, "HR email is a personal Gmail/Yahoo address"],
-    [/earn\s*(?:rs\.?|₹|inr)?\s*\d[\d,]*\s*(?:per|\/)\s*(day|week)|daily payout/i, "Promises daily earnings"],
-  ].filter(([rx]) => rx.test(text)).map(([, why]) => why);
-  out.push(scam.length
-    ? { ok: false, text: scam.join(" · "), where: "Scam signs" }
-    : { ok: true, text: "No scam signs in the text", where: "Scam signs" });
-  return out;
-}
-
-/* "Check my fit" on a job already saved: the same live screen as Save & check, with the Quick check lines while
-   the AI scores. `host` (the card with the button) makes way for it and comes back on Back after a failure. */
-/* While a live run screen is up, everything under it on the page (Your steps, Tailor, Apply...) hides: one thing at
-   a time (user, 2026-12-22: the steps list under a running fit check was a bad layout). Gives back a restore. */
-function hideBelow(node) {
-  const hidden = [];
-  for (let cur = node; cur && cur.id !== "main" && cur.parentElement; cur = cur.parentElement) {
-    for (let sib = cur.nextElementSibling; sib; sib = sib.nextElementSibling) {
-      if (!sib.classList.contains("hidden")) {
-        sib.classList.add("hidden");
-        hidden.push(sib);
-      }
-    }
-  }
-  return () => hidden.forEach((el) => el.classList.remove("hidden"));
-}
-
-async function scoreSavedJob(btn, host, j) {
-  let showBelow = () => {};
-  const run = startTailorRun(null, ["Reading requirements", "Scoring against your resume", "Your fit is ready"], {
-    sub: "About 15 seconds. You get your match %, missing skills and a scam check.",
-    failTitle: "Couldn't check your fit",
-    failSub: "Your job is still saved. Try again in a moment.",
-    onBack: () => { run.node.remove(); host.classList.remove("hidden"); showBelow(); },
-  });
-  host.classList.add("hidden");
-  host.before(run.node);
-  showBelow = hideBelow(run.node);
-  loadMatchProfile().then((profile) => {
-    quickFitChecks(j, profile, state.searchPlan).forEach((it, i) => run.timers.push(setTimeout(() => run.check(it), 350 * (i + 1))));
-  }, () => {});
-  let ok = false;
-  await act(btn, "Checking your fit…", async () => {
-    const scored = await api(`/api/jobs/${j.id}/score`, { method: "POST" });
-    ok = true;
-    if (run.node.isConnected) await run.reveal([], "Your fit is ready");
-    upsertSavedJobCache(scored);
-    if (!isOpenJob(j.id)) return;
-    // the score route leaves out the main resume: keep it, or the Changes tab shows every line as new
-    state.job = { ...scored, master_resume: scored.master_resume ?? state.job.master_resume };
-    state.scoreNote = null;
-    renderJob();
-  }, run.errSpot);
-  if (!ok && run.node.isConnected) run.fail();
+  if (!made) return;
+  renderJob();
+  if (!made.tailored_resume) startResumeTailor(made);
 }
 
 function upsertSavedJobCache(job) {
@@ -5983,6 +6556,7 @@ async function skipUnsavedJob(btn, errorSpot) {
 function openExtSheet(title, buildFn) {
   const ov = $("sheet-overlay");
   if (!ov) return;
+  sheetClosed(); // another sheet takes the place of the one that waited for an answer
   $("sheet-title").textContent = title;
   const body = $("sheet-body");
   body.replaceChildren();
@@ -5992,388 +6566,19 @@ function openExtSheet(title, buildFn) {
 
 function closeExtSheet() {
   $("sheet-overlay")?.classList.add("hidden");
+  sheetClosed();
 }
-
-/* ---- saved: Job Hub + Dedicated Sub-Screens (Zero Nested Accordions) */
-function renderJob() {
-  noteScreen();
-  const j = state.job;
-  // Fit is no longer its own tab (user, 2026-12-19: Overview and Fit answered the same question). Anything that
-  // still asks for it opens the full report inside Overview's fit card.
-  if (state.tab === "fit") {
-    state.tab = "match";
-    state.fitOpen = j.id;
-  }
-  const score = typeof j.score === "number" ? Math.round(j.score) : null;
-  const t = j.trust;
-  const trustBadge =
-    t && t.level === "scam" ? h("span", { class: "pill pill-bad", text: "⚠ Scam risk" }) :
-    t && t.level === "ghost" ? h("span", { class: "pill pill-warn", text: "⚠ Possible ghost" }) :
-    t && t.level === "caution" ? h("button", { class: "pill pill-warn", type: "button", onclick: () => { state.tab = "fit"; renderJob(); } }, "⚠ Check before applying") :
-    t && t.level === "verified" ? h("span", { class: "pill pill-good", text: "✓ Verified employer" }) : null;
-  const liveBadge = j.live_state === "closed" ? h("span", { class: "pill pill-bad", text: "Closed" }) : null;
-  const applied = !!j.applied_at || ["applied", "interview", "offer"].includes(j.status);
-  const onForm = !!(state.applyContext && state.applyContext.jobId === j.id) || !!(state.applySession && state.applySession.jobId === j.id);
-  const sc = state.apply?.scan;
-  const showApplyTab = !!(applied || onForm || (sc && sc.found));
-  const interviewing = ["interview", "offer"].includes(j.status) || !!j.interview_prep;
-  const view = state.tab || "match";
-  const openTab = (tab) => () => {
-    state.tab = tab;
-    if (tab === "resume" && state.tailor) state.tailor.view = "resume";
-    scrollMainTop();
-    renderJob();
-  };
-  const jobSubNav = () =>
-    h(
-      "div",
-      { class: "job-subnav", role: "tablist", "aria-label": "Job workspace" },
-      ...[
-        ["match", "Overview"],
-        ["resume", "Resume"],
-        showApplyTab ? ["apply", "Apply"] : null,
-        ["outreach", "People"],
-        interviewing ? ["interview", "Prep"] : null,
-      ]
-        .filter(Boolean)
-        .map(([k, label]) =>
-          h(
-            "button",
-            {
-              type: "button",
-              role: "tab",
-              class: `job-subbtn${view === k ? " on" : ""}`,
-              "aria-selected": view === k ? "true" : "false",
-              onclick: openTab(k),
-            },
-            label,
-          ),
-        ),
-    );
-
-  if (view !== "match") {
-    // A tool page: 1-tap workspace tabs + ← back and its name on top, the page, then one button to the next step at the bottom.
-    const tsView = view === "resume" && state.job?.tailored_resume && state.tailor ? state.tailor.view : "resume";
-    const inResumePart = view === "resume" && ["sheet", "projects"].includes(tsView);
-    const titles = {
-      fit: "Fit report",
-      resume: { sheet: "Edit resume", projects: "Projects" }[inResumePart ? tsView : ""] || "Tailored resume",
-      apply: applied ? "Application" : "Apply",
-      outreach: "People",
-      interview: "Interview prep",
-    };
-    const body =
-      view === "fit" ? matchTab() :
-      view === "resume" ? resumeTab() :
-      view === "apply" ? applyTab() :
-      view === "outreach" ? outreachTab() :
-      interviewTab();
-    const bodyNodes = Array.isArray(body) ? body : [body];
-    const goBack = () => {
-      if (inResumePart) state.tailor.view = "resume";
-      else state.tab = "match";
-      renderJob();
-    };
-    const topNav = h(
-      "div",
-      { class: "page-bar" },
-      h("button", { class: "icon-btn", type: "button", title: inResumePart ? "Back to the resume" : "Back to the job", "aria-label": inResumePart ? "Back to the resume" : "Back to the job", onclick: goBack }, icon("arrow-left")),
-      h("p", { class: "page-title", text: titles[view] }),
-    );
-
-    // The next step after this page (none inside a part of the resume tools).
-    const open = openTab;
-    const steps = [
-      { key: "fit", ic: "target", label: "Check my fit" },
-      { key: "resume", ic: "wand-sparkles", label: j.tailored_resume ? "Tailored resume" : "Tailor my resume" },
-      showApplyTab ? { key: "apply", ic: "mouse-pointer-click", label: applied ? "Application" : "Apply with autofill" } : !applied && safeUrl(j.url) ? { key: "apply-site", ic: "mouse-pointer-click", label: "Apply on the job site", href: j.url } : null,
-      { key: "outreach", ic: "users", label: "Message the hiring team" },
-      interviewing ? { key: "interview", ic: "mic", label: "Prepare for the interview" } : null,
-    ].filter(Boolean);
-    const at = steps.findIndex((x) => x.key === view);
-    // No "next step" on the resume page at all: it has its own actions (Tailor, or Edit / Download).
-    const untailored = view === "resume";
-    const next = !inResumePart && !untailored && at >= 0 ? steps[at + 1] : null;
-    const nextBar = next
-      ? h(
-          next.href ? "a" : "button",
-          next.href
-            ? { class: "next-step", href: safeUrl(next.href), target: "_blank", rel: "noopener noreferrer" }
-            : { class: "next-step", type: "button", onclick: open(next.key) },
-          h("span", { class: "info-ic" }, icon(next.ic)),
-          h("span", { class: "nav-row-txt" }, h("span", { text: "Next step" }), h("strong", { text: next.label })),
-          icon(next.href ? "arrow-up-right" : "arrow-right"),
-        )
-      : !inResumePart && !untailored && view !== "outreach" // Reach: the tabs above already lead back, no "All steps done"
-        ? h("button", { class: "next-step plain", type: "button", onclick: goBack }, h("span", { class: "info-ic" }, icon("check")), h("span", { class: "nav-row-txt" }, h("span", { text: "All steps done" }), h("strong", { text: "Back to the job" })), icon("arrow-left"))
-        : null;
-    // While tailoring runs the page is only the progress screen: no banners, no next step.
-    const running = view === "resume" && state.tailorRun && state.tailorRun.jobId === j.id;
-    mount(...(running ? [topNav, ...bodyNodes] : [changedBanner(), submitBanner(), inResumePart ? null : jobSubNav(), view === "outreach" ? null : topNav, ...bodyNodes, nextBar]).filter(Boolean));
-    return;
-  }
-
-  // HUB: the job (what, where, status), how well it fits, then the steps with the next one as the only primary button.
-  const hasForm = !!(onForm || (sc && sc.found));
-  const problems = (j.trust?.reasons || []).filter((r) => r.kind !== "ok" && r.kind !== "info");
-  // "Added by you" tells the user nothing they don't know, so only a real source (a portal) is shown.
-  const heroErr = h("div");
-  const fitOpen = state.fitOpen === j.id;
-  const toFit = () => { state.fitOpen = fitOpen ? null : j.id; renderJob(); };
-  const open = openTab;
-
-  // Stage and the ⋯ menu are in the header (headerJobTools); Overview starts with the flags, then the fit.
-  const jdWords = j.description ? j.description.trim().split(/\s+/).filter(Boolean).length : 0;
-  const jdDrawer = j.description && state.descOpen
-    ? h(
-        "div",
-        { class: "jd-inline-drawer" },
-        h("div", { class: "row between" }, h("span", { class: "meta-ok" }, icon("circle-check"), `Job description · ${jdWords} words`), h("button", { class: "link small", type: "button", onclick: () => { state.descOpen = false; renderJob(); } }, "Hide")),
-        h("p", { class: "jd-text", text: j.description }),
-      )
-    : null;
-
-  // Salary shows here only until the fit card has its own Salary row (once scored). The source is in ⋯ ("Open on …").
-  const flags = [
-    j.salary && score === null ? h("span", { class: "fact" }, icon("banknote"), j.salary) : null,
-    t && t.level === "scam" ? h("span", { class: "pill pill-bad" }, icon("shield-alert"), "Scam risk") : null,
-    t && t.level === "ghost" ? h("span", { class: "pill pill-warn" }, icon("triangle-alert"), "Possible ghost job") : null,
-    t && t.level === "caution" ? h("button", { class: "pill pill-warn", type: "button", onclick: toFit }, icon("triangle-alert"), "Check before applying") : null,
-    t && t.level === "verified" ? h("span", { class: "pill pill-good" }, icon("shield-check"), "Verified employer") : null,
-    liveBadge,
-    problems.length && !(t && ["scam", "ghost", "caution"].includes(t.level)) ? h("button", { class: "pill pill-warn", type: "button", onclick: toFit }, icon("triangle-alert"), `${problems.length} warning${problems.length > 1 ? "s" : ""}`) : null,
-  ].filter(Boolean);
-
-  // Nothing to flag: no row at all (an empty card here was noise).
-  const head = flags.length ? h("div", { class: "job-flags" }, ...flags) : null;
-
-  // ---- fit
-  const errScore = h("div");
-  const fitCard = h("section", { class: "card fit-card" });
-  const tm = j.tailored_resume && j.tailored_match ? j.tailored_match : null;
-  const onTailoredMatch = !!tm && state.matchView !== "master";
-  const shownMatch = onTailoredMatch
-    ? { score: typeof tm.score === "number" ? Math.round(tm.score) : score, matching: tm.matching || [], missing: tm.missing || [], reason: tm.reason || j.reason || "" }
-    : { score, matching: j.matching || [], missing: j.missing || [], reason: j.reason || "" };
-  const noResume = !!(state.me && state.me.setup && !state.me.setup.resume);
-
-  if (shownMatch.score === null) {
-    fitCard.className = "card fit-studio";
-    const scoreBtn = h(
-      "button",
-      { class: "pri-btn full nq-go fs-go", type: "button" },
-      icon("sparkles"),
-      h("span", { text: "Check my fit" }),
-      costPill("score"),
-    );
-    scoreBtn.addEventListener("click", () => scoreSavedJob(scoreBtn, fitCard, j));
-    const tailorBtn = !noResume && !j.tailored_resume
-      ? h(
-          "button",
-          { class: "sec-btn full nq-tailor", type: "button" },
-          icon("file-text"),
-          h("span", { text: "Tailor resume directly" }),
-          h("small", { text: cost("resume").replace(/^\s*·\s*/, "") }),
-        )
-      : null;
-    if (tailorBtn) {
-      tailorBtn.addEventListener("click", () => {
-        state.view = "tab";
-        state.tab = "resume";
-        startResumeTailor(j);
-      });
-    }
-    fitCard.append(
-      h(
-        "div",
-        { class: "fs-badge-row" },
-        h("span", { class: "fs-kicker" }, h("span", { class: "fs-dot", "aria-hidden": "true" }), "AI Fit Check"),
-        h("span", { class: "fs-time", text: "~10 sec" }),
-      ),
-      h(
-        "div",
-        { class: "fs-top" },
-        h(
-          "div",
-          { class: "fs-ring", "aria-hidden": "true" },
-          h("span", { class: "fs-ring-in" }, h("span", { class: "fs-ring-q", text: "?%" })),
-        ),
-        h(
-          "div",
-          { class: "min0 grow" },
-          h("p", { class: "fs-title", text: "How well do you fit?" }),
-          h("p", { class: "fs-sub", text: state.scoreNote || "Score your resume against this role before you spend time applying." }),
-        ),
-      ),
-      h(
-        "div",
-        { class: "fs-grid" },
-        h("div", { class: "fs-tile" }, icon("circle-check"), h("strong", { text: "Match %" }), h("span", { text: "Role score" })),
-        h("div", { class: "fs-tile" }, icon("list-checks"), h("strong", { text: "Skill gaps" }), h("span", { text: "Missing words" })),
-        h("div", { class: "fs-tile" }, icon("shield-check"), h("strong", { text: "Safety" }), h("span", { text: "Scam check" })),
-      ),
-      h(
-        "div",
-        { class: "fs-acts" },
-        noResume ? link(`${state.baseUrl}/score`, "Add your resume first ↗", "btn pri-btn full") : scoreBtn,
-        tailorBtn,
-      ),
-      errScore,
-    );
-  } else {
-    // Same as the platform's dark match card: resume switch + report pill, big number, Skills / Location / Salary
-    // rows, the reason, then "You have" and "Missing" chips.
-    const s0 = shownMatch.score;
-    const clampedScore = Math.max(0, Math.min(100, s0));
-    const ringLabel = fitLabel(s0);
-    const totalSkills = shownMatch.matching.length + shownMatch.missing.length;
-    fitCard.className = "fit-deep";
-    const factRow = (label, value) => h("div", { class: "fd-row" }, h("span", { text: label }), h("strong", { text: value }));
-    const chipGroup = (label, list, kind) =>
-      list.length
-        ? h("div", null, h("p", { class: "fd-lbl", text: label }), h("div", { class: "fd-chips" }, ...list.map((x) => h("span", { class: `fd-chip ${kind}`, text: `${kind === "have" ? "✓" : "✕"} ${x}` }))))
-        : null;
-    fitCard.append(
-      h(
-        "div",
-        { class: "fd-top" },
-        tm
-          ? h(
-              "div",
-              { class: "fd-seg", role: "group", "aria-label": "Match for" },
-              ...[["tailored", "Tailored resume", onTailoredMatch], ["master", "Main", !onTailoredMatch]].map(([v, label, on]) =>
-                h("button", { type: "button", class: on ? "on" : "", "aria-pressed": on ? "true" : "false", onclick: () => { state.matchView = v; renderJob(); } }, label),
-              ),
-            )
-          : h("span", { text: "Match" }),
-        h("button", { type: "button", class: "fd-pill", "aria-expanded": fitOpen ? "true" : "false", onclick: toFit }, fitOpen ? "Hide report" : !onTailoredMatch && score !== null ? `Why ${score}? · Full report` : "Full report", icon(fitOpen ? "chevron-up" : "chevron-down")),
-      ),
-      h(
-        "div",
-        { class: "fd-score-row" },
-        h(
-          "div",
-          { class: "fd-ring", style: `--p:${clampedScore}%`, role: "img", "aria-label": `${s0}% fit score` },
-          h("span", { class: "fd-ring-num" }, String(s0), h("small", { text: "%" })),
-        ),
-        h(
-          "div",
-          { class: "fd-score-meta" },
-          h("strong", { class: "fd-verdict", text: ringLabel }),
-          // no score for the tailored version yet (free reuse, failed re-score): the number is the main resume's,
-          // said so, with the way to a real one on the Resume tab
-          onTailoredMatch && typeof tm.score !== "number"
-            ? h("button", { type: "button", class: "fd-was link", onclick: openTab("resume") }, "Main resume's score · check the new one")
-            : onTailoredMatch && score !== null && score !== s0
-              ? h("span", { class: "fd-was" }, "was ", h("b", { text: `${score}%` }), " with main resume", tm.stale ? " · from before your edits" : "")
-              : h("span", { class: "fd-was", text: totalSkills ? `${shownMatch.matching.length} of ${totalSkills} key skills matched` : "Fit breakdown" }),
-        ),
-      ),
-      h(
-        "div",
-        { class: "fd-rows" },
-        factRow("Skills", totalSkills ? `${shownMatch.matching.length} of ${totalSkills} matched` : "Not listed"),
-        factRow("Location", j.location || "Flexible"),
-        j.salary ? factRow("Salary", j.salary) : null,
-      ),
-      shownMatch.reason ? h("p", { class: "fd-reason", text: shownMatch.reason }) : null,
-      shownMatch.matching.length || shownMatch.missing.length
-        ? h("div", { class: "fd-skills" }, chipGroup("You have", shownMatch.matching, "have"), chipGroup("Missing", shownMatch.missing, "miss"))
-        : null,
-    );
-  }
-
-  // ---- steps: Tailor → Apply → Reach out (→ Prep once there's an interview). One "next", the rest are rows.
-  const reached = !!(j.hr_email || j.cover_letter);
-  const steps = [
-    { key: "resume", ic: "wand-sparkles", title: "Tailor your resume", done: !!j.tailored_resume, sub: j.tailored_resume ? "Ready for this job" : "Rewritten for this job's keywords", onclick: open("resume") },
-    {
-      key: "apply", ic: "mouse-pointer-click", title: applied ? "Applied" : "Apply", done: applied,
-      sub: applied ? (j.applied_at ? `Applied ${daysAgo(j.applied_at)}` : "Marked as applied") : hasForm ? "Fill the form with autofill, you press Submit" : j.url ? "Opens the job post to apply" : "Open the application form",
-      onclick: applied || hasForm ? open("apply") : null,
-      href: !applied && !hasForm && j.url ? j.url : null,
-    },
-    { key: "outreach", ic: "users", title: "Message the hiring team", done: reached, sub: reached ? "Message ready to send" : "Find the recruiter, send a short note", onclick: open("outreach") },
-    interviewing ? { key: "interview", ic: "mic", title: "Prepare for the interview", done: !!j.interview_prep, sub: j.interview_prep ? "Prep pack ready" : "Likely questions and your answers", onclick: open("interview") } : null,
-  ].filter(Boolean);
-  const nextKey = shownMatch.score === null ? null : (steps.find((x) => !x.done) || {}).key;
-  const doneCount = steps.filter((x) => x.done).length;
-  const donePct = steps.length ? Math.round((doneCount / steps.length) * 100) : 0;
-  const doneLabel = (x) => (x.key === "apply" ? "Applied" : "Ready");
-  const stepsCard = h(
-    "section",
-    { class: "steps", "aria-label": "Steps for this job" },
-    h(
-      "div",
-      { class: "steps-head" },
-      h("p", { class: "group-label", text: "Your steps" }),
-      h(
-        "div",
-        { class: "steps-meta" },
-        h("span", { class: "steps-bar", "aria-hidden": "true" }, h("span", { style: `width:${donePct}%` })),
-        h("span", { class: "steps-count", text: `${doneCount} of ${steps.length} ready` }),
-      ),
-    ),
-    h(
-      "div",
-      { class: "steps-list" },
-      ...steps.map((x, i) => {
-        const isNext = x.key === nextKey;
-        const props = x.href
-          ? { class: `step${isNext ? " next" : ""}${x.done ? " done" : ""}`, href: safeUrl(x.href), target: "_blank", rel: "noopener noreferrer" }
-          : { class: `step${isNext ? " next" : ""}${x.done ? " done" : ""}`, type: "button", onclick: x.onclick };
-        return h(
-          x.href ? "a" : "button",
-          props,
-          h("span", { class: "step-n", "aria-hidden": "true" }, x.done ? icon("check") : String(i + 1)),
-          h("span", { class: "step-txt" }, h("strong", { text: x.title }), h("span", { text: x.sub })),
-          isNext
-            ? h("span", { class: "step-go" }, x.href ? "Open" : "Start", icon(x.href ? "arrow-up-right" : "arrow-right"))
-            : x.done
-              ? h("span", { class: "step-right" }, h("span", { class: "step-done-pill", text: doneLabel(x) }), icon("chevron-right"))
-              : x.href
-                ? h("span", { class: "step-right" }, h("span", { class: "step-open-pill", text: "Open" }), icon("arrow-up-right"))
-                : icon("chevron-right"),
-        );
-      }),
-    ),
-  );
-
-  // No "Role snapshot" card (user, 2026-12-19: it repeated the fit card and the header). The job description
-  // opens from the header's ⋯ menu ("Read job description") and shows here.
-  const snapCard = state.descOpen && jdDrawer ? h("section", { class: "card snap-card", "aria-label": "Job description" }, jdDrawer) : null;
-
-  const ovFoot = h(
-    "p",
-    { class: "ov-foot" },
-    icon("shield-check"),
-    "Private · Uses only facts on your resume · You press Submit",
-  );
-
-  const fromBar = state.jobFrom
-    ? h(
-        "div",
-        { class: "back-bar" },
-        h("button", { class: "back-btn", type: "button", onclick: () => { const v = state.jobFrom; state.jobFrom = null; if (v === "tab") { state.job = null; render(); } else setView(v); } }, icon("arrow-left"), { daily: "Daily jobs", today: "Follow-ups", new: "New for you", jobs: "Tracker", resume: "Resume", tab: "This tab" }[state.jobFrom] || "Back"),
-      )
-    : null;
-
-  // The full report opens right under the fit card (no Fit tab); follow-up shows here once the user has applied.
-  const report = fitOpen && score !== null ? h("section", { class: "fit-report" }, matchTab({ inline: true })) : null;
-  let followCard = null;
-  if (j.applied_at && !["interview", "offer", "rejected"].includes(j.status)) {
-    const box = h("div", { class: "stack" });
-    followCard = h("section", { class: "card stack", id: "acc-followup" }, h("div", { class: "card-head" }, h("span", { class: "card-head-ic" }, icon("calendar-clock")), h("p", { class: "card-title", text: "Follow-up" })), box);
-    renderFollowup(box);
-  }
-  // jobSubNav on Overview too: without it the tabs vanished as soon as Overview was picked.
-  mount(...[fromBar, changedBanner(), submitBanner(), jobSubNav(), head, heroErr, fitCard, report, followCard, stepsCard, snapCard, ovFoot].filter(Boolean));
+/* A sheet that asks something hears once that it was closed (state.onSheetClose, set after it opened). */
+function sheetClosed() {
+  const tell = state.onSheetClose;
+  state.onSheetClose = null;
+  tell?.();
 }
 
 /* A ⋯ button that opens a small menu. Items: {icon, label, onclick | href}, or "-" for a divider. */
-function menuButton(label, items) {
+function menuButton(label, items, face = null) {
   const wrap = h("div", { class: "menu-wrap" });
-  const btn = h("button", { class: "icon-btn", type: "button", title: label, "aria-label": label, "aria-haspopup": "menu", "aria-expanded": "false" }, icon("ellipsis"));
+  const btn = h("button", { class: face ? "sec-btn" : "icon-btn", type: "button", title: label, "aria-label": label, "aria-haspopup": "menu", "aria-expanded": "false" }, ...(face || [icon("ellipsis")]));
   const list = h("div", { class: "menu hidden", role: "menu" });
   const close = () => {
     list.classList.add("hidden");
@@ -6467,6 +6672,7 @@ function statusPicker() {
         const undo = before && before !== key
           ? () => change(before).then(() => toast(`Back to ${STATUS_LABELS[before] || before}`)).catch((e) => showErrorModal(userMessage(e)))
           : null;
+        if (key === "applied" && isOpenJob(j.id)) return void jobDone(state.job, { undo }); // finish.js: this one is done, the next one
         toast(key === "applied" ? "Marked as applied. ApplyAlter will remind you to follow up." : `Moved to ${label}`, undo);
       })
       .catch((e) => {
@@ -6493,63 +6699,29 @@ function loadRequirements(jobId) {
     .catch((e) => { showErrorModal(userMessage(e), "Couldn't load the report", false, "warning"); })
     .finally(() => {
       rq.loaded = true;
-      if (state.reqs === rq && state.job?.id === jobId && state.fitOpen === jobId && state.tab === "match") renderJob();
+      if (state.reqs === rq && state.job?.id === jobId && state.tab === "fit") renderJob();
     });
   return rq;
 }
 
-function matchTab({ inline = false } = {}) {
+function matchTab() {
   const j = state.job;
   const wrap = h("div", { class: "stack fr" });
   const err = h("div");
 
-  if (typeof j.score !== "number") {
-    const b = h("button", { class: "pri-btn full", type: "button" }, icon("sparkles"), `Check my fit${cost("score")}`);
-    b.addEventListener("click", () => scoreSavedJob(b, wrap, j));
-    const tb = !j.tailored_resume
-      ? h("button", { class: "sec-btn full", type: "button", style: "margin-top:8px" }, icon("file-text"), `Tailor my resume${cost("resume")}`)
-      : null;
-    if (tb) {
-      tb.addEventListener("click", () => {
-        state.view = "tab";
-        state.tab = "resume";
-        startResumeTailor(j);
-      });
-    }
-    wrap.append(emptyState("target", "How well do you fit?", state.scoreNote || "This job hasn't been scored yet.", b, ...(tb ? [tb] : [])), err);
-    return wrap;
-  }
-
   // The report is checked against the main resume (plus Skill Bank answers), as on the platform, so the score here
   // is the main resume's too.
-  const shown = Math.round(j.score);
-  const verdict = VERDICT_WORDS[j.verdict] || fitLabel(shown);
-  const band = scoreBand(shown);
-  const tone = band === "strong" ? "good" : band === "good" ? "ok" : "low";
 
   const rq = state.reqs && state.reqs.jobId === j.id ? state.reqs : loadRequirements(j.id);
   const view = rq.view;
 
-  const clampedFit = Math.max(0, Math.min(100, shown));
-  if (!inline) wrap.append(
-    h(
-      "div",
-      { class: "fr-hero" },
-      h(
-        "div",
-        { class: "fd-ring fr-ring", style: `--p:${clampedFit}%`, role: "img", "aria-label": `${shown}% fit score` },
-        h("span", { class: "fd-ring-num" }, String(shown), h("small", { text: "%" })),
-      ),
-      h("div", { class: "min0" }, h("p", { class: `fr-verdict ${tone}`, text: verdict }), h("p", { class: "muted small", text: view ? "with your main resume" : "quick score from your resume" })),
-    ),
-  );
+  if (j.reason) wrap.append(h("p", { class: "fr-say", text: j.reason }));
 
   const toFix = () => {
     state.tab = "resume";
     if (j.tailored_resume) {
       const t = state.tailor || (state.tailor = freshTailor());
       t.view = "resume";
-      t.rtab = "fix";
     }
     scrollMainTop();
     renderJob();
@@ -6627,17 +6799,17 @@ function matchTab({ inline = false } = {}) {
       api(`/api/jobs/${j.id}/requirements/answers`, { method: "POST", body: { answers: [{ id: r.id, has }] } })
         .then((v) => { rq.view = v; toast(has ? "Saved to your Skill Bank" : "Noted"); })
         .catch((e) => showErrorModal(userMessage(e)))
-        .finally(() => { rq.answering = null; if (state.reqs === rq && state.fitOpen === j.id && state.tab === "match") renderJob(); });
+        .finally(() => { rq.answering = null; if (state.reqs === rq && state.tab === "fit") renderJob(); });
     };
     const busy = (r) => rq.answering === r.id;
     const disabled = !!rq.answering;
 
     const status = (r) =>
-      r.state === "found" ? ["ok", "✓ In resume"]
-        : r.state === "confirmed" ? ["ok", "✓ You confirmed"]
-          : r.state === "no" ? ["no", "✕ Missing"]
-            : r.status === "related" ? ["q", "! Close match"]
-              : ["q", "? Not shown"];
+      r.state === "found" ? ["ok", "In resume"]
+        : r.state === "confirmed" ? ["ok", "You confirmed"]
+          : r.state === "no" ? ["no", "Missing"]
+            : r.status === "related" ? ["q", "Close match"]
+              : ["q", "Not shown"];
     const tier = (r) => `${r.weight === "must" ? "Required" : "Preferred"}${r.kind && r.kind !== "skill" ? ` · ${r.kind}` : ""}`;
     const proof = (r) => {
       if (r.state === "found") return [h("p", { class: "fr-proof", text: r.evidence ? `“${r.evidence}”` : "Shown in your resume." })];
@@ -6704,59 +6876,8 @@ function matchTab({ inline = false } = {}) {
     ),
   );
 
-  if (!inline && j.applied_at && !["interview", "offer", "rejected"].includes(j.status)) {
-    const box = h("div", { class: "stack" });
-    wrap.append(h("section", { class: "card stack", id: "acc-followup" }, h("div", { class: "card-head" }, h("span", { class: "card-head-ic" }, icon("calendar-clock")), h("p", { class: "card-title", text: "Follow-up" })), box));
-    renderFollowup(box);
-  }
 
   return wrap;
-}
-
-async function renderFollowup(box) {
-  const j = state.job;
-  if (state.followup === undefined) {
-    box.replaceChildren(working("Checking…"));
-    try {
-      const due = await api("/api/followups");
-      state.followup = due.find((d) => d.job.id === j.id) || null;
-    } catch {
-      state.followup = null;
-    }
-  }
-  if (!box.isConnected) return;
-  const f = state.followup;
-  if (!f) {
-    const sent = j.followup_count ? `Follow-ups sent: ${j.followup_count}. ` : "";
-    box.replaceChildren(h("p", { class: "small muted", text: `${sent}ApplyAlter suggests a follow-up when a week passes with no reply.` }));
-    return;
-  }
-  const section = document.getElementById("acc-followup");
-  if (section) {
-    if ("open" in section) section.open = true;
-    const sum = section.querySelector("summary");
-    if (sum) {
-      const meta = section.querySelector(".acc-meta") || sum.appendChild(h("span", { class: "acc-meta" }));
-      meta.textContent = "Due";
-    } else if (!section.querySelector(".pill-warn")) {
-      section.querySelector("p.card-title, p.big")?.after(h("span", { class: "pill pill-warn", style: "align-self:flex-start", text: "Due now" }));
-    }
-  }
-  const sentBtn = h("button", { class: "sec-btn sm", type: "button" }, "I sent it");
-  sentBtn.addEventListener("click", () =>
-    act(sentBtn, "Saving…", async () => {
-      const updated = await api(`/api/jobs/${j.id}/followup`, { method: "POST" });
-      if (!patchJob(j.id, updated)) return;
-      state.followup = null;
-      renderJob();
-      toast("Follow-up recorded");
-    }),
-  );
-  box.replaceChildren(
-    h("p", { class: "small", text: "No reply yet. Here's a short follow-up you can send:" }),
-    h("div", { class: "doc", text: followupText(f.message) }),
-    h("div", { class: "row", style: "margin-top:6px" }, h("button", { class: "pri-btn sm", type: "button", onclick: () => copy(followupText(f.message), "Message copied") }, "Copy"), sentBtn),
-  );
 }
 
 /* ---- Resume */
@@ -6777,14 +6898,8 @@ function startResumeTailor(j, { isBundle = false, fromScratch = false, existingR
   renderJob();
   let ok = false;
   act(null, "", async () => {
-    const prePicked = !r && !fromScratch ? [...(ts.prePicked || [])] : [];
     const preNote = !r && !fromScratch ? String(ts.preNote || "").trim() : "";
-    const confirmations = (prePicked.length || preNote)
-      ? {
-          ...(prePicked.length ? { confirmed_skills: prePicked.map((skill) => ({ skill, placement: "experience", context: "Candidate confirmed they have this skill before tailoring" })) } : {}),
-          ...(preNote ? { custom_notes: preNote } : {}),
-        }
-      : null;
+    const confirmations = preNote ? { custom_notes: preNote } : null; // the skills they said yes to are in their skill bank
     let res = null;
     const streamOpts = {
       ...(confirmations ? { body: { confirmations } } : {}),
@@ -6827,9 +6942,6 @@ function startResumeTailor(j, { isBundle = false, fromScratch = false, existingR
       localStorage.removeItem(`applyalter:fixes-applied:${j.id}`);
       localStorage.removeItem(`applyalter:stronger-done:${j.id}`);
     } catch { /* ignore */ }
-    if (prePicked.length) {
-      markFixDone(j.id, prePicked.flatMap((s) => [`skill:${s}`, `skill:${s.toLowerCase()}`, s.toLowerCase()]));
-    }
     if (isOpenJob(j.id)) state.tailor = freshTailor();
     let fresh = null;
     try {
@@ -6853,143 +6965,6 @@ function startResumeTailor(j, { isBundle = false, fromScratch = false, existingR
   }, run.errSpot).then(() => {
     if (!ok && state.tailorRun === run) run.fail();
   });
-}
-
-function resumeTab() {
-  const j = state.job;
-  const r = j.tailored_resume;
-  const ts = state.tailor || (state.tailor = freshTailor());
-  const err = h("div");
-  const isBundle = !r && ts.mode === "bundle" && !j.hr_email;
-  const genLabel = r ? "↻" : isBundle ? "Tailor resume + write email" : `Tailor my resume${cost("resume")}`;
-  const gen = h("button", { class: r ? "icon-btn" : "pri-btn full lg", type: "button", title: r ? `Tailor again from scratch${cost("resume")}` : genLabel, "aria-label": r ? "Tailor again from scratch" : null }, r ? icon("refresh-cw") : icon("sparkles"), r ? null : genLabel);
-  gen.addEventListener("click", () => startResumeTailor(j, { isBundle, fromScratch: Boolean(r) }));
-
-  if (state.tailorRun && state.tailorRun.jobId === j.id) return [state.tailorRun.node];
-
-  if (!r) {
-    if (ts.similarJobId !== j.id) {
-      ts.similarJobId = j.id;
-      ts.similar = undefined;
-      api(`/api/jobs/${j.id}/resume/similar`)
-        .then((res) => {
-          if (state.job?.id === j.id && !state.job.tailored_resume) {
-            ts.similar = Array.isArray(res?.items) ? res.items : [];
-            if (state.view === "tab" && state.tab === "resume") renderJob();
-          }
-        })
-        .catch(() => { ts.similar = []; });
-    }
-    // One card, no box inside it: the skills to confirm, an optional note, "also write an email", then the button.
-    // The PDF style is picked when downloading (Download ▾), not here.
-    const missingList = tUniq([...(j.tailored_match?.missing || []), ...(j.missing || [])]);
-    const picked = ts.prePicked || (ts.prePicked = []);
-    const skillsBlock = missingList.length
-      ? h(
-          "div",
-          { class: "tl-block" },
-          h("div", { class: "row between" }, h("p", { class: "fix-q", text: "Do you know any of these?" }), picked.length ? h("span", { class: "pill pill-good", text: `${picked.length} added` }) : null),
-          h("p", { class: "fix-why", text: "The job asks for them and your resume doesn't show them. Tap only the ones you really have." }),
-          h(
-            "div",
-            { class: "fix-chips" },
-            ...missingList.map((skill) => {
-              const on = picked.includes(skill);
-              return h(
-                "button",
-                {
-                  type: "button",
-                  class: `fix-chip${on ? " on" : ""}`,
-                  "aria-pressed": on ? "true" : "false",
-                  onclick: () => {
-                    ts.prePicked = on ? picked.filter((x) => x !== skill) : [...picked, skill];
-                    renderJob();
-                  },
-                },
-                icon(on ? "check" : "plus"),
-                skill,
-              );
-            }),
-          ),
-        )
-      : null;
-
-    const noteOpen = ts.noteOpen || !!String(ts.preNote || "").trim();
-    let noteBlock;
-    if (noteOpen) {
-      const noteIn = h("textarea", { rows: "2", maxlength: "300", placeholder: "e.g. I led the move to Next.js 14 at Dev Technosys" });
-      noteIn.value = ts.preNote || "";
-      noteIn.addEventListener("input", (e) => { ts.preNote = e.target.value; });
-      noteBlock = h("label", { class: "field" }, h("span", null, "A true fact the AI should use (optional)"), noteIn);
-    } else {
-      noteBlock = h("button", { type: "button", class: "link small tl-add", onclick: () => { ts.noteOpen = true; renderJob(); } }, icon("plus"), "Add a note for the AI");
-    }
-
-    const emailBox = !j.hr_email
-      ? h(
-          "label",
-          { class: "tl-option" },
-          h("input", { type: "checkbox", checked: ts.mode === "bundle", onchange: (e) => { ts.mode = e.target.checked ? "bundle" : "resume"; renderJob(); } }),
-          h("span", { class: "nav-row-txt" }, h("strong", { text: "Also write an email to the recruiter" }), h("span", { text: `Ready to copy in People${cost("email")}` })),
-        )
-      : null;
-
-    const mainCard = h(
-      "section",
-      { class: "card tl-card" },
-      h("div", { class: "card-head" }, h("span", { class: "card-head-ic" }, icon("wand-sparkles")), h("div", { class: "min0 grow" }, h("p", { class: "card-title", text: "Tailor your resume for this job" }), h("p", { class: "muted small", text: "Summary, skills and bullets rewritten around this job, using only what's true." }))),
-      skillsBlock,
-      noteBlock,
-      emailBox,
-      h("div", { class: "tl-go" }, gen, h("p", { class: "nj-note" }, icon("lock"), "About 30 seconds. Your main resume stays as it is."), err),
-    );
-
-    const sims = Array.isArray(ts.similar) ? ts.similar.slice(0, 2) : [];
-    const reuseCard = sims.length
-      ? h(
-          "section",
-          { class: "card stack" },
-          h("div", { class: "card-head" }, h("span", { class: "card-head-ic" }, icon("layers")), h("div", { class: "min0 grow" }, h("p", { class: "card-title", text: "Or reuse one you made" }), h("p", { class: "muted small", text: "From a similar job, faster and cheaper." }))),
-          ...sims.map((s) => {
-            const simErr = h("div");
-            const freeBtn = h("button", { type: "button", class: "sec-btn sm" }, "Use as-is · free");
-            const adaptBtn = h("button", { type: "button", class: "pri-btn sm" }, `Adapt${cost("resume_update")}`);
-            const doReuse = (adapt, btn) =>
-              act(btn, adapt ? "Adapting…" : "Copying…", async () => {
-                const res = await api(`/api/jobs/${j.id}/resume/reuse`, { method: "POST", body: { from_job_id: s.job_id, adapt } });
-                patchJob(j.id, { tailored_resume: res.tailored_resume, has_tailored_resume: true });
-                try {
-                  localStorage.removeItem(`applyalter:fix-done:${j.id}`);
-                  localStorage.removeItem(`applyalter:not-mine:${j.id}`);
-                  localStorage.removeItem(`applyalter:fixes-applied:${j.id}`);
-                  localStorage.removeItem(`applyalter:stronger-done:${j.id}`);
-                } catch { /* ignore */ }
-                if (isOpenJob(j.id)) state.tailor = freshTailor();
-                try {
-                  await refreshOpenJob(j.id);
-                } catch { /* ignore */ }
-                if (!isOpenJob(j.id)) return toast(`Resume ready for ${j.title}. It's saved in Jobs.`);
-                renderJob();
-                toast("Tailored resume ready");
-              }, simErr);
-            freeBtn.addEventListener("click", () => doReuse(false, freeBtn));
-            adaptBtn.addEventListener("click", () => doReuse(true, adaptBtn));
-            return h(
-              "div",
-              { class: "lrow" },
-              h("strong", { text: [s.title, s.company].filter(Boolean).join(" · ") }),
-              s.overlap_pct ? h("span", { class: "small muted", text: `${Math.round(s.overlap_pct)}% role overlap` }) : null,
-              h("div", { class: "row", style: "gap:6px;margin-top:4px" }, adaptBtn, freeBtn),
-              simErr,
-            );
-          }),
-        )
-      : null;
-
-    return [mainCard, reuseCard].filter(Boolean);
-  }
-
-  return resumeReady(gen, err);
 }
 
 /* "Fit on 1 page" was asked but the resume is too long even at the smallest readable size: say so (the PDF keeps
@@ -7195,17 +7170,7 @@ function openUploadSheet() {
     let pdf = null; // made once per sheet
     const attach = async (found) => {
       if (!pdf) {
-        const res = await fetch(`${state.baseUrl}/api/resume/pdf`, {
-          method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ resume: j.tailored_resume, template: pdfTemplate(), font: pdfFont(pdfTemplate()), one_page: pdfOnePage() }),
-        });
-        if (!res.ok) {
-          const b = await res.json().catch(() => ({}));
-          throw new ApiError(errorText(b, res.status), res.status);
-        }
-        const cd = res.headers.get("Content-Disposition") || "";
-        const cdName = (cd.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i) || [])[1];
-        pdf = { name: cdName ? decodeURIComponent(cdName) : fileName, bytes: Array.from(new Uint8Array(await (await res.blob()).arrayBuffer())) };
+        pdf = await tailoredPdf(j);
       }
       let results;
       try {
@@ -7288,13 +7253,6 @@ const tEsc = (s) => String(s || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const tCleanLabel = (s) => String(s || "").replace(/\s*\([^)]*\)\s*/g, " ").replace(/^\s*i\s+(know|have)\s+/i, "").replace(/\s+/g, " ").trim();
 const tUniq = (list) => [...new Map((list || []).map(tCleanLabel).filter(Boolean).map((s) => [s.toLowerCase(), s])).values()];
 const tFlatSkills = (r) => (r?.skills || []).flatMap((g) => g.items || []).filter(Boolean);
-const tHasKw = (text, kw) => {
-  try {
-    return new RegExp(`(^|[^a-z0-9])${tEsc(kw.toLowerCase())}([^a-z0-9]|$)`, "i").test(String(text || ""));
-  } catch {
-    return false;
-  }
-};
 
 /* The resume page exactly as the PDF draws it (backend agent/pdf.py resume_pdf): same font (Noto Sans), sizes in
    points, colours, margins, line height, section names and order for each style (classic, modern, compact).
@@ -7902,17 +7860,6 @@ function computeTailorDiff(master, t) {
   return out;
 }
 
-function describeTailorChange(c, keywords) {
-  const added = (keywords || []).filter((k) => tHasKw(c.after, k) && !tHasKw(c.before, k));
-  if (!c.before.trim()) return { chip: "Added", note: added.length ? `Brings in ${added.join(", ")}.` : "New line from your own experience." };
-  if (!c.after.trim()) return { chip: "Removed", note: "Less relevant here, so it made room for what is." };
-  if (c.key === "skills" && tNorm(c.before.split(", ").sort().join()) === tNorm(c.after.split(", ").sort().join())) {
-    return { chip: "Reordered", note: "The job's must-haves moved to the front." };
-  }
-  if (added.length) return { chip: `+${added.length} keyword${added.length > 1 ? "s" : ""}`, note: added.join(", ") };
-  return { chip: "Reworded", note: "Same facts, in this job's language." };
-}
-
 function readFixStore(key) {
   try {
     const arr = JSON.parse(localStorage.getItem(key) || "[]");
@@ -7931,14 +7878,6 @@ function isFixesApplied(jobId) {
     return localStorage.getItem(`applyalter:fixes-applied:${jobId}`) === "1";
   } catch {
     return false;
-  }
-}
-
-function markFixesApplied(jobId) {
-  try {
-    localStorage.setItem(`applyalter:fixes-applied:${jobId}`, "1");
-  } catch {
-    /* ignore */
   }
 }
 
@@ -8280,180 +8219,6 @@ function renderTailorSheet(r, jobId) {
   );
 }
 
-/* ---- Fix tab: the steps are built from the resume check, so they show at once. One open step at a time; answers
-   are kept here and sent in one update at the end. "Fix both/all" applies the AI fixes right away. */
-function renderFixTab(j, r, issues) {
-  const ts = state.tailor || (state.tailor = freshTailor());
-  const fx = ts.fix;
-  const doneSet = getFixDoneSet(j.id);
-  // Once the questions were answered and sent, they don't come back; the fixes the AI can make still show while
-  // the rule check finds them (before, one round of answers hid those too, and the tab said "nothing to fix").
-  const steps = isFixesApplied(j.id) ? [] : buildFixSteps(r, issues, doneSet, j.tailored_match?.missing || j.missing || []);
-  const autos = (issues || []).filter((x) => x.fix === "ai" && !doneSet.has(`auto:${x.title}`) && (!x.id || !doneSet.has(`auto-id:${x.id}`)));
-  if (!autos.length && !steps.length) {
-    const done = emptyState("circle-check", "Nothing a recruiter would question", "Every job has its own lines, every skill has proof, and the years add up.");
-    done.classList.add("empty-good");
-    return [done];
-  }
-  const errSpot = h("div");
-  const kindMeta = { must: "Must fix", job: "Job asks", opt: "Optional" };
-  const touched = (s) => fx.ans[s.key] !== undefined || !!(fx.own[s.key] || "").trim();
-  const answered = steps.filter((s) => (fx.ans[s.key] === "no" ? !!s.noFact : (Array.isArray(fx.ans[s.key]) && fx.ans[s.key].length > 0) || !!(fx.own[s.key] || "").trim()));
-  const doneN = steps.filter(touched).length;
-  if (steps.length && doneN === steps.length) fx.finished = true;
-  if (fx.i >= steps.length) fx.i = Math.max(0, steps.length - 1);
-  const nextOpen = () => {
-    const after = steps.findIndex((x, k) => k > fx.i && !touched(x));
-    const any = steps.findIndex((x) => !touched(x));
-    if (after >= 0) fx.i = after;
-    else if (any >= 0) fx.i = any;
-    else fx.finished = true;
-    renderJob();
-  };
-  const nodes = [];
-
-  // Same head as the Stronger tab: where you are, how many are done, one thin bar.
-  if (steps.length) {
-    nodes.push(h("div", { class: "fx-head" },
-      h("div", { class: "fx-head-row" },
-        h("strong", { text: fx.finished ? "All questions seen" : `Question ${fx.i + 1} of ${steps.length}` }),
-        h("span", { text: `${doneN} done` })),
-      h("span", { class: "rt-meter", "aria-hidden": "true" }, h("i", { style: `width:${Math.round((100 * doneN) / steps.length)}%` }))));
-  }
-
-  if (autos.length) {
-    const fixAllBtn = h("button", { type: "button", class: "rt-go fx-go" }, autos.length === 1 ? "Fix it" : autos.length === 2 ? "Fix both" : "Fix all");
-    fixAllBtn.addEventListener("click", () => {
-      const note = [
-        "Fix these resume problems using ONLY facts already in the resume or master resume. Never invent a tool, number or duty, and never move a line to a different job:",
-        ...autos.map((it) => `- ${it.title}. ${it.detail || ""}${it.items?.length ? ` (${it.items.slice(0, 5).join("; ")})` : ""}`),
-      ].join("\n");
-      refineJobResume(j.id, note, fixAllBtn, errSpot, () => markFixDone(j.id, autos.flatMap((it) => [`auto:${it.title}`, ...(it.id ? [`auto-id:${it.id}`] : [])])));
-    });
-    nodes.push(
-      h(
-        "div",
-        { class: "rt-auto" },
-        h("span", { class: "rt-auto-ic" }, icon("sparkles")),
-        h("div", { class: "min0 grow" }, h("strong", { text: `${autos.length} ${autos.length === 1 ? "fix" : "fixes"} we can do for you` }), h("span", { text: autos.map((x) => x.title).join(" · ") })),
-        fixAllBtn,
-      ),
-    );
-  }
-
-  const s = steps[fx.i];
-  if (steps.length && fx.finished) {
-    const refinementsLeft = j.tailor_audit?.refinements_left ?? 3;
-    const n = answered.length + (fx.extra.trim() ? 1 : 0);
-    const extraIn = h("input", { type: "text", maxlength: "600", value: fx.extra, placeholder: "Anything else to add? (optional)" });
-    const updateBtn = h("button", { type: "button", class: "rt-save", disabled: !n }, n ? `Update resume · ${n} change${n > 1 ? "s" : ""} · ${refinementsLeft > 0 ? "free" : "uses sparks"}` : "Nothing to update");
-    extraIn.addEventListener("input", (e) => {
-      fx.extra = e.target.value;
-      const m = answered.length + (fx.extra.trim() ? 1 : 0);
-      updateBtn.disabled = !m;
-    });
-    updateBtn.addEventListener("click", () => {
-      const facts = steps
-        .map((st) => {
-          const v = fx.ans[st.key];
-          if (v === "no") return st.noFact || "";
-          if (v === "skip") return "";
-          const p = Array.isArray(v) ? v : [];
-          const o = (fx.own[st.key] || "").trim();
-          return p.length || o ? st.fact(p, o) : "";
-        })
-        .filter(Boolean);
-      const lines = [];
-      if (facts.length) lines.push("The candidate's own answers (true facts; use them exactly, under the right job):", ...facts.map((f) => `- ${f}`));
-      if (fx.extra.trim()) lines.push(`Also add, from the candidate: ${fx.extra.trim()}`);
-      const keys = answered.flatMap((st) => {
-        const out = [st.key, st.key.toLowerCase()];
-        if (st.key.startsWith("skill:") || st.key.startsWith("work:")) out.push(st.key.split(":").slice(1).join(":").toLowerCase());
-        return out;
-      });
-      if (lines.length) refineJobResume(j.id, lines.join("\n"), updateBtn, errSpot, () => { markFixDone(j.id, keys); markFixesApplied(j.id); }, "fix");
-    });
-    nodes.push(
-      h(
-        "div",
-        { class: "rt-step cur" },
-        h("p", { class: "rt-q", text: "Ready to update your resume" }),
-        h("p", { class: "rt-why", text: answered.length ? `${answered.length} answer${answered.length > 1 ? "s" : ""} go into your resume. You see every changed line after.` : "You skipped every question. Add something below, or go back." }),
-        h("div", { class: "rt-inp" }, extraIn),
-        h("div", { class: "rt-acts" }, h("button", { type: "button", class: "rt-skip", onclick: () => { fx.finished = false; fx.i = steps.length - 1; renderJob(); } }, "Back"), updateBtn),
-      ),
-    );
-  } else if (s) {
-    const a = fx.ans[s.key];
-    const picked = Array.isArray(a) ? a : [];
-    const ownIn = h("input", { type: "text", maxlength: "300", value: fx.own[s.key] || "", placeholder: "Add a few words (optional)" });
-    const saveBtn = h("button", { type: "button", class: "rt-save", disabled: !picked.length && !(fx.own[s.key] || "").trim() }, "Save");
-    ownIn.addEventListener("input", (e) => {
-      fx.own[s.key] = e.target.value;
-      saveBtn.disabled = !picked.length && !e.target.value.trim();
-    });
-    ownIn.addEventListener("keydown", (e) => { if (e.key === "Enter" && !saveBtn.disabled) nextOpen(); });
-    saveBtn.addEventListener("click", nextOpen);
-    const togglePick = (c) => {
-      const cur = Array.isArray(fx.ans[s.key]) ? fx.ans[s.key] : [];
-      const next = s.multi ? (cur.includes(c) ? cur.filter((v) => v !== c) : [...cur, c]) : [c];
-      if (next.length) fx.ans[s.key] = next;
-      else delete fx.ans[s.key];
-      renderJob();
-    };
-    nodes.push(
-      h(
-        "div",
-        { class: "rt-step cur" },
-        h("span", { class: `rt-kind fx-kind ${s.kind}`, text: kindMeta[s.kind] }),
-        h("p", { class: "rt-q", text: s.q }),
-        h("p", { class: "rt-why", text: s.why }),
-        s.chips.length
-          ? h("div", { class: "rt-chips" }, ...s.chips.map((c) => h("button", { type: "button", class: picked.includes(c) ? "on" : "", "aria-pressed": picked.includes(c) ? "true" : "false", onclick: () => togglePick(c) }, c)))
-          : null,
-        h("div", { class: "rt-inp" }, ownIn),
-        h(
-          "div",
-          { class: "rt-acts" },
-          h("button", { type: "button", class: "rt-skip", onclick: () => { fx.ans[s.key] = s.no ? "no" : "skip"; nextOpen(); } }, s.no || "Skip"),
-          saveBtn,
-        ),
-      ),
-    );
-  }
-
-  // Up next: open ones first, only a few at a time (a list of ten questions under the one you're on is a wall).
-  const allOthers = steps.map((x, k) => ({ x, k })).filter(({ k }) => fx.finished || k !== fx.i);
-  const ordered = [...allOthers.filter(({ x }) => !touched(x)), ...allOthers.filter(({ x }) => touched(x))];
-  const LIMIT = 3;
-  const others = fx.showAll ? ordered : ordered.slice(0, LIMIT);
-  if (others.length) {
-    nodes.push(h("p", { class: "rt-lab", text: fx.finished ? "Your answers" : "Up next" }));
-    nodes.push(
-      h(
-        "div",
-        { class: "rt-list fx-list" },
-        ...others.map(({ x, k }) => {
-          const done = touched(x);
-          return h(
-            "button",
-            { type: "button", class: `rt-mini${done ? " done" : ""}`, onclick: () => { fx.finished = false; fx.i = k; renderJob(); } },
-            h("span", { class: `rt-dot${done ? " ok" : ""}` }, done ? icon("check") : null),
-            h("span", { class: "rt-mini-t", text: x.q }),
-            done ? null : h("span", { class: `rt-mini-k fx-k ${x.kind}`, text: kindMeta[x.kind] }),
-          );
-        }),
-        ordered.length > LIMIT
-          ? h("button", { type: "button", class: "fx-more", onclick: () => { fx.showAll = !fx.showAll; renderJob(); } },
-            fx.showAll ? "Show less" : `Show all ${ordered.length}`, icon(fx.showAll ? "chevron-up" : "chevron-down"))
-          : null,
-      ),
-    );
-  }
-  nodes.push(errSpot);
-  return nodes;
-}
-
 /* The Stronger questions load in the background once a resume is tailored, so the tab opens ready. Once per job. */
 function prefetchStronger(j, st) {
   if (isStrongerDone(j.id) || Array.isArray(st.qs) || st.loading || st.err) return;
@@ -8468,7 +8233,7 @@ function prefetchStronger(j, st) {
     .catch((e) => { st.err = userMessage(e); })
     .finally(() => {
       st.loading = false;
-      if (state.job?.id === jobId && state.tab === "resume" && state.tailor?.strong === st && state.tailor.rtab === "stronger") renderJob();
+      if (state.job?.id === jobId && state.tab === "resume" && state.tailor?.strong === st && state.tailor.view === "stronger") renderJob();
     });
 }
 
@@ -8802,282 +8567,9 @@ function renderProjectsAssistCard(j, r) {
   );
 }
 
-/* ---- Resume, once tailored: mirrors platform TailorResult (Status banner + Resume / Fix / Changes) */
-function resumeReady(gen, err) {
-  const j = state.job;
-  const r = j.tailored_resume;
-  const ta = j.tailor_audit || {};
-  const issues = ta.issues || [];
-  const cov = ta.coverage || {};
-  const keywords = r.notes?.keywords_used || [];
-  const changes = computeTailorDiff(j.master_resume || null, r);
-  const fixDone = getFixDoneSet(j.id);
-  const unresolvedIssues = issues.filter((x) => !fixDone.has(`auto:${x.title}`) && (!x.id || !fixDone.has(`auto-id:${x.id}`)));
-  const serious = unresolvedIssues.filter((x) => x.severity !== "low").length;
-  const raw = cov.proven_pct ?? cov.after_pct ?? null;
-  const after = raw !== null && serious > 0 ? Math.min(raw, 95) : raw;
-  const fixesApplied = isFixesApplied(j.id);
-  const openAutos = unresolvedIssues.filter((x) => x.fix === "ai");
-  const openSteps = buildFixSteps(r, issues, fixDone, j.tailored_match?.missing || j.missing || []);
-  const toFix = openAutos.length + (fixesApplied ? 0 : openSteps.length);
-  const editUrl = `${state.baseUrl}/jobs/${j.id}?tab=resume`;
-  const ts = state.tailor || (state.tailor = freshTailor());
-  const view = ["sheet", "projects"].includes(ts.view) ? ts.view : "resume";
-  const go = (v) => () => { ts.view = v; renderJob(); };
-
-  // Tailoring again costs sparks, so it is never a bare ↻ (looks like "reload"): it sits in the header's ⋯ menu,
-  // which starts it for the job on screen itself (jobMoreMenu).
-
-  const savedTpl = pdfTemplate();
-  // Download and Preview always open the "Choose a look" sheet (layout + font, last pick already selected) and
-  // run from its button (user, 2026-12-19): the look is picked at the moment it matters, not kept on the page.
-  const dlMainBtn = h("button", { class: "pri-btn split-main", style: "flex:1;justify-content:center", type: "button" }, icon("download"), "Download PDF");
-  dlMainBtn.addEventListener("click", () => {
-    openPdfStyleSheet("download", {
-      preview: (btn) => openPdfPreview(j.tailored_resume, btn).then(() => closeExtSheet()),
-      download: (btn) => downloadPdf(btn, pdfTemplate()).then(() => closeExtSheet()),
-    });
-  });
-  const dlSplit = h("div", { class: "split-btn", style: "flex:1" }, dlMainBtn);
-  // Preview: the real PDF in a new tab, in the look picked in the same sheet
-  const pvBtn = h("button", { class: "sec-btn", type: "button", title: "Open the PDF to check it", "aria-label": "Preview the PDF" }, icon("eye"), "Preview");
-  pvBtn.addEventListener("click", () => {
-    openPdfStyleSheet("preview", {
-      preview: (btn) => openPdfPreview(j.tailored_resume, btn).then(() => closeExtSheet()),
-      download: (btn) => downloadPdf(btn, pdfTemplate()).then(() => closeExtSheet()),
-    });
-  });
-
-  const openBuilderInNewTab = () => {
-    if (chrome?.tabs?.create) chrome.tabs.create({ url: editUrl });
-    else window.open(editUrl, "_blank", "noopener");
-  };
-
-  if (view === "sheet") {
-    return [
-      h(
-        "div",
-        { class: "notice" },
-        icon("pencil"),
-        h("span", { class: "min0 grow", text: "Click any text to edit it. It saves by itself." }),
-        h("span", { id: "tailor-save-state", class: "small muted", text: "✓ Saved" }),
-      ),
-      renderTailorSheet(r, j.id),
-      h("div", { class: "row", style: "gap:8px" }, dlSplit, link(editUrl, "Open in Builder ↗", "btn sec-btn")),
-      err,
-    ];
-  }
-
-  if (view === "resume") {
-    const contact = r.contact || {};
-    const shortLinks = [];
-    if (contact.linkedin || (contact.links || []).some((l) => /linkedin/i.test(l))) shortLinks.push("LinkedIn");
-    if (contact.github || (contact.links || []).some((l) => /github/i.test(l))) shortLinks.push("GitHub");
-    if (contact.website || contact.portfolio || (contact.links || []).some((l) => !/linkedin|github/i.test(l))) shortLinks.push("Portfolio");
-    const contactParts = [contact.location, contact.email, contact.phone, ...shortLinks].filter(Boolean);
-    const firstRole = (r.experience || [])[0];
-    const roleHead = firstRole ? [firstRole.title, firstRole.company].filter(Boolean).join(" · ") + (firstRole.start ? ` (${firstRole.start} – ${firstRole.end || "Present"})` : "") : "";
-    const firstBullets = (firstRole?.bullets || []).slice(0, 2);
-    const items = tailorChangeItems(j.master_resume || null, r);
-    const headChanged = items.some((x) => x.key === "headline");
-    const skillLine = tFlatSkills(r).slice(0, 14).join(", ");
-    const mainScore = typeof j.score === "number" ? Math.round(j.score) : null;
-    const newScore = typeof j.tailored_match?.score === "number" ? Math.round(j.tailored_match.score) : null;
-    const delta = mainScore !== null && newScore !== null ? newScore - mainScore : null;
-    // No score yet, or one from before edits / a free reuse / a failed re-score: say so, offer a fresh one.
-    const stale = !!j.tailored_match?.stale;
-    const rescoreBtn = h("button", { type: "button", class: "link small", title: costTip("score") }, "Check the new score");
-    rescoreBtn.addEventListener("click", () =>
-      act(rescoreBtn, "Checking…", async () => {
-        const fresh = await api(`/api/jobs/${j.id}/resume/rescore`, { method: "POST" });
-        upsertSavedJobCache(fresh);
-        if (!isOpenJob(j.id)) return;
-        state.job = { ...state.job, tailored_match: fresh.tailored_match, tailor_audit: fresh.tailor_audit ?? state.job.tailor_audit };
-        renderJob();
-        const n = fresh.tailored_match?.score;
-        toast(typeof n === "number" ? `New match score: ${Math.round(n)}%` : "Match score updated");
-      }, err));
-
-    // The page is too small to read here: a tap on it (or ⤢) opens the full view. The bar on the paper switches the
-    // AI change highlights on/off and steps through the pages.
-    const openSheet = () => { ts.view = "sheet"; scrollMainTop(); renderJob(); };
-    const diffOn = ts.diff !== false;
-    let page = 1;
-    const pageBtn = h("button", { type: "button", class: "rr-pg", title: "Next page", "aria-label": "Next page", text: "1 / 1" });
-    const stage = pdfPreview(r, savedTpl, keywords, {
-      fitWidth: true,
-      onPages: (n) => {
-        if (page > n) { page = 1; stage.ppGo(1); }
-        pageBtn.textContent = `${page} / ${n}`;
-        pageBtn.disabled = n < 2;
-      },
-    });
-    pageBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const n = stage.ppPages || 1;
-      page = page >= n ? 1 : page + 1;
-      stage.ppGo(page);
-      pageBtn.textContent = `${page} / ${n}`;
-    });
-    const diffSw = h("button", { type: "button", class: `rr-sw${diffOn ? " on" : ""}`, role: "switch", "aria-checked": diffOn ? "true" : "false", title: "Highlight what AI changed" }, h("i"), "AI Diff");
-    const previewFrame = h(
-      "div",
-      { class: `paper-pad-frame rr-tap${diffOn ? "" : " nohl"}`, role: "button", tabindex: "0", title: "Tap to read the full resume", "aria-label": "Read the full resume",
-        onclick: openSheet, onkeydown: (e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openSheet(); } } },
-      stage,
-      h(
-        "div",
-        { class: "rr-bar-float", onclick: (e) => e.stopPropagation() },
-        diffSw,
-        h("span", { class: "rr-sep" }),
-        pageBtn,
-        h("span", { class: "rr-sep" }),
-        h("button", { type: "button", class: "rr-fl-btn", title: "Read the full resume", "aria-label": "Read the full resume", onclick: openSheet }, icon("maximize-2")),
-      ),
-    );
-    diffSw.addEventListener("click", () => {
-      ts.diff = !(ts.diff !== false);
-      diffSw.classList.toggle("on", ts.diff);
-      diffSw.setAttribute("aria-checked", ts.diff ? "true" : "false");
-      previewFrame.classList.toggle("nohl", !ts.diff);
-    });
-
-    const portalUpBtn = h("button", { class: "icon-btn rr-up", type: "button", title: "Upload to the job site: puts this PDF in the job's Apply form for you. You submit.", "aria-label": "Upload this resume to the job site" }, icon("upload"));
-    portalUpBtn.addEventListener("click", openUploadSheet);
-
-    // Score first: the new match, how much tailoring added, against the main resume.
-    const both = mainScore !== null && newScore !== null;
-    const scoreBlock = h(
-      "div",
-      { class: "rr-score rr-card" },
-      h(
-        "div",
-        { class: "rr-score-top" },
-        newScore !== null
-          ? h("p", { class: "rr-big" }, String(newScore), h("small", { text: "%" }))
-          : h("p", { class: "rr-big" }, String(keywords.length), h("small", { text: " keywords" })),
-        delta !== null && delta > 0 ? h("span", { class: "rr-delta" }, icon("arrow-up"), `${delta} point${delta > 1 ? "s" : ""}`) : null,
-        delta !== null && delta < 0 ? h("span", { class: "rr-delta down" }, icon("arrow-down"), `${-delta} point${delta < -1 ? "s" : ""}`) : null,
-      ),
-      h("p", { class: "rr-sub", text: newScore !== null ? "match for this job" : "added for this job" }),
-      stale
-        ? h("p", { class: "rr-stale" }, h("span", { text: newScore !== null ? "From before your last changes." : "No score for this version yet." }), rescoreBtn)
-        : null,
-      // full width, with both ends named, so "45% → 62%" reads off the bar itself
-      both
-        ? h("div", { class: "rr-track" },
-          h("div", { class: "rr-bar", "aria-hidden": "true" }, h("i", { style: `width:${Math.min(mainScore, newScore)}%` }),
-            delta > 0 ? h("b", { style: `left:${mainScore}%;width:${delta}%` }) : delta < 0 ? h("b", { class: "down", style: `left:${newScore}%;width:${-delta}%` }) : null),
-          h("div", { class: "rr-ends" }, h("span", { text: `Main resume ${mainScore}%` }), h("span", { text: `Tailored ${newScore}%` })))
-        : null,
-    );
-
-    // ---- Tabs: Preview / Fix / Stronger / Changes. Score and tabs stay on top, Edit / Download at the bottom.
-    const st = ts.strong || (ts.strong = { qs: null, collapsed: false, i: 0, open: "m", ans: {}, end: false, extra: "" });
-    if (ts.rtab === "stronger") prefetchStronger(j, st); // an AI call: only when the user opens the tab
-    const strongDone = isStrongerDone(j.id) && !(st.qs && st.qs.length);
-    const rtab = ["resume", "fix", "changes", "stronger"].includes(ts.rtab) ? ts.rtab : "resume";
-    const badge = (text, kind) => h("i", { class: kind || "", text });
-    const tabDefs = [
-      ["resume", "Preview", null],
-      ["fix", "Fix", toFix > 0 ? badge(String(toFix), "warn") : badge("✓", "ok")],
-      ["stronger", "Stronger", strongDone ? badge("✓", "ok") : Array.isArray(st.qs) && st.qs.length ? badge(String(st.qs.length), "ok") : null],
-      ["changes", "Changes", items.length ? badge(String(items.length), "info") : null],
-    ];
-    const tabsEl = h(
-      "div",
-      { class: "rt-tabs", role: "tablist", "aria-label": "Tailored resume" },
-      ...tabDefs.map(([k, label, b]) =>
-        h("button", { type: "button", role: "tab", class: rtab === k ? "on" : "", "aria-selected": rtab === k ? "true" : "false", onclick: () => { ts.rtab = k; renderJob(); } }, label, b),
-      ),
-    );
-
-    // The next step, said once: open fixes are the thing that still raises the score.
-    const nextFix = toFix > 0 && rtab !== "fix"
-      ? h("div", { class: "rr-next rr-card" },
-        h("div", { class: "rr-next-head" },
-          h("span", { class: "rr-next-ic" }, icon("list-checks")),
-          h("span", { class: "min0 grow" }, h("strong", { text: `${toFix} fix${toFix > 1 ? "es" : ""} left` }), h("small", { text: "Fix them to raise your match" }))),
-        h("button", { type: "button", class: "rr-next-go", onclick: () => { ts.rtab = "fix"; renderJob(); } }, "Fix now", icon("arrow-right")))
-      : null;
-
-    let content;
-    if (rtab === "resume") {
-      // Changes are always highlighted (no switch); layout and font are picked when Download / Preview is pressed.
-      content = [previewFrame];
-    } else if (rtab === "fix") {
-      content = renderFixTab(j, r, issues);
-    } else if (rtab === "stronger") {
-      const projList = Array.isArray(r.projects) ? r.projects.filter((p) => p && (p.name || (p.bullets && p.bullets.length))) : [];
-      content = [
-        ...renderStrongerTab(j),
-        h(
-          "button",
-          { type: "button", class: "rt-list rt-mini rt-proj", onclick: go("projects") },
-          h("span", { class: "rt-dot proj" }, icon("layers")),
-          h("span", { class: "rt-mini-t", text: projList.length ? `Your projects · ${projList.length}` : "Add a project from GitHub" }),
-          icon("chevron-right"),
-        ),
-      ];
-    } else {
-      // Changes: every change, grouped by resume section, filter chips by type, each with a short "why".
-      const filter = ["up", "add", "rm"].includes(ts.repFilter) ? ts.repFilter : "all";
-      const countOf = (k) => (k === "all" ? items.length : items.filter((x) => x.type === k).length);
-      const shown = items.filter((x) => filter === "all" || x.type === filter);
-      const groups = new Map();
-      for (const it of shown) {
-        if (!groups.has(it.group)) groups.set(it.group, []);
-        groups.get(it.group).push(it);
-      }
-      content = items.length
-        ? [
-            !j.master_resume ? h("p", { class: "notice", text: "Your main resume isn't saved in structured form yet, so every line shows as new." }) : null,
-            h(
-              "div",
-              { class: "rt-fch", role: "group", "aria-label": "Show changes" },
-              ...[["all", "All"], ["up", "Updated"], ["add", "Added"], ["rm", "Removed"]].map(([k, label]) =>
-                h("button", { type: "button", class: filter === k ? "on" : "", "aria-pressed": filter === k ? "true" : "false", onclick: () => { ts.repFilter = k; renderJob(); } }, label, h("b", { text: String(countOf(k)) })),
-              ),
-            ),
-            ...[...groups].map(([name, list]) =>
-              h(
-                "div",
-                { class: "rp-group" },
-                h("p", { class: "rp-sec", text: name }),
-                ...list.map((it) => {
-                  const why = it.note || describeTailorChange(it.raw || { key: it.key, before: it.before, after: it.after }, keywords).note;
-                  return h(
-                    "div",
-                    { class: "rp-ch" },
-                    it.before && it.type !== "add" ? h("p", { class: "rp-old", text: it.before }) : null,
-                    it.after ? h("p", { class: "rp-new" }, ...hlKeywords(it.after, keywords)) : null,
-                    why ? h("p", { class: "rp-why", text: why }) : null,
-                  );
-                }),
-              ),
-            ),
-            !shown.length ? h("p", { class: "muted small center", style: "padding:16px 0", text: "No changes of this type." }) : null,
-          ]
-        : [emptyState("circle-check", "Nothing changed", "This resume reads the same as your main one.")];
-    }
-
-    const editBtn = h("a", { class: "btn sec-btn", href: editUrl, target: "_blank", rel: "noopener noreferrer" }, icon("pencil"), "Edit");
-    const dock = h("div", { class: "rr-dock" }, editBtn, pvBtn, dlSplit, portalUpBtn);
-    // the error sits above the dock: the dock sticks to the bottom, so anything under it would be hidden
-    return [h("section", { class: "rr" },
-      h("div", { class: `rr-top${nextFix ? " two" : ""}` }, scoreBlock, nextFix),
-      h("div", { class: "rr-pane" }, tabsEl, h("div", { class: "rt-body" }, ...content.filter(Boolean))),
-      err, dock)];
-  }
-
-  if (view === "projects") return [renderProjectsAssistCard(j, r)];
-  return [];
-}
-
 /* ---- Apply: fill the application form on this page. Profile, saved answers and the resume are free; AI-written
    answers cost coins per answer. The user checks everything and submits it. */
 const freshApply = () => ({ profile: undefined, scan: undefined, resume: null, cover: null, history: undefined });
-const AI_BATCH = 8; // questions per AI call (backend AI_MAX_QUESTIONS)
 
 async function activeTabId() {
   const [tab] = await ownTab();
@@ -9097,6 +8589,7 @@ async function scanForm() {
       questions: frames.reduce((n, f) => n + (f.questions || 0), 0),
       resumeUpload: frames.some((f) => f.resumeUpload),
       coverUpload: frames.some((f) => f.coverUpload),
+      login: frames.some((f) => f.login), // a sign-in page between the form's pages
     };
   } catch {
     return { found: false, fields: 0, questions: 0, resumeUpload: false };
@@ -9184,14 +8677,15 @@ function reportFill(s) {
   }).catch(() => {});
 }
 
-const openQuestion = (q) => q.kind === "text" || q.kind === "textarea";
 
-/* Required fields still empty on the page now, frame by frame: [{key: "frameId|ref", label}]. */
-async function checkRequired() {
+/* What the form holds right now, all frames together (applyForm's "review"). Nothing of it leaves the browser. */
+async function reviewForm(s) {
   const tabId = await activeTabId();
-  if (!tabId) throw new Error("Open the application form in this tab first.");
-  const results = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: applyForm, args: ["check", null] });
-  return results.flatMap((r) => (r.result?.empty || []).map((x) => ({ key: `${r.frameId}|${x.ref}`, label: x.label })));
+  if (!tabId) return null;
+  const { profile, history, jobLocation } = s.payload;
+  const results = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: applyForm, args: ["review", { profile, history, jobLocation }] });
+  const all = (what) => results.flatMap((r) => (r.result?.found ? r.result[what].map(({ ref, ...x }) => ({ ...x, key: `${r.frameId}|${ref}` })) : []));
+  return { found: results.some((r) => r.result?.found), rows: all("rows"), empty: all("empty"), optional: all("optional") };
 }
 
 async function focusField(key) {
@@ -9201,39 +8695,36 @@ async function focusField(key) {
   await chrome.scripting.executeScript({ target: { tabId, frameIds: [Number(frameId)] }, func: applyForm, args: ["focus", { ref }] }).catch(() => {});
 }
 
-/* AI answers for the open questions still empty (coins per answer written). */
-async function answerWithAI(s) {
-  const tabId = await activeTabId();
-  if (!tabId) throw new Error("Open the application form in this tab first.");
-  const batch = s.questions.filter((q) => openQuestion(q) && !s.forYou.has(q.key)).slice(0, AI_BATCH);
-  if (!batch.length) return;
-  const r = await api(`/api/jobs/${s.jobId}/apply/ai-answers`, {
-    method: "POST",
-    body: { questions: batch.map((q) => ({ ref: q.key, question: q.question, kind: q.kind, max_chars: q.max_chars })) },
+/* "You changed these on the form: update your details too?" Nothing changes unless the user says yes. */
+async function offerProfile(changes) {
+  while (globalThis.Swal?.isVisible()) await sleep(300); // after "This job is done"
+  const yes = await confirmModal({ title: "Update your details too?", confirmText: "Yes, update", cancelText: "No",
+    text: `You changed these on the form: ${changes.map((c) => `${c.label} is now ${c.value}`).join(", ")}. Next time every form gets them.` });
+  if (!yes) return;
+  await act(null, "", async () => {
+    const r = await api("/api/apply/profile");
+    const next = { ...r.profile };
+    for (const c of changes) next[c.key] = c.value;
+    await api("/api/apply/profile", { method: "PUT", body: next });
+    if (state.apply) state.apply.profile = undefined;
+    toast("Your details are updated");
   });
-  const done = await injectAnswers(tabId, (r.answers || []).map((a) => ({ key: a.ref, answer: a.answer })), "ai");
-  s.byAi += done.size;
-  for (const k of r.left_to_you || []) s.forYou.add(k);
-  s.questions = s.questions.filter((q) => !done.has(q.key));
-  reportFill(s);
-  toast(done.size ? `AI wrote ${done.size} answer${done.size === 1 ? "" : "s"} (outlined in purple). Read and edit them before you submit.` : "These need facts only you know: please answer them yourself.");
 }
 
-/* Answers the user gave on a submitted form: saved for next time (when they allow it). */
+/* Answers the user gave on a submitted form: saved for next time (when they allow it). Gives how many. */
 async function saveAnswers(appId) {
   const p = state.pendingAnswers[appId];
   delete state.pendingAnswers[appId];
-  if (!p) return;
+  if (!p) return 0;
   if (p.changes && p.changes.length) {
-    state.profileOffer = { jobId: p.jobId, changes: p.changes };
-    if (state.job && state.job.id === p.jobId) renderJob();
+    setTimeout(() => offerProfile(p.changes), 1200); // after the "Marked as applied" message
   }
-  if (!p.answers || !p.answers.length) return;
+  if (!p.answers || !p.answers.length) return 0;
   try {
     const r = await api(`/api/jobs/${p.jobId}/apply/remember`, { method: "POST", body: { items: p.answers.slice(0, 80) } });
-    if (r.saved) toast(`Saved ${r.saved} answer${r.saved === 1 ? "" : "s"} for your next applications`);
+    return r.saved || 0;
   } catch {
-    /* not important enough to interrupt the user */
+    return 0; // not important enough to interrupt the user
   }
 }
 
@@ -9249,10 +8740,15 @@ async function markSubmitted(jobId, appId) {
     state.followup = undefined;
     state.apply.history = undefined;
     if (state.searchTracker.active) runSearchHighlight(false);
+    if (r.changed && state.view === "tab") { state.tab = "match"; scrollMainTop(); }
     renderJob();
   }
-  toast(r.changed ? "Marked as applied. ApplyAlter will remind you to follow up." : "Application saved in your history");
-  saveAnswers(appId);
+  // One message, gone by itself: a bar on the page stayed there for nothing (user, 2026-12-28).
+  const saved = await saveAnswers(appId);
+  const more = saved ? ` ${saved} answer${saved === 1 ? "" : "s"} saved for next time.` : "";
+  const undo = () => undoSubmitted().catch((e) => showErrorModal(userMessage(e)));
+  if (r.changed && state.view === "tab" && isOpenJob(jobId)) return void jobDone(state.job, { more, undo });
+  toast(`${r.changed ? "Marked as applied." : "Application saved in your history."}${more}`, r.changed ? undo : null);
 }
 
 async function undoSubmitted() {
@@ -9268,79 +8764,6 @@ async function undoSubmitted() {
   toast("Undone");
 }
 
-/* Banners at the top of the job: "Is this the right job?", "Did it go through?", "Marked as applied · Undo". */
-function submitBanner() {
-  const j = state.job;
-  const parts = [];
-  if (state.applyContext && state.applyContext.jobId === j.id) {
-    parts.push(
-      h(
-        "div",
-        { class: "detect row between" },
-        state.applyContext.from
-          ? h("span", null, "Applying for ", h("b", { text: `${j.title} · ${j.company}` }), ` (from your ${state.applyContext.from} tab).`)
-          : h("span", null, "This form looks like your application for ", h("b", { text: `${j.title} at ${j.company}` }), "."),
-        h("button", {
-          class: "sec-btn sm",
-          type: "button",
-          style: "flex:none",
-          onclick: () => {
-            state.dismissedContexts.add(state.applyContext.url);
-            state.applyContext = null;
-            state.job = null;
-            render();
-          },
-        }, "Not this job"),
-      ),
-    );
-  }
-  if (state.askSubmit && state.askSubmit.jobId === j.id) {
-    const ask = state.askSubmit;
-    const yes = h("button", { class: "pri-btn sm", type: "button" }, icon("check"), "Yes, mark as applied");
-    yes.addEventListener("click", () => act(yes, "Saving…", () => markSubmitted(ask.jobId, ask.appId)));
-    parts.push(
-      h(
-        "div",
-        { class: "status stack" },
-        h("p", { class: "card-title", text: "Did your application go through?" }),
-        h("div", { class: "row wrap" }, yes, h("button", { class: "sec-btn sm", type: "button", onclick: () => { state.askSubmit = null; renderJob(); } }, "Not yet")),
-      ),
-    );
-  } else if (state.marked && state.marked.jobId === j.id) {
-    const undo = h("button", { class: "sec-btn sm", type: "button" }, "Undo");
-    undo.addEventListener("click", () => act(undo, "Undoing…", undoSubmitted));
-    parts.push(h("div", { class: "detect row between" }, h("span", null, h("b", { text: "Marked as applied" }), " after you submitted the form."), undo));
-  }
-  if (state.profileOffer && state.profileOffer.jobId === j.id) parts.push(profileOfferBox(state.profileOffer));
-  return parts.length ? h("div", { class: "stack" }, ...parts) : null;
-}
-
-/* "You changed these on the form: update your Apply profile too?" Nothing changes unless the user says yes. */
-function profileOfferBox(offer) {
-  const err = h("div");
-  const yes = h("button", { class: "pri-btn sm", type: "button" }, "Update my Apply profile");
-  yes.addEventListener("click", () =>
-    act(yes, "Saving…", async () => {
-      const r = await api("/api/apply/profile");
-      const next = { ...r.profile };
-      for (const c of offer.changes) next[c.key] = c.value;
-      await api("/api/apply/profile", { method: "PUT", body: next });
-      state.profileOffer = null;
-      if (state.apply) state.apply.profile = undefined;
-      renderJob();
-      toast("Apply profile updated");
-    }, err),
-  );
-  return h(
-    "div",
-    { class: "status stack" },
-    h("p", { text: "You changed these on the form. Update your Apply profile too, for next time?" }),
-    h("ul", { class: "bullets small" }, offer.changes.map((c) => h("li", null, `${c.label}: `, h("s", { class: "muted", text: c.was || "empty" }), " → ", h("b", { text: c.value })))),
-    h("div", { class: "row wrap" }, yes, h("button", { class: "sec-btn sm", type: "button", onclick: () => { state.profileOffer = null; renderJob(); } }, "Keep it as it is")),
-    err,
-  );
-}
-
 function fmtWhen(iso) {
   try {
     return new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
@@ -9349,534 +8772,79 @@ function fmtWhen(iso) {
   }
 }
 
-function checkBox(s) {
-  const box = h("div", { class: "stack" });
-  const err = h("div");
-  const btn = h("button", { class: "sec-btn full", type: "button" }, s.check ? "Check again" : "Check before you submit");
-  btn.addEventListener("click", () =>
-    act(btn, "Checking…", async () => {
-      s.check = await checkRequired();
-      renderJob();
-    }, err),
-  );
-  box.append(btn, err);
-  if (s.check) {
-    box.append(
-      s.check.length
-        ? h(
-            "div",
-            { class: "status stack" },
-            h("p", { text: `${s.check.length} required field${s.check.length === 1 ? " is" : "s are"} still empty:` }),
-            h(
-              "ul",
-              { class: "bullets small" },
-              s.check.slice(0, 20).map((x) => h("li", null, h("button", { class: "link", type: "button", onclick: () => focusField(x.key) }, x.label))),
-            ),
-          )
-        : h("div", { class: "detect" }, h("b", { text: "All required fields on this step have an answer." }), " Read them once, then press Submit on the page."),
-    );
-  }
-  return box;
-}
+/* The check before Submit: what is empty, what deserves a second look, and every answer as it stands on the page. It
+   reads the form again by itself while it is open, so a box the user fills leaves the list. A press shows the box. */
+/* What goes into the form: the resume and letter made for this job as soon as they exist, unless the user chose otherwise. */
+const applyChoice = (j, a) => ({ resume: a.resume === "master" || !j.tailored_resume ? "master" : "tailored", cover: a.cover !== false && !!j.cover_letter });
+const sameFile = (a, b) => !!a && !!b && a.name === b.name && a.b64.length === b.b64.length;
 
-function applyTab() {
+/* Fill the form on this page: the first time, again, or with a resume made since. */
+async function fillThisForm() {
   const j = state.job;
   const a = state.apply;
-  if (!a.resume) a.resume = j.tailored_resume ? "tailored" : "master";
-  if (a.cover === null) a.cover = !!j.cover_letter;
   const s = state.applySession && state.applySession.jobId === j.id ? state.applySession : null;
-  const err = h("div");
-  const lab = (text) => h("p", { class: "ap-lab", text });
-  const toggle = (on, onChange, label) => h("button", { type: "button", class: `ap-tg${on ? " on" : ""}`, role: "switch", "aria-checked": on ? "true" : "false", "aria-label": label, onclick: onChange });
-
-  // Load the Apply profile once (the details that go into the form).
-  if (a.profile === undefined && !a.profileLoading) {
-    a.profileLoading = true;
-    api("/api/apply/profile")
-      .then((d) => (a.profile = d))
-      .catch(() => (a.profile = null))
-      .finally(() => {
-        a.profileLoading = false;
-        if (state.apply === a && state.tab === "apply") renderJob();
-      });
-  }
-
-  // ---- The fill button (same action for a first fill and a fill again)
-  const fillBtn = h("button", { class: s ? "ap-btn g" : "ap-btn p", type: "button" }, s && !s.submitted ? "Fill again · free" : "Fill this form · free");
-  fillBtn.addEventListener("click", () =>
-    act(fillBtn, "Filling…", async () => {
-      // Same form, same resume, not sent yet: fill again in the same application (no second record).
-      if (s && !s.submitted && s.resume.kind === a.resume && !!s.coverLetter === !!(a.cover && j.cover_letter)) {
-        await fillPass(s);
-        renderJob();
-        toast("Filled again. Check it, then press Submit on the page.");
-        return;
-      }
-      const res = await api(`/api/jobs/${j.id}/apply/fill`, {
-        method: "POST",
-        body: { resume: a.resume, page_url: state.page?.tabUrl || "", cover_letter: !!(a.cover && j.cover_letter) },
-      });
-      const session = {
-        appId: res.application_id,
-        jobId: j.id,
-        resume: res.resume,
-        coverLetter: res.cover_letter,
-        payload: {
-          profile: res.profile,
-          file: { name: res.resume.file_name, b64: res.resume.pdf_base64 },
-          coverLetter: res.cover_letter ? { name: res.cover_letter.file_name, b64: res.cover_letter.pdf_base64, text: res.cover_letter.text } : null,
-          history: res.history || null,
-          appId: res.application_id,
-          jobId: j.id,
-        },
-        filled: [],
-        attached: false,
-        resumeUpload: false,
-        coverAttached: false,
-        coverUpload: false,
-        fromMemory: 0,
-        byAi: 0,
-        questions: [],
-        forYou: new Set(),
-        missing: [],
-        alreadyFilled: 0,
-        sensitive: 0,
-        submitted: false,
-      };
-      state.applySession = session;
-      await fillPass(session);
-      a.history = undefined;
-      renderJob();
-      const n = session.filled.length + session.fromMemory;
-      toast(n || session.attached ? "Form filled. Check it, then press Submit on the page." : "Nothing could be filled on this page");
-    }, err),
-  );
-
-  // ---- History: which resume went where (small, at the bottom)
-  const hist = h("section", { class: "ap-hist hidden" });
-  const showHistory = () => {
-    const rows = a.history;
-    hist.classList.toggle("hidden", !rows || !rows.length);
-    if (!rows || !rows.length) return hist.replaceChildren();
-    hist.replaceChildren(
-      lab("Forms filled for this job"),
-      h(
-        "div",
-        { class: "ap-list" },
-        ...rows.slice(0, 5).map((x) =>
-          h(
-            "div",
-            { class: "ap-row" },
-            h("span", { class: "ap-ic" }, icon("history")),
-            h(
-              "div",
-              { class: "min0 grow" },
-              h("p", { class: "ap-t", text: `${x.resume_kind === "tailored" ? "Tailored resume" : "Main resume"} · ${x.ats && x.ats !== "Unknown" ? x.ats : x.site || "this site"}` }),
-              h("p", { class: "ap-s" }, `${x.submitted_at ? `Submitted ${fmtWhen(x.submitted_at)}` : `Filled ${fmtWhen(x.filled_at)} · not submitted`} · `, h("a", { href: `${state.baseUrl}/api/jobs/${j.id}/applications/${x.id}/file`, target: "_blank", rel: "noopener noreferrer", text: "PDF" }), x.has_cover_letter ? " · " : null, x.has_cover_letter ? h("a", { href: `${state.baseUrl}/api/jobs/${j.id}/applications/${x.id}/cover-letter`, target: "_blank", rel: "noopener noreferrer", text: "cover letter" }) : null),
-            ),
-          ),
-        ),
-      ),
-    );
-  };
-  showHistory();
-  if (a.history === undefined) {
-    a.history = null;
-    api(`/api/jobs/${j.id}/applications`)
-      .then((rows) => (a.history = rows))
-      .catch(() => (a.history = []))
-      .finally(() => { if (state.apply === a && hist.isConnected) showHistory(); });
-  }
-
-  // ---- After filling: how much is done, what still needs the user, then Submit on the page.
-  if (s) {
-    const open = s.questions.filter((q) => openQuestion(q) && !s.forYou.has(q.key));
-    const choice = s.questions.filter((q) => !openQuestion(q) || s.forYou.has(q.key));
-    const uploadFailed = !s.attached && s.resumeUpload;
-    const done = s.filled.length + s.fromMemory + s.byAi + (s.attached ? 1 : 0) + (s.coverAttached ? 1 : 0);
-    const needList = [...open.map((q) => q.question), ...choice.map((q) => q.question), ...s.missing];
-    const need = needList.length + (uploadFailed ? 1 : 0);
-    const total = done + need;
-    const pct = total ? Math.round((100 * done) / total) : 100;
-
-    const aiErr = h("div");
-    let aiBtn = null;
-    if (open.length) {
-      const n = Math.min(open.length, AI_BATCH);
-      const coinsNeeded = (state.me?.coin_rates?.form_answer ?? 1) * n;
-      aiBtn = h("button", { class: "ap-btn p", type: "button", title: coinsNeeded && rateOf("form_answer") ? `Uses ${coinsNeeded} spark${coinsNeeded === 1 ? "" : "s"}` : "" }, `Write ${n} answer${n === 1 ? "" : "s"} with AI`);
-      aiBtn.addEventListener("click", () => act(aiBtn, "Writing…", async () => { await answerWithAI(s); renderJob(); }, aiErr, ["Reading the questions", "Matching your resume to the job", "Writing your answers"]));
-    }
-
-    const row = (tone, text, src, href) =>
-      h(
-        href ? "a" : "div",
-        href ? { class: "ap-done", href, target: "_blank", rel: "noopener noreferrer" } : { class: "ap-done" },
-        h("span", { class: `ap-dt ${tone}` }, tone === "ok" ? icon("check") : tone === "warn" ? "!" : "–"),
-        h("span", { class: "min0 grow", text }),
-        src ? h("span", { class: "ap-src", text: src }) : null,
-      );
-    const doneRows = [
-      s.filled.length ? row("ok", `${s.filled.length} detail${s.filled.length === 1 ? "" : "s"}`, "Your details") : null,
-      s.fromMemory ? row("ok", `${s.fromMemory} answer${s.fromMemory === 1 ? "" : "s"} from before`, "Saved") : null,
-      s.byAi ? row("warn", `${s.byAi} written by AI · read ${s.byAi === 1 ? "it" : "them"}`, "AI") : null,
-      s.alreadyFilled ? row("ok", `${s.alreadyFilled} already answered, left as is`, "On the page") : null,
-      s.attached ? row("ok", "Resume attached", s.resume.kind === "tailored" ? "Tailored PDF ↗" : "Main PDF ↗", `${state.baseUrl}/api/jobs/${j.id}/applications/${s.appId}/file`) : uploadFailed ? row("warn", "Upload the resume yourself", "PDF ↗", `${state.baseUrl}/api/jobs/${j.id}/applications/${s.appId}/file`) : null,
-      s.coverLetter && s.coverAttached ? row("ok", "Cover letter added", "PDF ↗", `${state.baseUrl}/api/jobs/${j.id}/applications/${s.appId}/cover-letter`) : null,
-      s.sensitive ? row("", `${s.sensitive} personal question${s.sensitive === 1 ? "" : "s"}: left for you`, "Personal") : null,
-    ].filter(Boolean);
-
-    return [
-      h(
-        "section",
-        { class: "ap-res" },
-        h("div", { class: "ap-ring", style: `--p:${pct}%`, "aria-hidden": "true" }, h("span", { text: `${done}/${total}` })),
-        h("div", { class: "min0" }, h("p", { class: "ap-h", text: `Filled ${done} of ${total}` }), h("p", { class: "ap-d", text: need ? `${need} need${need === 1 ? "s" : ""} you before you submit` : "Everything has an answer" })),
-      ),
-      need
-        ? h(
-            "section",
-            { class: "ap-need" },
-            h("p", { class: "ap-t", text: `${need} need${need === 1 ? "s" : ""} you` }),
-            h("ul", null, ...needList.slice(0, 8).map((t) => h("li", { text: t })), uploadFailed ? h("li", { text: "Upload your resume PDF" }) : null),
-            aiBtn,
-            open.length ? h("p", { class: "ap-note", text: "Salary, visa and dates stay for you to answer." }) : null,
-            aiErr,
-          )
-        : null,
-      doneRows.length ? lab("Done for you") : null,
-      doneRows.length ? h("div", { class: "ap-list" }, ...doneRows) : null,
-      h("div", { class: "ap-submit" }, icon("mouse-pointer-click"), h("div", null, h("b", { text: "Read it, then press Submit on the page." }), h("span", { text: "We mark the job applied when the page confirms it. On forms with steps, each new step is filled as it opens." }))),
-      h("div", { class: "ap-two" }, checkBox(s), fillBtn),
-      err,
-      hist,
-    ].filter(Boolean);
-  }
-
-  // ---- Before filling: the form on the page (looking / found), then what goes in.
-  const heroBox = h("section", { class: "ap-hero" });
-  const showScan = () => {
-    const sc = a.scan;
-    if (sc === undefined || sc === null) {
-      return heroBox.replaceChildren(h("div", { class: "ap-pulse" }, icon("search")), h("p", { class: "ap-h", text: "Looking for a form…" }), h("p", { class: "ap-d", text: "Checking this page for the application form." }));
-    }
-    if (!sc.found) {
-      const onLinkedIn = /linkedin\.com/.test(state.page?.tabUrl || "");
-      return heroBox.replaceChildren(
-        h("div", { class: "ap-pulse" }, icon("search")),
-        h("p", { class: "ap-h", text: onLinkedIn ? "Press Easy Apply" : "Open the application form" }),
-        h("p", { class: "ap-d", text: onLinkedIn ? "We spot the form as soon as it opens." : "Go to the job's apply page. We spot the form by ourselves and keep looking while this is open." }),
-        safeUrl(j.url) && !onLinkedIn ? link(j.url, "Open job post ↗", "ap-btn p") : null,
-        !onLinkedIn ? h("p", { class: "ap-note", text: "On LinkedIn, press Easy Apply" }) : null,
-      );
-    }
-    heroBox.replaceChildren(
-      h("div", { class: "ap-pulse ok" }, icon("check")),
-      h("p", { class: "ap-h", text: "Form found on this page" }),
-      h(
-        "div",
-        { class: "ap-facts" },
-        h("span", { text: `${sc.fields} detail${sc.fields === 1 ? "" : "s"}` }),
-        sc.questions ? h("span", { text: `${sc.questions} question${sc.questions === 1 ? "" : "s"}` }) : null,
-        sc.resumeUpload ? h("span", { text: "Resume upload" }) : null,
-      ),
-      fillBtn,
-      h("p", { class: "ap-note", text: "We fill and attach. You read it and press Submit." }),
-      err,
-    );
-  };
-  showScan();
-  const rescan = () => {
-    a.scan = a.scan || null;
-    scanForm().then((sc) => {
-      if (state.apply !== a) return;
-      a.scan = sc;
-      if (heroBox.isConnected) showScan();
-      if (!sc.found && heroBox.isConnected && state.tab === "apply") setTimeout(() => heroBox.isConnected && document.visibilityState === "visible" && rescan(), 2500);
-    });
-  };
-  if (a.scan === undefined) rescan();
-  else if (a.scan && !a.scan.found) setTimeout(() => heroBox.isConnected && rescan(), 2500);
-
-  const goCover = () => {
-    state.tab = "outreach";
-    state.openAcc.outreach = "acc-cover";
+  const pick = applyChoice(j, a);
+  // Same form, same resume, not sent yet: fill again in the same application (no second record).
+  if (s && !s.submitted && s.resume.kind === pick.resume && !!s.coverLetter === pick.cover) {
+    await fillPass(s);
     renderJob();
+    toast("Filled again. Check it, then press Submit on the page.");
+    return;
+  }
+  const res = await api(`/api/jobs/${j.id}/apply/fill`, { method: "POST", body: { resume: pick.resume, page_url: state.page?.tabUrl || "", cover_letter: pick.cover } });
+  if (!isOpenJob(j.id)) return; // the user went to another job meanwhile: its form gets nothing of this one
+  const file = { name: res.resume.file_name, b64: res.resume.pdf_base64 };
+  const before = s && !s.submitted ? s : null;
+  const session = {
+    appId: res.application_id,
+    jobId: j.id,
+    resume: res.resume,
+    coverLetter: res.cover_letter,
+    payload: {
+      profile: res.profile,
+      file,
+      coverLetter: res.cover_letter ? { name: res.cover_letter.file_name, b64: res.cover_letter.pdf_base64, text: res.cover_letter.text } : null,
+      history: res.history || null,
+      jobLocation: res.location || "",
+      appId: res.application_id,
+      jobId: j.id,
+    },
+    filled: [],
+    // Many forms take the file box away once they have the file: then the first resume is still the one in there.
+    attached: !!before?.attached && sameFile(before.payload.file, file),
+    oldResume: before?.attached && !sameFile(before.payload.file, file) ? before.resume.kind : before?.oldResume || "",
+    resumeUpload: false,
+    coverAttached: !!before?.coverAttached && !!res.cover_letter,
+    coverUpload: false,
+    follow: before?.follow,
+    pageUrl: before?.pageUrl,
+    fromMemory: 0,
+    byAi: 0,
+    questions: [],
+    forYou: new Set(),
+    missing: [],
+    alreadyFilled: 0,
+    sensitive: 0,
+    submitted: false,
   };
-  const setRow = (ic, title, sub, end) => h("div", { class: "ap-row" }, h("span", { class: "ap-ic" }, icon(ic)), h("div", { class: "min0 grow" }, h("p", { class: "ap-t", text: title }), sub ? h("p", { class: "ap-s", text: sub }) : null), end);
-  const p = a.profile;
-  const missing = p ? p.missing || [] : [];
-  const labels = p ? p.fields || {} : {};
-  const detailsBtn = (label, cls) =>
-    EXTENSION_ONLY
-      ? h("button", { type: "button", class: cls, text: label, onclick: () => setView("settings") })
-      : link(`${state.baseUrl}/settings#apply`, label, cls);
-  const detailsEnd =
-    p === undefined ? h("span", { class: "ap-s", text: "Checking…" })
-      : p === null ? h("button", { type: "button", class: "ap-act", onclick: () => { a.profile = undefined; renderJob(); } }, "Try again")
-        : !p.saved ? detailsBtn(EXTENSION_ONLY ? "Set up" : "Set up ↗", "ap-act warn")
-          : missing.length ? detailsBtn(EXTENSION_ONLY ? "Complete" : "Complete ↗", "ap-act warn")
-            : detailsBtn("✓ Ready", "ap-act ok");
-  const detailsSub =
-    p === null ? "Couldn't load your details"
-      : p && p.saved && missing.length ? `Missing: ${missing.map((k) => labels[k]?.label || k).join(", ")}`
-        : "Phone, city, notice period, CTC, links";
-
-  const goes = h(
-    "div",
-    { class: "ap-list" },
-    setRow(
-      "file-text",
-      "Resume",
-      a.resume === "tailored" ? "Tailored for this job" : j.tailored_resume ? "Your main resume" : "Your main resume · not tailored yet",
-      j.tailored_resume
-        ? h("button", { type: "button", class: "ap-act", onclick: () => { a.resume = a.resume === "tailored" ? "master" : "tailored"; renderJob(); } }, "Change")
-        : h("button", { type: "button", class: "ap-act", onclick: () => { state.tab = "resume"; renderJob(); } }, "Tailor"),
-    ),
-    setRow("user-round-check", "Your details", detailsSub, detailsEnd),
-    setRow(
-      "mail",
-      "Cover letter",
-      j.cover_letter ? "Only if the form asks" : "None for this job yet",
-      j.cover_letter ? toggle(!!a.cover, () => { a.cover = !a.cover; renderJob(); }, "Attach my cover letter") : h("button", { type: "button", class: "ap-act", onclick: goCover }, "Write"),
-    ),
-    p
-      ? setRow(
-          "history",
-          "Remember my answers",
-          "Reuse them on the next form",
-          toggle(!!p.remember_answers, () => {
-            p.remember_answers = !p.remember_answers;
-            api("/api/apply/remember", { method: "PUT", body: { on: p.remember_answers } }).catch(() => {});
-            renderJob();
-          }, "Remember my answers"),
-        )
-      : null,
-  );
-
-  return [heroBox, lab("What goes in"), goes, hist];
+  state.applySession = session;
+  await fillPass(session);
+  a.history = undefined;
+  renderJob();
+  const n = session.filled.length + session.fromMemory;
+  toast(n || session.attached ? "Form filled. Check it, then press Submit on the page." : "Nothing could be filled on this page");
 }
 
 /* ---- Outreach */
-function outreachTab() {
-  const j = state.job;
-  const company = j.company || "the company";
-  const ro = state.ro && state.ro.jobId === j.id ? state.ro : (state.ro = { jobId: j.id, mode: "note", showAll: false, notes: {}, emails: {} });
-  const lab = (text) => h("p", { class: "ap-lab", text });
-
-  // People: recruiters (people search) and people you know (alumni, ex-colleagues). Loaded once per job.
-  if ((state.people === undefined || state.warm === undefined) && !ro.loading) {
-    ro.loading = true;
-    Promise.all([
-      state.people === undefined ? api(`/api/jobs/${j.id}/people`).then((d) => (state.people = d)).catch(() => (state.people = null)) : null,
-      state.warm === undefined ? api(`/api/jobs/${j.id}/warm`).then((d) => (state.warm = d)).catch(() => (state.warm = null)) : null,
-    ]).finally(() => {
-      ro.loading = false;
-      if (state.ro === ro && state.tab === "outreach") renderJob();
-    });
-  }
-  const pData = state.people;
-  const wData = state.warm;
-  const warmPeople = (wData?.groups || []).flatMap((g) => (g.people || []).map((p) => ({ ...p, tag: g.kind === "college" ? "Alumni" : "Ex-colleague", warm: true })));
-  const recPeople = pData?.result ? [...(pData.result.recruiters || []), ...(pData.result.managers || [])].map((p) => ({ ...p, tag: "Recruiter", warm: false })) : [];
-  const people = [...warmPeople, ...recPeople];
-  const keyOf = (p) => p.url || p.name || "";
-  const needPeopleSearch = !pData?.result && !!pData?.configured;
-  const needWarmSearch = (wData?.groups || []).some((g) => g.people === null) && !!wData?.configured;
-  const findErr = h("div");
-  const findRecruiters = (btn) => act(btn, "", async () => { state.people = await api(`/api/jobs/${j.id}/people`, { method: "POST" }); renderJob(); }, findErr);
-  const findWarm = (btn) => act(btn, "", async () => { state.warm = await api(`/api/jobs/${j.id}/warm`, { method: "POST" }); renderJob(); }, findErr);
-
-  const nodes = [];
-  const loading = ro.loading && (state.people === undefined || state.warm === undefined);
-
-  if (loading) {
-    nodes.push(h("section", { class: "ap-hero" }, h("div", { class: "ap-pulse" }, icon("users")), h("p", { class: "ap-h", text: "Looking for people…" }), h("p", { class: "ap-d", text: `Recruiters and people you know at ${company}.` })));
-  } else if (!people.length) {
-    // Nobody yet: two ways to find people, or search LinkedIn yourself.
-    const recBtn = needPeopleSearch ? h("button", { type: "button", class: "ap-btn p" }, `Find recruiters${cost("people")}`) : null;
-    if (recBtn) recBtn.addEventListener("click", () => findRecruiters(recBtn));
-    const warmBtn = needWarmSearch ? h("button", { type: "button", class: `ap-btn ${recBtn ? "g" : "p"}` }, `Find people you know${cost("warm")}`) : null;
-    if (warmBtn) warmBtn.addEventListener("click", () => findWarm(warmBtn));
-    nodes.push(
-      h(
-        "section",
-        { class: "ap-hero" },
-        h("div", { class: "ap-pulse still" }, icon("users")),
-        h("p", { class: "ap-h", text: "Find who to message" }),
-        h("p", { class: "ap-d", text: `A short message to the recruiter or someone you know at ${company} gets you seen before the pile.` }),
-        recBtn || warmBtn ? h("div", { class: "ro-find" }, recBtn, warmBtn, warmBtn ? h("p", { class: "ap-note", style: "margin-top:0", text: "People you know: alumni and ex-colleagues" }) : null) : null,
-        h("div", { class: "ro-links" },
-          link(linkedinSearch(company, "recruiter"), "Recruiters on LinkedIn ↗", "ro-alt"),
-          link(linkedinSearch(company, teamWords(j.title)), "People in this team ↗", "ro-alt")),
-        h("button", { type: "button", class: "ro-alt", onclick: () => openMessageSheet(null) }, "Or just write the message"),
-        findErr,
-      ),
-    );
-  } else {
-    // One card per person, everything about them in it: who they are, their LinkedIn (Connect), their work email
-    // (found on request, shown right there), and the note button, which opens the message sheet for them.
-    ro.emails = ro.emails || {};
-    ro.notes = ro.notes || {};
-    const visible = ro.showAll ? people : people.slice(0, 4);
-    const personCard = (p) => {
-      const ready = !!ro.notes[keyOf(p)];
-      const initials = (p.name || "?").split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase() || "?";
-      const profile = safeUrl(p.url);
-      const err = h("div");
-      const em = p.url ? ro.emails[p.url] : null;
-      let emailBtn = null;
-      let emailBar = null;
-      if (em && em.email) {
-        emailBar = h(
-          "button",
-          { type: "button", class: "ro-chip ok ro-email-bar", title: "Copy email", onclick: () => copy(em.email, "Email copied") },
-          icon("mail"),
-          h("span", { class: "ellipsis grow", text: em.email }),
-          icon("copy"),
-        );
-      } else if (em && em.status === "none") {
-        emailBar = h("span", { class: "ro-chip off ro-email-bar", title: "No verified email found. Nothing was charged." }, icon("mail"), "No email found");
-      }
-      // The mail button always opens the email sheet (user, 2026-12-22): To / Subject / Message to write or edit,
-      // copy, send. With the email finder set up (Hunter key) and no lookup yet for a recruiter, it looks up their
-      // verified address first (charged only if found), then opens the sheet with it in To.
-      const lookup = !em && !p.warm && p.url && pData?.email_finder;
-      const mailTitle = lookup ? `Find email and write${costTip("email_find") ? ` · ${costTip("email_find")}, only if found` : ""}` : "Write an email";
-      emailBtn = h("button", { type: "button", class: "ro-ic-act", title: mailTitle, "aria-label": mailTitle }, icon("mail"));
-      emailBtn.addEventListener("click", () => {
-        const openIt = () => { ro.mode = "email"; openMessageSheet(p); };
-        if (!lookup) return openIt();
-        act(emailBtn, "", async () => {
-          const r = await api(`/api/jobs/${j.id}/people/email`, { method: "POST", body: { url: p.url } });
-          ro.emails[p.url] = r;
-          if (r.charged) refreshCoins();
-          toast(r.email ? "Email found" : "No verified email. Type it in if you know it.");
-          openIt();
-          renderJob();
-        }, err);
-      });
-      return h(
-        "div",
-        { class: "ro-pc" },
-        h(
-          "div",
-          { class: "ro-pc-top" },
-          h("span", { class: `ro-av${p.warm ? " w" : ""}`, text: initials }),
-          h(
-            "div",
-            { class: "min0 grow" },
-            h("p", { class: "ro-n" }, h("span", { class: "ellipsis", text: p.name || "LinkedIn member" }), h("span", { class: `ro-tag${p.warm ? " w" : ""}`, text: p.tag })),
-            p.headline ? h("p", { class: "ro-hl", text: p.headline }) : null,
-          ),
-          h(
-            "div",
-            { class: "ro-pc-acts" },
-            profile
-              ? h("a", { class: "ro-ic-act li", href: profile, target: "_blank", rel: "noopener noreferrer", title: "Connect on LinkedIn", "aria-label": "Connect on LinkedIn" }, icon("linkedin"))
-              : null,
-            emailBtn,
-            h(
-              "button",
-              {
-                type: "button",
-                class: `ro-ic-act${ready ? " ok" : ""}`,
-                title: ready ? "Note ready: open it" : "Write a note",
-                "aria-label": ready ? "Note ready: open it" : "Write a note",
-                onclick: () => { ro.mode = "note"; openMessageSheet(p); },
-              },
-              icon(ready ? "check" : "square-pen"),
-            ),
-          ),
-        ),
-        emailBar ? h("div", { class: "ro-pc-sub" }, emailBar) : null,
-        err,
-      );
-    };
-    const more = [];
-    if (people.length > 4) more.push(h("button", { type: "button", class: "ro-more", onclick: () => { ro.showAll = !ro.showAll; renderJob(); } }, ro.showAll ? "Show fewer" : `Show ${people.length - 4} more`));
-    if (needWarmSearch) {
-      const b = h("button", { type: "button", class: "ro-more" }, icon("users"), `Find people you know${cost("warm")}`);
-      b.addEventListener("click", () => findWarm(b));
-      more.push(b);
-    }
-    if (needPeopleSearch) {
-      const b = h("button", { type: "button", class: "ro-more" }, icon("search"), `Find recruiters${cost("people")}`);
-      b.addEventListener("click", () => findRecruiters(b));
-      more.push(b);
-    }
-    nodes.push(
-      h("div", { class: "ro-head" }, lab(`People at ${company}`), h("span", { class: "ro-count", text: `${people.length}` })),
-      h("div", { class: "ro-people" }, ...visible.map(personCard), ...more),
-      h("div", { class: "ro-links" },
-        link(linkedinSearch(company, "recruiter"), "More recruiters ↗", "ro-alt"),
-        link(linkedinSearch(company, teamWords(j.title)), "People in this team ↗", "ro-alt")),
-      findErr,
-    );
-  }
-
-  // Cover letter: it goes with the application (Apply attaches it), so it sits apart.
-  const cover = j.cover_letter;
-  const coverErr = h("div");
-  let coverEnd;
-  if (cover) {
-    coverEnd = h(
-      "button",
-      {
-        type: "button",
-        class: "ro-cov-btn ok",
-        onclick: () => openExtSheet("Cover letter", (b) => b.append(docCard("cover_letter"))),
-      },
-      icon("eye"),
-      "View",
-    );
-  } else {
-    coverEnd = h(
-      "button",
-      { type: "button", class: "ro-cov-btn", title: costTip("cover_letter"), "aria-label": `Write cover letter${cost("cover_letter")}` },
-      icon("sparkles"),
-      h("span", { text: "Write" }),
-      null,
-    );
-    coverEnd.addEventListener("click", () =>
-      act(coverEnd, "", async () => {
-        const res = await api(`/api/jobs/${j.id}/cover-letter`, { method: "POST" });
-        if (!patchJob(j.id, { cover_letter: res.cover_letter })) return toast(`Cover letter ready for ${j.title}. It's saved in Jobs.`);
-        renderJob();
-        toast("Cover letter ready");
-      }, coverErr),
-    );
-  }
-  const coverSnippet = typeof cover === "string" && cover.trim()
-    ? h("p", { class: "ro-cov-prev", text: cover.replace(/\s+/g, " ").trim().slice(0, 115) + (cover.length > 115 ? "…" : "") })
-    : null;
-  nodes.push(
-    lab("For the application"),
-    h(
-      "div",
-      { class: `ro-cov${cover ? " ready" : ""}` },
-      h(
-        "div",
-        { class: "ro-cov-top" },
-        h("span", { class: "ro-cov-ic", "aria-hidden": "true" }, icon(cover ? "circle-check" : "file-text")),
-        h(
-          "div",
-          { class: "min0 grow" },
-          h(
-            "p",
-            { class: "ro-cov-t" },
-            h("span", { text: "Cover letter" }),
-            cover ? h("span", { class: "step-done-pill", text: "Ready" }) : null,
-          ),
-          h("p", { class: "ap-s", text: "Attached in Apply when the form asks" }),
-        ),
-        coverEnd,
-      ),
-      coverSnippet,
-    ),
-    coverErr,
-  );
-  return nodes;
+const freshRo = (jobId) => ({ jobId, mode: "", notes: {}, emails: {} });
+/* Everyone we know at this company: people the user knows first, then recruiters and managers, the likeliest to answer first (getready.js). */
+function peopleOf(people, warm) {
+  const res = people?.result;
+  const tagged = (list, tag) => (list || []).map((p) => ({ ...p, tag, warm: false }));
+  return [
+    ...(warm?.groups || []).flatMap((g) => (g.people || []).map((p) => ({ ...p, tag: g.kind === "college" ? "Alumni" : "Ex-colleague", warm: true }))),
+    ...(res ? [...tagged(res.recruiters, "Recruiter"), ...tagged(res.managers, "Manager")].sort(byLevel) : []),
+  ];
 }
 
 /* Free "people in this team" search: the job title without level words, so "Senior React Developer (Remote)"
@@ -9893,211 +8861,9 @@ function teamWords(title) {
 /* Reach: the message for one person (or anyone at the company when person is null) in a sheet over the page
    (user, 2026-12-19): only that person and that message, nothing else beside it. LinkedIn note or email; the sheet
    redraws itself as the user writes or switches. A note written once opens again as it was (no new charge). */
-const pDataFinder = () => !!state.people?.email_finder;
-
-function openMessageSheet(person) {
-  const j = state.job;
-  const ro = state.ro;
-  if (!j || !ro) return;
-  ro.notes = ro.notes || {};
-  ro.emails = ro.emails || {};
-  const company = j.company || "the company";
-  const pkey = person ? person.url || person.name || "" : "";
-  const first = person && person.name ? person.name.split(" ")[0] : "";
-  if (!ro.notes[pkey] && state.note && (state.note.person ? state.note.person.url || state.note.person.name || "" : "") === pkey) ro.notes[pkey] = state.note.text;
-  openExtSheet(first ? `Message to ${first}` : `Message to someone at ${company}`, (box) => {
-    const draw = () => {
-      if (!box.isConnected || !state.job || state.job.id !== j.id) return;
-      const mode = ro.mode === "email" ? "email" : "note";
-      const err = h("div");
-      const text = ro.notes[pkey] || "";
-      const email = state.job.hr_email;
-      const toAddr = person && person.url ? (ro.emails[person.url] && ro.emails[person.url].email) || "" : "";
-      const prof = person ? safeUrl(person.url) : null;
-      const parts = [];
-      if (person) {
-        const initials = (person.name || "?").split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase() || "?";
-        parts.push(h("div", { class: "ro-who" },
-          h("span", { class: `ro-av${person.warm ? " w" : ""}`, text: initials }),
-          h("div", { class: "min0 grow" },
-            h("p", { class: "ro-n" }, h("span", { class: "ellipsis", text: person.name || "LinkedIn member" }), h("span", { class: `ro-tag${person.warm ? " w" : ""}`, text: person.tag })),
-            toAddr ? h("p", { class: "ro-addr", text: toAddr }) : person.headline ? h("p", { class: "ro-hl ellipsis", text: person.headline }) : null),
-          prof ? h("a", { class: "ro-chip li", href: prof, target: "_blank", rel: "noopener noreferrer" }, icon("linkedin"), "Profile", icon("arrow-up-right")) : null));
-      }
-      parts.push(h("div", { class: "fr-seg ro-seg", role: "tablist", "aria-label": "Message type" },
-        ...[["note", "LinkedIn note"], ["email", "Email"]].map(([k, label]) =>
-          h("button", { type: "button", role: "tab", class: mode === k ? "on" : "", "aria-selected": mode === k ? "true" : "false", onclick: () => { ro.mode = k; draw(); } }, label))));
-
-      const writeNoteNow = (btn) =>
-        act(btn, "Writing…", async () => {
-          const res = await api(`/api/jobs/${j.id}/linkedin-note`, { method: "POST", body: { name: person?.name || "", headline: person?.headline || "" } });
-          ro.notes[pkey] = res.note;
-          if (!isOpenJob(j.id)) return toast(`LinkedIn note ready for ${j.title}.`);
-          state.note = { text: res.note, person };
-          draw();
-          if (state.tab === "outreach") renderJob(); // the card's note button turns into "Note ready"
-          toast("Note ready");
-        }, err, ["Picking a shared connection angle", "Writing concise LinkedIn note"]);
-      const writeEmailNow = (btn) =>
-        act(btn, "Writing…", async () => {
-          const res = await api(`/api/jobs/${j.id}/email`, { method: "POST" });
-          if (!patchJob(j.id, { hr_email: res.hr_email })) return toast(`Email ready for ${j.title}. It's saved in Jobs.`);
-          draw();
-          toast("Email ready");
-        }, err, ["Reviewing role highlights", "Drafting subject & recruiter pitch", "Polishing message"]);
-
-      if (mode === "note" && text) {
-        // "Copy & open LinkedIn": the note goes to the clipboard and their profile opens; the user presses Connect →
-        // Add a note → paste. We never send the request ourselves (LinkedIn bans automated invites).
-        const re = h("button", { type: "button", class: "ro-ic-btn", title: "Write it again", "aria-label": "Write the note again" }, icon("refresh-cw"));
-        re.addEventListener("click", () => writeNoteNow(re));
-        parts.push(
-          h("div", { class: "ro-txt", text }),
-          h("div", { class: "ro-cnt" }, h("span", { class: text.length <= 300 ? "ok" : "bad", text: text.length <= 300 ? "✓ Fits a connection request" : "Too long for a connection request" }), h("span", { text: `${text.length} / 300` })),
-          h("div", { class: "ro-acts" },
-            prof
-              ? h("a", { class: "p li", href: prof, target: "_blank", rel: "noopener noreferrer", onclick: () => copy(text, "Note copied") }, icon("linkedin"), "Copy & open LinkedIn")
-              : h("button", { type: "button", class: "p", onclick: () => copy(text, "Note copied") }, icon("copy"), "Copy note"),
-            prof ? h("button", { type: "button", class: "ro-ic-btn", title: "Copy only", "aria-label": "Copy the note", onclick: () => copy(text, "Note copied") }, icon("copy")) : null,
-            re),
-          prof ? h("p", { class: "ro-how" }, "Then on LinkedIn: ", h("b", { text: "Connect" }), " → ", h("b", { text: "Add a note" }), " → ", h("b", { text: "Ctrl+V" }), " → ", h("b", { text: "Send" })) : null,
-        );
-      } else if (mode === "note") {
-        const w = h("button", { type: "button", class: "pri-btn full lg" }, icon("sparkles"), `Write the note${cost("linkedin_note")}`);
-        w.addEventListener("click", () => writeNoteNow(w));
-        parts.push(h("p", { class: "ro-d", text: "A short note for the connection request (under 300 characters), written from your resume for this job." }), w);
-      } else {
-        // Email: the user can write it themselves or let the AI draft it, edit everything, copy the address or the
-        // message, and send with Gmail/Outlook/their app. What they type is kept per person while the job is open.
-        ro.drafts = ro.drafts || {};
-        const d = ro.drafts[pkey] || (ro.drafts[pkey] = {});
-        if (d.to == null || (!d.to && toAddr)) d.to = toAddr;
-        if (email && !d.aiSeen) { d.subject = email.subject || ""; d.body = email.body || ""; d.aiSeen = email.body; }
-        if (email && d.aiSeen !== email.body) { d.subject = email.subject || ""; d.body = email.body || ""; d.aiSeen = email.body; }
-        const toIn = h("input", { type: "email", class: "ro-in", placeholder: "name@company.com", value: d.to || "", autocomplete: "off", "aria-label": "To" });
-        const subIn = h("input", { type: "text", class: "ro-in", placeholder: `About the ${j.title || "role"} role`, value: d.subject || "", maxlength: "200", "aria-label": "Subject" });
-        const bodyIn = h("textarea", { class: "ro-in ro-body", rows: "9", placeholder: `Hi ${first || "there"},\n\n…`, "aria-label": "Message" });
-        bodyIn.value = d.body || "";
-        toIn.addEventListener("input", () => { d.to = toIn.value.trim(); });
-        subIn.addEventListener("input", () => { d.subject = subIn.value; });
-        bodyIn.addEventListener("input", () => { d.body = bodyIn.value; });
-        const copyTo = h("button", { type: "button", class: "ro-ic-btn", title: "Copy email address", "aria-label": "Copy email address",
-          onclick: () => (toIn.value.trim() ? copy(toIn.value.trim(), "Email address copied") : toast("Type their email first")) }, icon("copy"));
-        const ai = h("button", { type: "button", class: "sec-btn sm ro-ai" }, icon("sparkles"), email ? "Write again" : "Write it for me");
-        ai.title = `Drafted from your resume for this job${costTip("email") ? ` · ${costTip("email")}` : ""}`;
-        ai.addEventListener("click", () => writeEmailNow(ai));
-        parts.push(
-          h("label", { class: "ro-f" }, h("span", { text: "To" }), h("div", { class: "ro-torow" }, toIn, copyTo)),
-          !toAddr && person && !person.warm && !pDataFinder() ? h("p", { class: "ro-how", text: "Their email isn't known. Type it if you have it, or copy the message and send it on LinkedIn." }) : null,
-          h("label", { class: "ro-f" }, h("span", { text: "Subject" }), subIn),
-          h("label", { class: "ro-f" }, h("span", { class: "row between" }, h("span", { text: "Message" }), ai), bodyIn),
-          h("div", { class: "ro-acts" },
-            mailButton("p", first && d.to ? `Send to ${first} ↗` : "Send ↗", () => subIn.value, () => bodyIn.value, () => toIn.value.trim()),
-            h("button", { type: "button", class: "ro-ic-btn", title: "Copy the message", "aria-label": "Copy the message",
-              onclick: () => (bodyIn.value.trim() ? copy(`${subIn.value.trim() ? `Subject: ${subIn.value.trim()}\n\n` : ""}${bodyIn.value}`, "Message copied") : toast("Write the message first")) }, icon("copy"))),
-        );
-      }
-      box.replaceChildren(h("div", { class: "ro-sheet" }, ...parts.filter(Boolean), err));
-    };
-    draw();
-  });
-}
 
 function linkedinSearch(company, words) {
   return `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(`${words} ${company}`)}`;
-}
-
-const DOCS = {
-  hr_email: { title: "Email to the recruiter", path: "email", key: "hr_email", button: "Write recruiter email", busy: "Writing…", coin: "email" },
-  cover_letter: { title: "Cover letter", path: "cover-letter", key: "cover_letter", button: "Write cover letter", busy: "Writing…", coin: "cover_letter" },
-};
-
-function docCard(kind) {
-  const cfg = DOCS[kind];
-  const j = state.job;
-  const box = h("div", { class: "stack" });
-  const err = h("div");
-  const value = j[cfg.key];
-  const gen = h("button", { class: value ? "sec-btn sm" : "sec-btn full", type: "button" }, (value ? "Rewrite" : cfg.button) + cost(cfg.coin));
-  gen.addEventListener("click", () =>
-    act(gen, cfg.busy, async () => {
-      const res = await api(`/api/jobs/${j.id}/${cfg.path}`, { method: "POST" });
-      if (!patchJob(j.id, { [cfg.key]: res[cfg.key] })) return toast(`${cfg.title} ready for ${j.title}. It's saved in Jobs.`);
-      renderJob();
-      toast(`${cfg.title} ready`);
-    }, err, kind === "hr_email"
-      ? ["Reviewing role highlights", "Drafting subject & recruiter pitch", "Polishing message"]
-      : ["Selecting relevant projects", "Writing tailored cover letter", "Polishing tone"]),
-  );
-  if (!value) {
-    box.append(h("p", { class: "small muted", text: kind === "hr_email" ? "A short email to the recruiter or hiring manager about this role, from your resume." : "A cover letter for this job, from your resume." }));
-    box.append(gen, err);
-    return box;
-  }
-  if (kind === "hr_email") {
-    const text = `Subject: ${value.subject}\n\n${value.body}`;
-    box.append(
-      h("div", { class: "doc" }, h("b", { text: value.subject }), "\n\n", value.body),
-      h(
-        "div",
-        { class: "row wrap" },
-        h("button", { class: "pri-btn sm", type: "button", onclick: () => copy(text, "Email copied") }, "Copy"),
-        mailButton("btn sec-btn sm", "Open in email app", value.subject, value.body),
-        gen,
-      ),
-      err,
-    );
-  } else {
-    box.append(
-      h("div", { class: "doc", text: value }),
-      h("div", { class: "row wrap" }, h("button", { class: "pri-btn sm", type: "button", onclick: () => copy(value, "Cover letter copied") }, "Copy"), link(`${state.baseUrl}/jobs/${j.id}?tab=cover`, "Edit"), gen),
-      err,
-    );
-  }
-  return box;
-}
-
-function noteCard() {
-  const box = h("div", { class: "stack", id: "note-card" });
-  fillNoteCard(box);
-  return box;
-}
-
-function fillNoteCard(box) {
-  const n = state.note;
-  const err = h("div");
-  const gen = h("button", { class: n ? "sec-btn sm" : "sec-btn full", type: "button" }, (n ? "Rewrite" : "Write LinkedIn connection note") + cost("linkedin_note"));
-  gen.addEventListener("click", () => writeNote(gen, n?.person || null, err));
-  const parts = n?.person?.name ? [h("p", { class: "small", style: "font-weight:600", text: `To ${n.person.name}` })] : [];
-  if (n) {
-    parts.push(
-      h("div", { class: "doc", text: n.text }),
-      h("p", { class: "small muted", text: `${n.text.length}/300 characters` }),
-      h("div", { class: "row wrap" }, h("button", { class: "pri-btn sm", type: "button", onclick: () => copy(n.text, "Note copied") }, "Copy"), n.person ? link(n.person.url, "Open profile") : null, gen),
-    );
-  } else {
-    parts.push(h("p", { class: "small muted", text: "A short note (under 300 characters) for a connection request. Or tap \"Write note\" next to a recruiter to address it to them." }), gen);
-  }
-  parts.push(err);
-  box.replaceChildren(...parts.filter(Boolean));
-}
-
-function writeNote(button, person, errorSpot) {
-  const j = state.job;
-  act(button, "Writing…", async () => {
-    const res = await api(`/api/jobs/${j.id}/linkedin-note`, { method: "POST", body: { name: person?.name || "", headline: person?.headline || "" } });
-    state.note = { text: res.note, person };
-    const card = $("note-card");
-    if (card) {
-      fillNoteCard(card);
-    } else if (state.tab === "outreach") {
-      renderJob();
-    }
-    toast("Note ready");
-  }, errorSpot, [
-    "Picking a shared connection angle",
-    "Writing concise LinkedIn note",
-  ]);
 }
 
 /* ---- Interview */
@@ -10256,45 +9022,37 @@ function interviewTab() {
 }
 
 /* ------------------------------------------------------------------ follow the browser */
-/* ---- Side menu: This tab · Daily jobs · Today · Jobs · Resume · Profile check · Search & answers · Me. New jobs
-   and Tracker sit under Jobs, so the item that holds the open place stays lit. On a wide enough panel the menu is a
-   slim strip down the left edge (applyRail); the user can hide it, and the ☰ button then opens it over the page. */
-const TAB_OF_VIEW = { tab: "tab", ready: "ready", daily: "daily", today: "today", new: "jobs", jobs: "jobs", resume: "resume", profile: "profile", settings: "settings", me: "me" };
-const PRIMARY_TABS = new Set(["tab", "ready", "daily", "jobs", "resume"]);
+/* ---- The four tabs at the bottom: Home | Tracker | Resume | Account (user, 2026-12-28). An open job has none: its page
+   is one task with one button, and the arrow on top leads back. */
+const TAB_OF_VIEW = { tab: "daily", daily: "daily", jobs: "jobs", resume: "resume" };
 const DAILY_SEEN_KEY = "applyalterDailySeen";
 
 function renderTabbar() {
   updateHeader();
   const bar = $("tabbar");
   if (!bar) return;
-  const on = !!(state.me && !GATE_STEPS.includes(state.me.next_step));
+  const on = !!(state.me && !gated(state.me) && (!(onJobPage() || ["connect", "follow", "mail", "update", "portals"].includes(state.view)) || state.tourStep != null));
   bar.classList.toggle("hidden", !on);
-  $("guide-btn")?.classList.toggle("hidden", !on);
   document.body.classList.toggle("has-tabbar", on);
-  if (!on) return;
-  // the daily list's count, fetched in the background now and then (never blocks the panel)
-  if (!state.dailyLoading && (!state.daily || Date.now() - state.daily.at > DAILY_TTL)) loadDaily().then(updateDailyBadge, () => {});
-  updateDailyBadge();
-  bar.classList.toggle("six", !!state.me.apply_ready);
-  bar.querySelector('[data-view="ready"]')?.classList.toggle("hidden", !state.me.apply_ready);
-  const here = TAB_OF_VIEW[state.view === "tab" && state.jobFrom ? state.jobFrom : state.view] || "tab"; // a job opened from a list keeps that list lit
-  const activeNav = PRIMARY_TABS.has(here) ? here : null;
+  const here = TAB_OF_VIEW[state.view] || "me";
   for (const b of bar.querySelectorAll("[data-view]")) {
-    if (b.dataset.view === activeNav) b.setAttribute("aria-current", "page");
+    if (b.dataset.view === here) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   }
-  const moreBtn = $("more-nav-btn");
-  if (moreBtn) {
-    if (!activeNav) moreBtn.setAttribute("aria-current", "page");
-    else moreBtn.removeAttribute("aria-current");
-  }
-  const due = state.today ? state.today.due.length : 0;
-  const setup = state.me.setup;
-  const resumeDue = !!(setup && !setup.resume);
-  const settingsDue = !!(setup && setup.resume && (!setup.target_role || !setup.apply_profile));
-  const giftDue = !!(state.me.daily_coins && state.me.daily_coins.available);
-  $("resume-dot")?.classList.toggle("hidden", !resumeDue);
-  $("more-dot")?.classList.toggle("hidden", !(due || settingsDue || giftDue));
+}
+
+/* A company's letter tile: always the same soft colour for the same name (redesign, user 2026-12-28). */
+function letterTile(name, cls = "") {
+  const s = String(name || "J").trim() || "J";
+  const tone = [...s].reduce((n, c) => n + c.codePointAt(0), 0) % 5;
+  return h("span", { class: `lt lt-${tone}${cls ? ` ${cls}` : ""}`, "aria-hidden": "true", text: s.charAt(0).toUpperCase() });
+}
+
+/* The balance as a small chip; a press opens the Sparks sheet. */
+function sparksChip(words = true) {
+  const n = state.me?.coins;
+  if (typeof n !== "number") return null;
+  return h("button", { type: "button", class: "sp-chip", title: "Your Sparks. They pay for AI work", onclick: openSparks }, icon("sparkles"), `${n.toLocaleString("en-IN")}${words ? " Sparks" : ""}`);
 }
 
 /* The header says where the user is: the open job, else the page or site on this tab, else the bottom tab's page. */
@@ -10311,62 +9069,71 @@ function headerInfo() {
   if (state.me.next_step === "verify_email") {
     return { ic: "mail", title: "Confirm your email", sub: state.me.email || "" };
   }
+  if (needsSetup()) return { ic: "list-checks", title: "Finish setting up", sub: "Once, for every application" };
   const pages = {
-    ready: { ic: "zap", title: "Auto apply", sub: "We prepare and fill, you press Submit" },
-    today: { ic: "clock", title: "Follow-ups", sub: "Applications waiting 7+ days" },
-    daily: { ic: "calendar-clock", title: "Daily jobs", sub: "New jobs found for you every day" },
-    new: { ic: "briefcase-business", title: "Tracker", sub: "New for you" },
-    jobs: { ic: "briefcase-business", title: "Tracker", sub: "Saved, applied & interviews" },
-    resume: { ic: "file-text", title: "Resume", sub: "Main & tailored versions" },
-    profile: { ic: "user-round-check", title: "Profile audit", sub: "LinkedIn & Naukri free check" },
-    settings: { ic: "settings", title: "Search & autofill", sub: "Roles, cities & form answers" },
-    me: { ic: "user", title: "Account & more", sub: state.me.email || "" },
+    daily: { title: "Home" },
+    jobs: { title: "Tracker" },
+    resume: { title: "Resume" },
+    profile: { title: "Profile check" },
+    settings: { title: "Search and autofill" },
+    me: { title: "Account" },
   };
-  if (pages[v]) return pages[v];
+  if (v === "connect") return { title: "Connect", back: true };
+  if (v === "follow") return { title: "Follow up", back: true };
+  if (v === "mail") return { title: "Mail the recruiter", back: true };
+  if (v === "update") return { title: "Update your profile" };
+  if (v === "portals") return { title: "Your job sites" };
+  if (pages[v]) return { ...pages[v], page: true };
   const j = state.job;
-  if (j) {
-    return {
-      letter: (j.company || j.title || "J").trim().charAt(0).toUpperCase(),
-      title: j.title || "Untitled job",
-      sub: [j.company, j.location].filter(Boolean).join(" · ") || "Saved job",
-    };
-  }
+  if (j) return { title: jobPart(), name: j.title || "Untitled job", back: true, job: j };
   const p = state.page;
-  const u = (p && p.tabUrl) || "";
-  let host = "";
-  try {
-    host = new URL(u).hostname.replace(/^www\./, "");
-  } catch {
-    /* not a web page */
-  }
-  const prof = profilePortal(u);
-  if (prof) return { ic: "user-round-check", title: `Your ${prof.name} profile`, sub: "Profile check" };
-  const portal = detectJobPortalSite(u);
-  // A job open on the page (also a job pane inside a search list) comes before "search".
-  if (p && looksLikeJob(p) && (p.title || p.company)) return { letter: (p.company || p.title || "J").trim().charAt(0).toUpperCase(), title: p.title || "Job on this page", sub: [p.company, p.location].filter(Boolean).join(" · ") };
-  if (isSearchResultsUrl(u)) return { ic: "search", title: `${portal ? portal.name : "Job"} search`, sub: host };
-  if (portal) return { ic: "globe", title: portal.name, sub: "Open a job post" };
-  if (host) return { ic: "globe", title: host, sub: "Not a job post" };
-  return { ic: "scan-text", title: "This tab", sub: "" };
+  const prof = p && profilePortal(p.tabUrl);
+  if (prof) return { title: `Your ${prof.name} profile`, back: true };
+  if (p && looksLikeJob(p)) return { title: "", name: p.title || "Job on this page", back: true, job: p };
+  return { ...pages.daily, page: true };
 }
 
 function updateHeader() {
   const t = $("header-title");
   if (!t) return;
   const info = headerInfo();
-  t.textContent = info.title;
-  t.title = info.title;
+  t.textContent = info.title || info.name || "";
+  const job = !info.title && info.job; // an open job: its name and company sit between the arrow and its stage (user, 2026-12-29: that bar was empty)
+  t.title = job ? t.textContent : "";
+  t.classList.toggle("big", !!info.page);
   const sub = $("header-sub");
   if (sub) {
-    sub.textContent = info.sub || "";
-    sub.classList.toggle("hidden", !info.sub);
+    sub.replaceChildren(...(job ? jpCompany(job).childNodes : [info.sub || ""]));
+    sub.classList.toggle("hidden", !sub.textContent);
   }
   const ic = $("top-ic");
   if (ic) {
-    ic.classList.toggle("letter", !!info.letter);
-    ic.replaceChildren(info.letter ? document.createTextNode(info.letter) : icon(info.ic || "scan-text"));
+    ic.classList.toggle("hidden", !info.ic);
+    ic.replaceChildren(...(info.ic ? [icon(info.ic)] : []));
   }
+  $("head-back")?.classList.toggle("hidden", !info.back || !state.me || gated(state.me));
+  document.body.classList.toggle("plain", !!state.me && !gated(state.me) && !state.verifyingPhone && (onHome() || ["connect", "follow", "mail", "update", "portals"].includes(state.view) || state.view === "jobs" || (onJobPage() && !(!state.job && profilePortal(state.page?.tabUrl)))));
+  document.body.classList.toggle("home", !!state.me && !gated(state.me) && !state.verifyingPhone && state.view !== "connect" && (onHome() || ["update", "portals"].includes(state.view))); // Home has no bar of its own (user, 2026-12-29)
   headerJobTools();
+  document.body.classList.toggle("jobtop", !!job);
+  headerHeight();
+}
+/* The bar grows with a job's name; the page under it starts where it ends. */
+function headerHeight() {
+  const top = document.querySelector(".top");
+  if (document.body.classList.contains("jobtop")) document.body.style.setProperty("--top-h", `${top.offsetHeight}px`);
+  else document.body.style.removeProperty("--top-h");
+}
+new ResizeObserver(headerHeight).observe(document.querySelector(".top"));
+
+/* The arrow on an open job (or profile): a part of the job goes back to the job, the job to where it was opened. */
+function headBack() {
+  if (state.view === "tab" && jobBack()) return;
+  if (state.view === "connect") return void leaveConnect(false);
+  if (state.view === "follow") return void followBack();
+  if (state.view === "mail") return void leaveMail(false);
+  const v = state.jobFrom;
+  setView(v && v !== "tab" ? v : "daily");
 }
 
 /* An open job's stage and ⋯ menu live in the header (user, 2026-12-19): seen and changed from every job page
@@ -10376,46 +9143,52 @@ let headerJobKey = "";
 function headerJobTools() {
   const slot = $("header-job");
   if (!slot) return;
-  if (state.verifyingPhone || (state.me && GATE_STEPS.includes(state.me.next_step))) {
+  if (state.verifyingPhone || (state.me && gated(state.me))) {
     headerJobKey = "";
     slot.replaceChildren();
     slot.classList.add("hidden");
     return;
   }
-  if (state.me && ["daily", "jobs", "resume", "today", "me"].includes(state.view)) {
-    const view = state.view;
-    const key = `view:${view}`;
-    if (headerJobKey !== key || !slot.childElementCount) {
-      headerJobKey = key;
-      const tip = {
-        daily: "Refresh daily jobs",
-        jobs: "Refresh tracked jobs",
-        resume: "Refresh resume",
-        today: "Refresh follow-ups",
-        me: "Refresh account",
-      }[view];
-      const onRefresh = () => {
-        if (view === "daily") renderDaily(true);
-        else if (view === "jobs") renderJobs(true);
-        else if (view === "resume") renderResume(true);
-        else if (view === "today") renderToday(true);
-        else Promise.all([refreshCoins(), loadTodayDue()]).then(() => { if (state.view === "me") renderMe(); });
-      };
-      slot.replaceChildren(
-        h("button", { class: "icon-btn", type: "button", title: tip, "aria-label": tip, onclick: onRefresh }, icon("refresh-cw")),
-      );
+  if (state.me && state.view === "jobs") {
+    if (headerJobKey !== "jobs" || !slot.childElementCount) {
+      headerJobKey = "jobs";
+      const find = h("button", { class: "icon-btn", type: "button", title: "Search your jobs", "aria-label": "Search your jobs" }, icon("search"));
+      find.addEventListener("click", () => {
+        state.trackSearch = !state.trackSearch;
+        if (!state.trackSearch) state.jobsQuery = "";
+        renderJobs().then(() => document.querySelector(".cl-search")?.focus());
+      });
+      slot.replaceChildren(find, h("a", { class: "icon-btn", href: safeUrl(`${state.baseUrl}/tracker`), target: "_blank", rel: "noopener noreferrer", title: "Add an application by hand, on the website", "aria-label": "Add an application by hand" }, icon("plus")));
     }
     slot.classList.remove("hidden");
     return;
   }
   const j = state.me && state.view === "tab" ? state.job : null;
   if (!j) {
+    const page = state.me && state.view === "tab" && onJobPage() && !profilePortal(state.page?.tabUrl) ? state.page : null;
+    headerJobKey = "";
+    if (page) {
+      if (state.jobEdit) slot.replaceChildren();
+      else {
+        const save = h("button", { type: "button", class: "stage s-new", title: "Save it for later, no AI" }, icon("bookmark"), h("span", { class: "stage-val", text: "Save" }));
+        save.addEventListener("click", () => saveJob(save, h("div"), false));
+        slot.replaceChildren(save, newJobMenu(() => save));
+      }
+      slot.classList.toggle("hidden", !!state.jobEdit);
+      return;
+    }
+    const chip = state.me && (state.view === "tab" || state.view === "daily") ? sparksChip(false) : null;
+    slot.replaceChildren(...(chip ? [chip] : []));
+    slot.classList.toggle("hidden", !chip);
+    return;
+  }
+  if (jobPart()) { // a part of the job: only its name and the way back
     headerJobKey = "";
     slot.replaceChildren();
     slot.classList.add("hidden");
     return;
   }
-  const key = `${j.id}|${j.status}|${j.applied_at || ""}|${state.descOpen ? 1 : 0}|${j.url || ""}|${j.tailored_resume ? 1 : 0}`;
+  const key = `${j.id}|${j.status}|${j.applied_at || ""}|${j.url || ""}|${j.tailored_resume ? 1 : 0}|${j.cover_letter ? 1 : 0}`;
   if (key === headerJobKey && slot.childElementCount) return;
   headerJobKey = key;
   slot.replaceChildren(statusPicker(), jobMoreMenu(j));
@@ -10429,7 +9202,7 @@ function jobMoreMenu(j) {
   const src = j.source && j.source !== "manual" ? j.source.charAt(0).toUpperCase() + j.source.slice(1) : "";
   return menuButton("More actions", [
     j.description
-      ? { icon: state.descOpen ? "eye-off" : "file-text", label: state.descOpen ? "Hide job description" : "Read job description", onclick: () => { state.descOpen = !state.descOpen; if (state.descOpen) state.tab = "match"; renderJob(); } }
+      ? { icon: "file-text", label: "Read job description", onclick: goJob("jd") }
       : null,
     j.url ? { icon: "arrow-up-right", label: src ? `Open on ${src}` : "Open job post", href: j.url } : null,
     !EXTENSION_ONLY ? { icon: "layout-dashboard", label: "Open in ApplyAlter", href: `${state.baseUrl}/jobs/${j.id}` } : null,
@@ -10448,6 +9221,8 @@ function jobMoreMenu(j) {
       ? { icon: "bookmark", label: "Remove from saved", onclick: () => setJobStatus(j, "new") }
       : !applied ? { icon: "bookmark", label: "Save for later", onclick: () => setJobStatus(j, "shortlisted") } : null,
     j.status !== "skipped" ? { icon: "thumbs-down", label: "Not for me", onclick: () => setJobStatus(j, "skipped") } : null,
+    "-",
+    { icon: "info", label: "Quick guide", onclick: openGuideSheet }, // an open job's header has no room for the "?"
   ]);
 }
 
@@ -10463,10 +9238,7 @@ function initialsOf(name) {
 function initTabbar() {
   const bar = $("tabbar");
   if (!bar) return;
-  $("guide-btn")?.addEventListener("click", () => {
-    if (state.tourStep != null) endTabTour({ stay: true });
-    openGuideSheet();
-  });
+  $("head-back")?.addEventListener("click", headBack);
   for (const b of bar.querySelectorAll("button[data-view]")) {
     b.addEventListener("click", () => {
       closeExtSheet();
@@ -10481,26 +9253,15 @@ function initTabbar() {
       setView(b.dataset.view);
     });
   }
-  $("more-nav-btn")?.addEventListener("click", () => {
-    closeExtSheet();
-    if (state.tourStep != null) {
-      const idx = TOUR_STEPS.findIndex((s) => s.view === "me");
-      if (idx >= 0) {
-        startTabTour(idx);
-        return;
-      }
-      endTabTour({ stay: true });
-    }
-    setView("me");
-  });
+
 }
 
 function setView(v) {
   clearVerifyPhone();
-  if (v === "new") v = "jobs"; // "New for you" (jobs our search found) is hidden in the panel for now
+  if (v === "new" || v === "today") v = "jobs"; // follow-ups are on top of the Tracker
   const prevView = state.view;
   if (v === "settings" && prevView !== "settings") {
-    state.settingsFrom = ["daily", "jobs", "resume", "today", "me"].includes(prevView) ? prevView : "me";
+    state.settingsFrom = prevView === "tab" ? "daily" : ["daily", "jobs", "resume", "me"].includes(prevView) ? prevView : "me";
   }
   // "This tab" again after looking at a job from a list: read the real browser tab.
   const reread = v === "tab" && (state.view !== "tab" || state.jobFrom) && (state.jobFrom || !state.page);
@@ -10508,7 +9269,6 @@ function setView(v) {
   if (v !== state.view && v === "resume") state.resumeInfo = null;
   if (v !== state.view && v === "settings") state.settingsData = null;
   state.view = v;
-  if (v === "new" || v === "jobs") state.jobsTab = v;
   if (v !== "tab") closeExtSheet();
   renderTabbar();
   scrollMainTop();
@@ -10517,6 +9277,8 @@ function setView(v) {
     detect();
   } else {
     render();
+    if (v === "daily") homeFirst();
+    if (["daily", "jobs"].includes(v)) askFollow();
     if (pageMoved) {
       // the browser tab changed while Jobs / Me was open: the usual page-change rules decide (re-read, or ask
       // first when work is open on the job shown)
@@ -10535,6 +9297,7 @@ async function openJobFromList(id, from) {
   try {
     await loadJob(id);
     renderJob();
+    askFollow();
   } catch (e) {
     state.jobFrom = null;
     showErrorModal(userMessage(e));
@@ -10542,21 +9305,9 @@ async function openJobFromList(id, from) {
   }
 }
 
-function followupText(m) {
-  if (!m) return "";
-  if (typeof m === "string") return m;
-  return [m.subject ? `Subject: ${m.subject}` : "", m.body || ""].filter(Boolean).join("\n\n");
-}
-
 function daysAgo(iso) {
   const d = Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
   return !iso || Number.isNaN(d) ? "" : d <= 0 ? "today" : d === 1 ? "yesterday" : `${d}d ago`;
-}
-
-function scorePill(score) {
-  if (typeof score !== "number") return h("span", { class: "pill", text: "Not scored" });
-  const s = Math.round(score);
-  return h("span", { class: s >= 75 ? "pill pill-good" : s >= 50 ? "pill pill-warn" : "pill", text: String(s) });
 }
 
 /* Follow-ups due (for the Today badge); quiet on failure. */
@@ -10594,42 +9345,8 @@ async function loadJobCounts(force) {
   }
 }
 
-/* The title row of a page: only the page's own buttons (every page is in the side menu, so no back arrow).
-   New jobs and Tracker share one "Jobs" page with a switch between them. */
-function viewHead(title, right) {
-  const inJobs = state.view === "new" || state.view === "jobs";
-  // The page's name is in the header now; this row only holds page-specific buttons.
-  const head =
-    right && !inJobs
-      ? h(
-          "div",
-          { class: "view-head" },
-          h("div", { class: "view-head-right" }, right),
-        )
-      : null;
-  if (!inJobs) return head;
-  const known = !!state.jobsAt;
-  const fresh = known ? state.savedJobs.filter((j) => j.status === "new").length : 0;
-  const tracked = known ? state.savedJobs.length - fresh : 0;
-  const seg = (v, label, n) =>
-    h(
-      "button",
-      { type: "button", role: "tab", class: `seg-btn${state.view === v ? " on" : ""}`, "aria-selected": state.view === v ? "true" : "false", onclick: () => state.view !== v && setView(v) },
-      label,
-      known ? h("span", { class: "seg-n", text: String(n) }) : null,
-    );
-  void seg; void fresh; void tracked; // the New / Tracking switch comes back with "New for you"
-  return null;
-}
-
 function viewError(e, retry) {
-  return h(
-    "section",
-    { class: "card center" },
-    h("p", { class: "big", text: "Couldn't load this" }),
-    h("p", { class: "muted small", text: userMessage(e) }),
-    h("button", { class: "pri-btn full", type: "button", onclick: retry }, "Try again"),
-  );
+  return bigMessage("cloud-off", "This didn't open", userMessage(e), h("button", { class: "jp-btn", type: "button", onclick: retry }, "Try again"));
 }
 
 /* ---- Daily jobs: the daily job search (backend scheduler.py) in the panel. The user picks the hour their list is
@@ -10637,7 +9354,6 @@ function viewError(e, retry) {
    email), and the latest list; a job opens in the panel like any saved job (openJobFromList). Same /api/daily as the
    website, so a change made here shows there too. */
 const DAILY_TTL = 5 * 60_000;
-const DAILY_SHOW = 8;
 
 function indiaDay(d = new Date()) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(d);
@@ -10672,49 +9388,24 @@ function loadDaily(force) {
   return state.dailyLoading;
 }
 
-/* Today's list is in and the user hasn't opened Daily jobs since. */
-function dailyFresh() {
-  const d = state.daily;
-  const last = d && d.st.last;
-  return !!(last && last.status === "done" && last.date === indiaDay() && d.jobs.length && state.dailySeen !== last.date);
-}
-
-function updateDailyBadge() {
-  const b = $("daily-count");
-  if (!b) return;
-  const n = dailyFresh() ? state.daily.jobs.length : 0;
-  b.textContent = n > 99 ? "99+" : String(n);
-  b.classList.toggle("hidden", !n);
-  b.setAttribute("aria-label", `${n} new job${n === 1 ? "" : "s"} today`);
-}
-
-function dailySummary(st) {
-  if (!st.admin_on) return "Paused for now";
-  const left = Object.values(st.steps || {}).filter((v) => !v).length;
-  if (!st.ready) return `Set up: ${left} step${left === 1 ? "" : "s"} left`;
-  if (!st.chosen) return "Off";
-  return `On · ready by ${hourText(st.hour)} every day${st.last && st.last.status === "done" ? ` · last: ${st.last.new_jobs} new` : ""}`;
-}
-
 async function saveDaily(body) {
   try {
     const st = await api("/api/daily", { method: "PUT", body });
     state.daily = { ...(state.daily || { jobs: [] }), at: Date.now(), st };
-    if (state.view === "daily") renderDaily();
-    updateDailyBadge();
+    if (onHome()) renderHome();
     toast("Saved");
   } catch (e) {
     showErrorModal(userMessage(e));
-    if (state.view === "daily") renderDaily();
+    if (onHome()) renderHome();
   }
 }
 
 function openDailyPrefsSheet(st) {
-  openExtSheet("Daily preferences", (box) => {
+  openExtSheet("Search settings", (box) => {
     let hourVal = st.custom_hour ? String(st.hour) : "default";
     let dailyOn = !!st.chosen;
     let emailOn = !!st.email_digest;
-    const quickHours = [6, 8, 10].filter((x) => st.hours.includes(x));
+    const quickHours = [6, 8, 9, 10].filter((x) => st.hours.includes(x));
     const slotLabel = (x) => hourText(x).replace(":00 ", " ");
     const draw = () => {
       const selNum = hourVal === "default" ? st.default_hour : Number(hourVal);
@@ -10734,35 +9425,10 @@ function openDailyPrefsSheet(st) {
       );
       moreSel.value = hourVal;
 
-      const slots = h(
-        "div",
-        { class: "df-sh-slots" },
-        ...quickHours.map((x) =>
-          h(
-            "button",
-            {
-              type: "button",
-              class: `df-sh-slot${selNum === x ? " on" : ""}`,
-              onclick: () => {
-                hourVal = x === st.default_hour ? "default" : String(x);
-                draw();
-              },
-            },
-            slotLabel(x),
-          ),
-        ),
-        h(
-          "button",
-          {
-            type: "button",
-            class: `df-sh-slot${!isQuick ? " on" : ""}`,
-            onclick: () => {
-              moreSel.classList.toggle("hidden");
-            },
-          },
-          !isQuick ? slotLabel(selNum) : "More ▾",
-        ),
-      );
+      const chip = (label, on, onclick) => h("button", { type: "button", class: `cl-chip${on ? " on" : ""}`, "aria-pressed": on ? "true" : "false", onclick }, label);
+      const slots = h("div", { class: "cl-chips" },
+        ...quickHours.map((x) => chip(slotLabel(x), selNum === x, () => { hourVal = x === st.default_hour ? "default" : String(x); draw(); })),
+        chip(isQuick ? "Other" : slotLabel(selNum), !isQuick, () => moreSel.classList.toggle("hidden")));
 
       const toggleRow = (title, sub, on, disabled, onClick) =>
         h(
@@ -10780,7 +9446,7 @@ function openDailyPrefsSheet(st) {
           }),
         );
 
-      const saveBtn = h("button", { type: "button", class: "pri-btn full lg" }, "Done");
+      const saveBtn = h("button", { type: "button", class: "jp-btn" }, "Done");
       saveBtn.addEventListener("click", () =>
         act(saveBtn, "", async () => {
           const body = {
@@ -10793,24 +9459,30 @@ function openDailyPrefsSheet(st) {
         }),
       );
 
+      const nowBtn = h("button", { type: "button", class: "jp-btn sec" }, "Search now");
+      nowBtn.addEventListener("click", () => startRun(nowBtn).then(closeExtSheet));
       box.replaceChildren(
         h(
           "div",
           { class: "stack", style: "gap:14px" },
-          h("div", null, h("p", { class: "small", style: "font-weight:650;margin-bottom:7px", text: "Ready by (India time)" }), slots, moreSel),
+          h("div", { class: "dx-list" }, h("div", { class: "dx-row" },
+            h("div", { class: "dx-rtxt" }, h("b", { text: state.searchPlan?.role || "No role yet" }), h("small", { text: state.searchPlan ? state.searchPlan.city || "All of India" : "Add the job you want" })),
+            h("button", { type: "button", class: "cl-link", onclick: () => { closeExtSheet(); setView("settings"); } }, state.searchPlan ? "Change" : "Add"))),
+          h("div", null, h("p", { class: "df-sh-lab", text: "Ready by (India time)" }), slots, moreSel),
           h(
             "div",
             { class: "dx-list" },
-            toggleRow("Search every day", "Free background job board scan", dailyOn, false, () => {
+            toggleRow("Search every day", "Job boards and company career pages, free", dailyOn, false, () => {
               dailyOn = !dailyOn;
               draw();
             }),
-            toggleRow("Email morning digest", "Send top matches to your inbox", emailOn, !dailyOn, () => {
+            toggleRow("Email me the list", "When it is ready", emailOn, !dailyOn, () => {
               emailOn = !emailOn;
               draw();
             }),
           ),
           saveBtn,
+          st.ready && state.searchPlan && !homeRunning() ? nowBtn : null,
         ),
       );
     };
@@ -10818,678 +9490,174 @@ function openDailyPrefsSheet(st) {
   });
 }
 
-async function renderDaily(force) {
-  if (force || !state.daily) mountView(loadingCard("Getting your daily jobs…"));
-  try {
-    await loadDaily(force);
-    if (state.searchPlan === undefined) await loadMatchProfile().catch(() => null);
-  } catch (e) {
-    if (state.view === "daily") mountView(viewError(e, () => renderDaily(true)));
-    return;
-  }
-  if (state.view !== "daily") return;
-  const { st, jobs } = state.daily;
-  if (st.last && st.last.status === "done" && jobs.length && state.dailySeen !== st.last.date) {
-    state.dailySeen = st.last.date; // seen: the strip's count goes away
-    chrome.storage.local.set({ [DAILY_SEEN_KEY]: st.last.date }).catch(() => {});
-  }
-  renderTabbar();
+/* ---- Home (user, 2026-12-28, their picked picture: "exactly like this, nothing else"): what is on this browser tab,
+   today's jobs, the job sites. The same page whether no job is open ("tab") or the user came back from one ("daily"). */
+const HOME_SHOW = 4;
+const onJobPage = () => state.view === "tab" && !!(state.job || state.jobFrom || (state.page && (profilePortal(state.page.tabUrl) || looksLikeJob(state.page))));
+const onHome = () => state.view === "daily" || (state.view === "tab" && !onJobPage());
 
-  const plan = state.searchPlan;
-  const roleLabel = plan ? `${plan.role}${plan.city ? ` · ${plan.city}` : ""}` : "Target role saved";
-  const running = !!(state.run && state.run.running) || !!(st.last && (st.last.status === "queued" || st.last.status === "running"));
+/* One plain line of a list: letter, two lines of text, something at the end. */
+function plainRow({ name, title, sub, subCls = "", end = null, onclick }) {
+  return h("div", { class: "cl-row" },
+    h("button", { type: "button", class: "cl-main", onclick },
+      h("span", { class: "cl-av", "aria-hidden": "true", text: (String(name || "J").trim()[0] || "J").toUpperCase() }),
+      h("span", { class: "cl-tx" }, h("b", { text: title }), sub ? h("span", { class: subCls, title: sub, text: sub }) : null)),
+    end);
+}
+const plainHead = (title, end = null) => h("div", { class: "cl-head" }, h("h2", { text: title }), end);
+
+/* The strip on top: the job on this page, or that there is none. */
+function onThisPage() {
+  const p = state.page;
+  const own = state.job && !state.jobFrom ? state.job : p && looksLikeJob(p) ? p : null;
+  const prof = !own && p ? profilePortal(p.tabUrl) : null;
+  if (own || prof) {
+    return h("button", { type: "button", class: "cl-now", onclick: () => setView("tab") },
+      h("span", { class: "cl-tx" }, h("span", { text: "On this page" }),
+        h("b", { text: own ? own.title || "Job" : `Your ${prof.name} profile` }),
+        h("span", { text: own ? [own.company, own.location].filter(Boolean).join(" · ") : "See how recruiters find you" })),
+      icon("arrow-right"));
+  }
+  const [title, sub] = p && !p.readable ? ["Chrome can't read this page", "Reload it, then open a job post"]
+    : looksLikeCareersSite(p?.tabUrl) && !detectJobPortalSite(p.tabUrl) ? ["No job on this page", "Open one job, or select its text and read again"]
+    : ["No job on this page", "Open any job post and it shows here"];
+  return h("div", { class: "cl-now none" }, h("span", { class: "cl-tx" }, h("b", { text: title }), h("span", { text: sub })),
+    h("button", { type: "button", class: "icon-btn", title: "Read this page again", "aria-label": "Read this page again", onclick: () => reloadFromPage() }, icon("refresh-cw")));
+}
+
+/* Instead of today's list: what is missing, or when it comes. One line of text and one button. */
+function homeNote() {
+  const { st } = state.daily;
   const runErr = h("div");
-
-  const sendVerifyEmail = (btn) =>
-    act(btn, "", async () => {
+  const go = (label, fn) => jpBtn(label, fn);
+  const note = (text, btn = null) => h("div", { class: "cl-note" }, h("p", { text }), btn, runErr);
+  if (!st.steps.search) return note("Tell us the job and city you want. We search every day, free.", go("Add your role", () => setView("settings")));
+  if (!st.steps.verified) return note("Verify your mobile number and we search every day, free.", go("Verify now", () => renderVerifyPhone(true)));
+  if (!st.steps.email) {
+    return note("Confirm your email and we search every day, free.", go("Send the link", (b) => act(b, "", async () => {
       const r = await api("/api/auth/resend-verification", { method: "POST" });
       toast(r.message || "Link sent. Check your email.");
-    });
+    })));
+  }
+  if (homeRunning()) return note("Searching job boards and company career pages. New jobs show up here.");
+  if (!st.chosen) return note("The daily search is off.", go("Turn it on", (b) => act(b, "", () => saveDaily({ on: true }))));
+  const again = go("Search now", (b) => startRun(b, runErr));
+  if (!st.admin_on) return note("The daily search is paused for now.", again);
+  return note(st.last?.status === "done" ? `Nothing new ${dayText(st.last.date)}. The next list is ready by ${hourText(st.hour)}.` : `Your list is ready by ${hourText(st.hour)}.`, again);
+}
+/* Home the first time in this panel: the tour of the tabs, only right after log-in, then the gift. Never over an open job. */
+const homeFirst = () => { if (!onHome() || gated(state.me)) return; firstSearch().then(() => maybeOpenOnboarding()).then(() => maybeOpenDailyGift()).then(() => askAlerts()); };
+const homeRunning = () => !!state.run?.running || ["queued", "running"].includes(state.daily?.st.last?.status);
 
-  const hourSel = (compact = true) => {
-    const sel = h(
-      "select",
-      {
-        class: `status-select${compact ? " dx-sel" : ""}`,
-        "aria-label": "Ready by (India time)",
-        onchange: (e) => saveDaily(e.target.value === "default" ? { default_hour: true } : { hour: Number(e.target.value) }),
-      },
-      h("option", { value: "default", text: `${hourText(st.default_hour)} IST` }),
-      ...st.hours.filter((x) => x !== st.default_hour).map((x) => h("option", { value: String(x), text: `${hourText(x)} IST` })),
-    );
-    sel.value = st.custom_hour ? String(st.hour) : "default";
-    return sel;
+function drawHome() {
+  if (searchShown()) return drawSearch(); // startlist.js
+  const d = state.daily;
+  const jobs = state.starts?.jobs || [];
+  const ready = d && state.starts;
+  const last = d?.st.last;
+  if (last?.status === "done" && d.jobs.length && state.dailySeen !== last.date) {
+    state.dailySeen = last.date;
+    chrome.storage.local.set({ [DAILY_SEEN_KEY]: last.date }).catch(() => {});
+  }
+  const fresh = dayText(last?.date) === "today" ? d.jobs.filter((x) => jobs.some((j) => j.id === x.id)).length : 0;
+  const shown = state.dailyAll ? jobs : jobs.slice(0, HOME_SHOW);
+  const row = (j) => {
+    const s = typeof j.score === "number" ? Math.round(j.score) : null;
+    return plainRow({ name: j.company || j.title, title: j.title || "Untitled role", sub: [j.company, j.location, j.from ? `from ${j.from}` : ""].filter(Boolean).join(" · "), onclick: () => openJobFromList(j.id, "daily"),
+      end: h("em", { class: `cl-pct${s === null || s < 65 ? " low" : ""}`, title: s !== null ? "Your match" : j.from ? "We read it when you open it" : "Skills you share", text: s === null && j.from ? "Not checked yet" : s === null ? `${j.skill_count || 0} skill${j.skill_count === 1 ? "" : "s"}` : `${s}%` }) });
   };
-
-  // ---- PHASE 1: SETUP (Step 1: Role -> Step 2: Mobile -> Step 3: Email)
-  if (!st.ready) {
-    const defs = [
-      {
-        key: "search",
-        done: !!st.steps.search,
-        ic: "briefcase-business",
-        title: "Choose your target role",
-        sub: "Tell ApplyAlter what role and city you want. We search top portals every morning for free.",
-        cta: "Set target role & city",
-        shortCta: "Add role",
-        doneTitle: roleLabel,
-        doneSub: "Target role for daily search",
-        doneTag: "Saved",
-        act: () => setView("settings"),
-      },
-      {
-        key: "verified",
-        done: !!st.steps.verified,
-        ic: "smartphone",
-        title: "Verify your mobile number",
-        sub: "A quick 10-second SMS check unlocks free automatic daily job matching every morning.",
-        cta: "Verify with OTP",
-        shortCta: "Verify",
-        doneTitle: "Mobile number verified",
-        doneSub: "Account ready for daily runs",
-        doneTag: "Verified",
-        act: () => renderVerifyPhone(true),
-      },
-      {
-        key: "email",
-        done: !!st.steps.email,
-        ic: "mail",
-        title: "Confirm your email address",
-        sub: `One click on your verification link activates your daily morning digest at ${hourText(st.hour)} IST.`,
-        cta: "Send confirmation link",
-        shortCta: "Send link",
-        doneTitle: "Email address confirmed",
-        doneSub: "Morning digest destination",
-        doneTag: "Confirmed",
-        act: (btn) => sendVerifyEmail(btn),
-      },
-    ];
-    const doneCount = defs.filter((d) => d.done).length;
-    const focusStep = defs.find((d) => !d.done) || defs[0];
-    const stepIdx = Math.min(3, doneCount + 1);
-
-    const ctaBtn = h("button", { type: "button", class: "dx-cta" }, icon(focusStep.ic), h("span", { text: focusStep.cta }), icon("arrow-right"));
-    ctaBtn.addEventListener("click", () => focusStep.act(ctaBtn));
-
-    const hero = h(
-      "section",
-      { class: "dx-hero" },
-      h(
-        "div",
-        { class: "dx-top" },
-        h("span", { class: "dx-badge" }, h("span", { class: "dx-dot", "aria-hidden": "true" }), "Daily Shortlist"),
-        h("span", { class: "dx-step-pill", text: `Step ${stepIdx} of 3` }),
-      ),
-      h("h2", { class: "dx-h", text: focusStep.title }),
-      h("p", { class: "dx-sub", text: focusStep.sub }),
-      h(
-        "div",
-        { class: "dx-bars", "aria-hidden": "true" },
-        ...defs.map((d) => h("i", { class: d.done ? "ok" : d.key === focusStep.key ? "now" : "" })),
-      ),
-      ctaBtn,
-    );
-
-    const others = defs.filter((d) => d.key !== focusStep.key);
-    const listCard = h(
-      "section",
-      { class: "dx-list" },
-      ...others.map((d) => {
-        const right = d.done
-          ? h("span", { class: "dx-rtag", text: d.doneTag })
-          : (() => {
-              const b = h("button", { type: "button", class: "dx-rbtn", text: d.shortCta });
-              b.addEventListener("click", () => d.act(b));
-              return b;
-            })();
-        return h(
-          "div",
-          { class: "dx-row" },
-          h(
-            "div",
-            { class: "dx-rl" },
-            h("span", { class: `dx-ric${d.done ? " ok" : ""}` }, icon(d.done ? "check" : d.ic)),
-            h("div", { class: "dx-rtxt" }, h("b", { text: d.done ? d.doneTitle : d.title }), h("small", { text: d.done ? d.doneSub : d.sub.split(".")[0] })),
-          ),
-          right,
-        );
-      }),
-      h(
-        "div",
-        { class: "dx-row" },
-        h(
-          "div",
-          { class: "dx-rl" },
-          h("span", { class: "dx-ric" }, icon("clock")),
-          h("div", { class: "dx-rtxt" }, h("b", { text: "Ready by (India time)" }), h("small", { text: st.chosen ? (st.email_digest ? "Auto-search & email digest on" : "Auto-search on") : "Switched off" })),
-        ),
-        hourSel(true),
-      ),
-    );
-
-    mountView(hero, listCard);
-    return;
-  }
-
-  // ---- PHASE 2A: READY, NO DAILY JOBS IN TODAY'S LIST YET
-  const last = st.last;
-  if (!jobs.length) {
-    const statusPill = running
-      ? h("span", { class: "dx-live-pill" }, h("span", { class: "dx-live-dot" }), "Searching")
-      : !st.admin_on
-        ? h("span", { class: "dx-live-pill warn" }, h("span", { class: "dx-live-dot" }), "Paused")
-        : !st.chosen
-          ? h("span", { class: "dx-live-pill off" }, h("span", { class: "dx-live-dot" }), "Off")
-          : h("span", { class: "dx-live-pill" }, h("span", { class: "dx-live-dot" }), "Active");
-
-    const heroTitle = running
-      ? "Searching job boards now…"
-      : !st.admin_on
-        ? "Daily search paused"
-        : !st.chosen
-          ? "Daily auto-search is off"
-          : st.soon
-            ? "Starting your daily search"
-            : `Scheduled for ${hourText(st.hour)} IST`;
-
-    let heroSub = `Daily auto-search is armed for ${roleLabel}. Don't want to wait until morning?`;
-    if (running) heroSub = "Scanning LinkedIn, Naukri & company career pages. New matches will appear right here.";
-    else if (!st.admin_on) heroSub = "Scheduled daily runs are temporarily paused. Your settings are saved.";
-    else if (!st.chosen) heroSub = "Turn on daily shortlist to get fresh matched jobs automatically every morning.";
-    else if (last && last.status === "done") heroSub = `Last scan ${dayText(last.date)} found ${last.new_jobs} new job${last.new_jobs === 1 ? "" : "s"}. Run a fresh scan anytime.`;
-    else if (last && last.status === "skipped") heroSub = `Last run skipped (${last.reason || "nothing new"}). You can scan manually below.`;
-
-    const primaryBtn = running
-      ? h("button", { type: "button", class: "dx-cta", disabled: true }, h("span", { class: "spinner xs" }), h("span", { text: "Checking job boards…" }))
-      : !st.chosen
-        ? h("button", { type: "button", class: "dx-cta", onclick: () => saveDaily({ on: true }) }, icon("calendar-clock"), h("span", { text: "Turn on daily shortlist" }))
-        : h("button", { type: "button", class: "dx-cta" }, icon("search"), h("span", { text: "Run search now · Free" }));
-    if (!running && st.chosen) primaryBtn.addEventListener("click", () => startRun(primaryBtn, runErr));
-
-    const hero = h(
-      "section",
-      { class: "dx-hero" },
-      h(
-        "div",
-        { class: "dx-top" },
-        h("span", { class: "dx-badge" }, h("span", { class: "dx-dot", "aria-hidden": "true" }), "Daily Autopilot"),
-        statusPill,
-      ),
-      h("h2", { class: "dx-h", text: heroTitle }),
-      h("p", { class: "dx-sub", text: heroSub }),
-      primaryBtn,
-    );
-
-    const scheduleLabel = `${hourText(st.hour)} IST · ${st.chosen ? (st.email_digest ? "Email On" : "In-app only") : "Off"}`;
-    const listCard = h(
-      "section",
-      { class: "dx-list" },
-      h(
-        "div",
-        { class: "dx-row" },
-        h("div", { class: "dx-rl" }, h("span", { class: "dx-ric ok" }, icon("check")), h("div", { class: "dx-rtxt" }, h("b", { text: roleLabel }), h("small", { text: "Role & location filter" }))),
-        h("button", { type: "button", class: "dx-rbtn", onclick: () => setView("settings") }, "Edit"),
-      ),
-      h(
-        "div",
-        { class: "dx-row" },
-        h("div", { class: "dx-rl" }, h("span", { class: "dx-ric ok" }, icon("clock")), h("div", { class: "dx-rtxt" }, h("b", { text: scheduleLabel }), h("small", { text: st.next_at && st.on ? `Next scan ${dayText(st.next_at)}` : "Tap Schedule to adjust" }))),
-        h("button", { type: "button", class: "dx-rbtn", onclick: () => openDailyPrefsSheet(st) }, "Schedule"),
-      ),
-      h(
-        "div",
-        { class: "dx-row" },
-        h("div", { class: "dx-rl" }, h("span", { class: "dx-ric" }, icon("globe")), h("div", { class: "dx-rtxt" }, h("b", { text: "Scan LinkedIn directly" }), h("small", { text: SEARCH_BADGES ? "Instant live match % badges on results" : "Opens a LinkedIn job search" }))),
-        h("button", { type: "button", class: "dx-rbtn", onclick: () => openPortalSearch(FIND_PORTALS[0]) }, "Open ↗"),
-      ),
-    );
-
-    mountView(hero, runErr, listCard);
-    return;
-  }
-
-  // ---- PHASE 2B: ACTIVE DAILY SHORTLIST FEED
-  const shown = state.dailyAll ? jobs : jobs.slice(0, DAILY_SHOW);
-  const strip = h(
-    "div",
-    { class: "df-strip" },
-    h(
-      "div",
-      { class: "df-strip-l" },
-      h("span", { class: "df-strip-ic" }, icon("calendar-clock")),
-      h(
-        "div",
-        { class: "df-strip-t" },
-        h("b", { text: `${jobs.length} match${jobs.length === 1 ? "" : "es"} ${dayText(last?.date) || "today"} · ${hourText(st.hour)} IST` }),
-        h("span", { text: st.on ? (last?.emailed ? "Auto-search On · Emailed" : "Auto-search On · In app") : !st.chosen ? "Auto-search Off" : "Ready" }),
-      ),
-    ),
-    h("button", { type: "button", class: "df-strip-btn", onclick: () => openDailyPrefsSheet(st) }, icon("settings"), "Edit"),
-  );
-
-  const runNowBtn = running
-    ? h("span", { class: "df-run-sm", style: "cursor:default" }, h("span", { class: "spinner xs" }), "Searching…")
-    : h("button", { type: "button", class: "df-run-sm" }, icon("refresh-cw"), "Run now");
-  if (!running) runNowBtn.addEventListener("click", () => startRun(runNowBtn, runErr));
-
-  const feedHead = h("div", { class: "df-fhead" }, h("strong", { text: "Picked for you" }), runNowBtn);
-
-  const jobCards = h(
-    "div",
-    { class: "df-jobs" },
-    ...shown.map((j) => {
-      const initials = (j.company || j.title || "J").trim().charAt(0).toUpperCase();
-      const s = typeof j.score === "number" ? Math.round(j.score) : null;
-      const fitCls = s !== null ? (s >= 75 ? "df-fit" : s >= 50 ? "df-fit mid" : "df-fit warn") : "df-fit mid";
-      const fitLabel = s !== null ? `${s}% fit` : `${j.skill_count} skill${j.skill_count === 1 ? "" : "s"}`;
-      const saved = j.status === "shortlisted";
-      const saveBtn = h(
-        "button",
-        { type: "button", class: `df-ic${saved ? " on" : ""}`, title: saved ? "Saved" : "Save job", "aria-label": saved ? "Saved" : "Save job" },
-        icon(saved ? "bookmark-check" : "bookmark"),
-      );
-      saveBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        setJobStatus(j, saved ? "new" : "shortlisted", saveBtn);
-      });
-      const skipBtn = h(
-        "button",
-        { type: "button", class: "df-ic", title: "Not for me", "aria-label": "Not for me" },
-        icon("thumbs-down"),
-      );
-      skipBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        setJobStatus(j, "skipped", skipBtn);
-      });
-
-      return h(
-        "article",
-        { class: "df-job" },
-        h(
-          "button",
-          { type: "button", class: "df-jmain", onclick: () => openJobFromList(j.id, "daily") },
-          h(
-            "div",
-            { class: "df-jtop" },
-            h("span", { class: "df-av", text: initials }),
-            h("div", { class: "df-jtxt" }, h("b", { text: j.title || "Untitled role" }), h("small", { text: [j.company, j.location || "Location flexible"].filter(Boolean).join(" · ") })),
-            h("span", { class: fitCls, text: fitLabel }),
-          ),
-          j.skills && j.skills.length
-            ? h("div", { class: "df-tags" }, ...j.skills.slice(0, 4).map((sk) => h("span", { text: sk })))
-            : null,
-        ),
-        h(
-          "div",
-          { class: "df-jfoot" },
-          h("button", { type: "button", class: "df-open", onclick: () => openJobFromList(j.id, "daily") }, "Check fit & tailor", icon("arrow-right")),
-          h("div", { class: "df-acts" }, saveBtn, skipBtn),
-        ),
-      );
-    }),
-  );
-
-  const moreBtn = jobs.length > DAILY_SHOW
-    ? h("button", { class: "sec-btn full", type: "button", onclick: () => { state.dailyAll = !state.dailyAll; renderDaily(); } }, state.dailyAll ? "Show fewer" : `Show all ${jobs.length}`)
-    : null;
-
-  mountView(strip, runErr, feedHead, jobCards, moreBtn);
+  const settings = d ? h("button", { type: "button", class: "cl-link", onclick: () => openDailyPrefsSheet(d.st) }, "Search settings") : null;
+  const n = jobs.length;
+  const list = !ready
+    ? [plainHead("Jobs for you"), state.homeErr
+      ? h("div", { class: "cl-note" }, h("p", { text: state.homeErr }), jpBtn("Try again", () => renderHome(true)))
+      : h("div", { "aria-busy": "true", "aria-label": "Loading" }, ...[0, 1, 2, 3].map(() => h("div", { class: "cl-row" }, h("div", { class: "skel cl-av" }), h("div", { class: "cl-tx" }, h("div", { class: "skel", style: "height:13px;width:62%" }), h("div", { class: "skel", style: "height:11px;width:42%;margin-top:7px" })))))]
+    : n ? [plainHead(`${n} job${n === 1 ? "" : "s"} for you`, settings), h("p", { class: "cl-sub", text: `Best match first${fresh ? `, ${fresh} new today` : ""}` }), h("div", null, ...shown.map(row)),
+      n > HOME_SHOW ? h("button", { type: "button", class: "cl-link cl-all", onclick: () => { state.dailyAll = !state.dailyAll; drawHome(); } }, state.dailyAll ? "Show fewer" : `Show all ${n}`) : null]
+      : [plainHead("Jobs for you", settings), homeNote()];
+  const sites = [plainHead("Search more"), h("div", { class: "cl-chips" }, ...["linkedin", "naukri", "indeed", "foundit"].map((id) => FIND_PORTALS.find((p) => p.id === id)).map((p) =>
+    h("button", { type: "button", class: "cl-chip", title: `Search ${p.name} for your role`, onclick: () => (state.searchPlan ? openPortalSearch(p) : setView("settings")) }, p.name)))];
+  const page = [h("div", { class: "jp" }, h("div", { class: "cl" }, onThisPage(), ...[...list, ...sites].filter(Boolean)), ready && n ? jpDock(jpBtn("Start", (b) => pressStart(jobs, b)), "Opens the first job") : null)];
+  if (state.view === "tab") mount(...page); // with the setup or rating card on top, when one is due
+  else mountView(...page);
 }
 
-async function renderToday(force) {
-  const stale = force || !state.today || Date.now() - state.today.at > 60_000;
-  const backBtn = h("button", { type: "button", class: "sub-back", onclick: () => setView("me") }, icon("arrow-left"), "Account & more");
-  if (stale) {
-    mountView(backBtn, loadingCard("Checking follow-ups…"));
-    try {
-      const due = await api("/api/followups");
-      state.today = { at: Date.now(), due: Array.isArray(due) ? due : [] };
-    } catch (e) {
-      if (state.view === "today") mountView(backBtn, viewError(e, () => renderToday(true)));
-      return;
-    }
-  }
-  if (state.view !== "today") return;
+async function renderHome(force) {
   renderTabbar();
-  const due = state.today.due;
-
-  const hero = h(
-    "section",
-    { class: "dx-hero" },
-    h(
-      "div",
-      { class: "dx-top" },
-      h("span", { class: "dx-badge" }, h("span", { class: "dx-dot", "aria-hidden": "true" }), "Follow-ups"),
-      h("span", { class: `dx-live-pill${due.length ? "" : ""}`, text: due.length ? `${due.length} due` : "All caught up" }),
-    ),
-    h("h2", { class: "dx-h", text: due.length ? `${due.length} application${due.length === 1 ? "" : "s"} waiting 7+ days` : "All caught up" }),
-    h("p", { class: "dx-sub", text: due.length ? "A short polite follow-up after a week keeps your application visible without spamming." : "ApplyAlter alerts you right here whenever an applied job gets no reply after 7 days." }),
-  );
-
-  if (!due.length) {
-    const goTracker = h(
-      "section",
-      { class: "dx-list" },
-      h(
-        "button",
-        { type: "button", class: "dx-row mo-row-btn", onclick: () => setView("jobs") },
-        h("div", { class: "dx-rl" }, h("span", { class: "dx-ric" }, icon("briefcase-business")), h("div", { class: "dx-rtxt" }, h("b", { text: "Review applied jobs" }), h("small", { text: "View all stages inside Tracker" }))),
-        h("span", { class: "dx-rr" }, icon("chevron-right")),
-      ),
-    );
-    mountView(backBtn, hero, goTracker);
-    return;
+  state.homeErr = "";
+  if (force) state.daily = state.starts = null;
+  drawHome();
+  const again = () => { if (state.me && onHome() && !gated(state.me)) drawHome(); };
+  if (state.searchPlan === undefined) loadMatchProfile().then(again, () => {});
+  if (force || !state.daily || !state.starts || Date.now() - state.daily.at > DAILY_TTL || Date.now() - state.starts.at > STARTS_TTL) {
+    try {
+      await Promise.all([loadDaily(force), loadStarts(force)]);
+    } catch (e) {
+      state.homeErr = userMessage(e);
+    }
+    again();
   }
-
-  const cards = h(
-    "div",
-    { class: "df-jobs" },
-    ...due.map((f) => {
-      const j = f.job || {};
-      const sent = h("button", { class: "fu-sec", type: "button" }, "I sent it");
-      sent.addEventListener("click", () =>
-        act(sent, "", async () => {
-          const updated = await api(`/api/jobs/${j.id}/followup`, { method: "POST" });
-          if (state.job && state.job.id === j.id) state.job = { ...state.job, ...updated };
-          state.followup = undefined;
-          state.today.due = state.today.due.filter((d) => d.job.id !== j.id);
-          renderToday();
-          toast("Follow-up recorded");
-        }),
-      );
-      return h(
-        "article",
-        { class: "fu-card" },
-        h(
-          "button",
-          { type: "button", class: "fu-top", onclick: () => openJobFromList(j.id, "today") },
-          h("div", { class: "min0 grow" }, h("b", { text: [j.title, j.company].filter(Boolean).join(" · ") || "Job" }), h("small", { text: `Applied ${daysAgo(j.applied_at)} · No reply yet` })),
-          icon("arrow-up-right"),
-        ),
-        h(
-          "div",
-          { class: "fu-acts" },
-          h(
-            "button",
-            {
-              class: "fu-pri",
-              type: "button",
-              onclick: () => {
-                state.tab = "match";
-                openJobFromList(j.id, "today");
-              },
-            },
-            "Write follow-up",
-          ),
-          sent,
-        ),
-      );
-    }),
-  );
-  mountView(backBtn, hero, cards);
 }
 
-const JOB_FILTERS = [["all", "All"], ["shortlisted", "Saved"], ["applied", "Applied"], ["interview", "Interview"], ["offer", "Offer"], ["rejected", "Rejected"], ["skipped", "Skipped"]];
+/* ---- Tracker (user, 2026-12-28, same picture as Home): on top what needs the user today, then one group per stage. */
+const TRACK_GROUPS = [["interview", "Interview"], ["offer", "Offer"], ["applied", "Applied"], ["shortlisted", "Saved"], ["rejected", "Rejected"], ["skipped", "Skipped"]];
+const TRACK_SHOW = 10;
 
 async function renderJobs(force) {
   if (force || !state.jobsAt || Date.now() - state.jobsAt > 60_000) {
     if (!state.jobsAt || force) mountView(loadingCard("Loading your tracker…"));
     try {
-      await loadSavedJobs(force);
-      if (state.searchPlan === undefined) await loadMatchProfile().catch(() => null);
+      await Promise.all([loadSavedJobs(force), state.today ? null : loadTodayDue(), state.fu ? null : loadFu()]);
     } catch (e) {
       if (state.view === "jobs") mountView(viewError(e, () => renderJobs(true)));
       return;
     }
-  } else if (state.searchPlan === undefined) {
-    loadMatchProfile().then(() => state.view === "jobs" && renderJobs());
   }
   if (state.view !== "jobs") return;
   renderTabbar();
-
-  // New jobs (found by search, not picked yet) live under Daily; Tracker keeps what the user saved/applied to.
-  const all = state.savedJobs.filter((j) => j.status !== "new");
-  const plan = state.searchPlan;
-  const roleLabel = plan ? `${plan.role}${plan.city ? ` · ${plan.city}` : ""}` : "Set your target role";
-
+  const all = state.savedJobs.filter((j) => j.status !== "new").sort((a, b) => String(b.status_at || "").localeCompare(String(a.status_at || "")));
   if (!all.length) {
-    const heroBtn = plan
-      ? h("button", { type: "button", class: "dx-cta", onclick: () => openPortalSearch(FIND_PORTALS[0]) }, icon("search"), h("span", { text: "Browse LinkedIn with match %" }), icon("arrow-up-right"))
-      : h("button", { type: "button", class: "dx-cta", onclick: () => setView("settings") }, icon("target"), h("span", { text: "Set your target role & city" }), icon("arrow-right"));
-
-    const hero = h(
-      "section",
-      { class: "dx-hero" },
-      h(
-        "div",
-        { class: "dx-top" },
-        h("span", { class: "dx-badge" }, h("span", { class: "dx-dot", "aria-hidden": "true" }), "Application Tracker"),
-        h("span", { class: "dx-step-pill", text: "0 saved" }),
-      ),
-      h("h2", { class: "dx-h", text: "Track every job in one place" }),
-      h("p", { class: "dx-sub", text: "Open any job on LinkedIn, Naukri or a company site and press Save to track your fit, resume & interviews." }),
-      heroBtn,
-    );
-
-    const listCard = h(
-      "section",
-      { class: "dx-list" },
-      h(
-        "div",
-        { class: "dx-row" },
-        h("div", { class: "dx-rl" }, h("span", { class: `dx-ric${plan ? " ok" : ""}` }, icon("target")), h("div", { class: "dx-rtxt" }, h("b", { text: roleLabel }), h("small", { text: "Target role & city" }))),
-        h("button", { type: "button", class: "dx-rbtn", onclick: () => setView("settings") }, plan ? "Change" : "Set role"),
-      ),
-      plan
-        ? h(
-            "div",
-            { class: "dx-row" },
-            h("div", { class: "dx-rl" }, h("span", { class: "dx-ric" }, icon("globe")), h("div", { class: "dx-rtxt" }, h("b", { text: "Naukri · 7 days" }), h("small", { text: SEARCH_BADGES ? "Opens with live fit badges" : "Opens the newest posts" }))),
-            h("button", { type: "button", class: "dx-rbtn", onclick: () => openPortalSearch(FIND_PORTALS[2]) }, "Open ↗"),
-          )
-        : null,
-      plan
-        ? h(
-            "div",
-            { class: "dx-row" },
-            h("div", { class: "dx-rl" }, h("span", { class: "dx-ric" }, icon("globe")), h("div", { class: "dx-rtxt" }, h("b", { text: "Indeed · Foundit" }), h("small", { text: "More portals for your role" }))),
-            h(
-              "div",
-              { class: "row", style: "gap:5px" },
-              h("button", { type: "button", class: "dx-rbtn", onclick: () => openPortalSearch(FIND_PORTALS[1]) }, "Indeed ↗"),
-              h("button", { type: "button", class: "dx-rbtn", onclick: () => openPortalSearch(FIND_PORTALS[3]) }, "Foundit ↗"),
-            ),
-          )
-        : null,
-    );
-
-    mountView(hero, listCard);
-    return;
+    return mountView(bigMessage("briefcase-business", "No applications yet", "Pick a job and get it ready. It stays here from the first step to the interview.", jpBtn("See jobs for you", () => setView("daily"))));
   }
-
-  const count = (k) => (k === "all" ? all.length : all.filter((j) => j.status === k).length);
-  const filterCount = (k) => (k === "interview+offer" ? count("interview") + count("offer") : count(k));
-  if (state.jobsFilter !== "all" && !filterCount(state.jobsFilter)) state.jobsFilter = "all";
-
-  const savedCnt = count("shortlisted");
-  const appliedCnt = count("applied");
-  const intCnt = count("interview") + count("offer");
-  const intTarget = count("interview") && count("offer") ? "interview+offer" : count("offer") ? "offer" : "interview";
-  const intActive = ["interview", "offer", "interview+offer"].includes(state.jobsFilter);
-
-  const kpi = (num, label, key, active) =>
-    h(
-      "button",
-      {
-        type: "button",
-        class: `tr-kpi${active ? " on" : ""}`,
-        onclick: () => {
-          state.jobsFilter = active ? "all" : key;
-          renderJobs();
-        },
-      },
-      h("b", { text: String(num) }),
-      h("span", { text: label }),
-    );
-
-  const pipe = h(
-    "section",
-    { class: "tr-pipe", "aria-label": "Pipeline summary" },
-    h(
-      "div",
-      { class: "tr-pipe-top" },
-      h("span", { class: "dx-badge" }, h("span", { class: "dx-dot", "aria-hidden": "true" }), "Pipeline"),
-      h("span", { class: "dx-step-pill", text: `${all.length} job${all.length === 1 ? "" : "s"}` }),
-    ),
-    h(
-      "div",
-      { class: "tr-kpis" },
-      kpi(savedCnt, "Saved", "shortlisted", state.jobsFilter === "shortlisted"),
-      kpi(appliedCnt, "Applied", "applied", state.jobsFilter === "applied"),
-      kpi(intCnt, "Interview", intTarget, intActive),
-    ),
-  );
-
-  const listWrap = h("div", { class: "tr-jobs" });
-  const clrBtn = h("button", { type: "button", class: `tr-search-clr${state.jobsQuery ? "" : " hidden"}`, title: "Clear search", "aria-label": "Clear search" }, icon("x"));
-  const searchInp = h("input", {
-    type: "search",
-    value: state.jobsQuery || "",
-    placeholder: "Search role or company…",
-    "aria-label": "Search tracked jobs",
-  });
-
-  const hint = (j) =>
-    j.status === "shortlisted" ? (typeof j.score !== "number" ? "Next: check your fit" : j.has_tailored_resume ? "Next: apply with autofill" : "Next: tailor resume") :
-    j.status === "applied" ? (j.applied_at ? `Applied ${daysAgo(j.applied_at)}` : "Applied") :
-    j.status === "interview" ? "Prepare for interview" :
-    "";
-
-  const drawCards = () => {
-    const q = (state.jobsQuery || "").trim().toLowerCase();
-    const matchStage = (j) =>
-      state.jobsFilter === "all" ||
-      (state.jobsFilter === "interview+offer" ? j.status === "interview" || j.status === "offer" : j.status === state.jobsFilter);
-    const filtered = all
-      .filter(matchStage)
-      .filter((j) => !q || `${j.title || ""} ${j.company || ""} ${j.location || ""}`.toLowerCase().includes(q))
-      .slice()
-      .sort((a, b) => String(b.status_at || "").localeCompare(String(a.status_at || "")));
-
-    if (!filtered.length) {
-      listWrap.replaceChildren(
-        h(
-          "div",
-          { class: "card center", style: "padding:22px 16px" },
-          h("p", { class: "big", text: q ? "No matching jobs" : "Nothing in this stage" }),
-          h("p", { class: "small muted", text: q ? `No tracked jobs match "${q}".` : "Try another stage pill above." }),
-        ),
-      );
-      return;
-    }
-
-    listWrap.replaceChildren(
-      ...filtered.slice(0, 60).map((j) => {
-        const initials = (j.company || j.title || "J").trim().charAt(0).toUpperCase();
-        const s = typeof j.score === "number" ? Math.round(j.score) : null;
-        const fitCls = s !== null ? (s >= 75 ? "df-fit" : s >= 50 ? "df-fit mid" : "df-fit warn") : null;
-        const hText = hint(j);
-        const sel = h(
-          "select",
-          {
-            class: `status-select tr-stage-sel s-${j.status || "shortlisted"}`,
-            "aria-label": `Stage of ${j.title || "this job"}`,
-            onclick: (e) => e.stopPropagation(),
-            onchange: (e) => setJobStatus(j, e.target.value),
-          },
-          ...Object.entries(STATUS_LABELS).map(([k, label]) => h("option", { value: k, selected: j.status === k }, label)),
-        );
-
-        return h(
-          "article",
-          { class: "tr-job" },
-          h(
-            "button",
-            { type: "button", class: "tr-jmain", onclick: () => openJobFromList(j.id, "jobs") },
-            h("span", { class: "tr-av", text: initials }),
-            h("div", { class: "tr-jtxt" }, h("b", { text: j.title || "Untitled job" }), h("small", { text: [j.company, j.location].filter(Boolean).join(" · ") || "Saved job" })),
-            s !== null ? h("span", { class: fitCls, text: `${s}% fit` }) : h("span", { class: "lrow-go", text: "→" }),
-          ),
-          h(
-            "div",
-            { class: "tr-jfoot" },
-            h(
-              "button",
-              { type: "button", class: `tr-next${j.status === "applied" || !hText ? " muted" : ""}`, onclick: () => openJobFromList(j.id, "jobs") },
-              hText ? h("span", { text: hText }) : h("span", { text: "Open job" }),
-              j.status === "applied" ? null : icon("arrow-right"),
-            ),
-            sel,
-          ),
-        );
-      }),
-    );
+  const due = new Map((state.today?.due || []).map((d) => [d.job?.id, d]));
+  const stage = (j) => {
+    const sel = h("select", { class: "cl-stage", "aria-label": `Stage of ${j.title || "this job"}`, onchange: (e) => setJobStatus(j, e.target.value) },
+      ...Object.entries(STATUS_LABELS).map(([k, label]) => h("option", { value: k, selected: j.status === k }, label)));
+    return sel;
   };
-
-  searchInp.addEventListener("input", () => {
-    state.jobsQuery = searchInp.value;
-    clrBtn.classList.toggle("hidden", !state.jobsQuery);
-    drawCards();
-  });
-  clrBtn.addEventListener("click", () => {
-    state.jobsQuery = "";
-    searchInp.value = "";
-    clrBtn.classList.add("hidden");
-    drawCards();
-    searchInp.focus();
-  });
-
-  const searchBar = h("div", { class: "tr-search" }, icon("search"), searchInp, clrBtn);
-
-  const filterRow = h(
-    "div",
-    { class: "tr-filters", role: "tablist", "aria-label": "Filter by stage" },
-    ...JOB_FILTERS.filter(([k]) => k === "all" || count(k)).map(([k, label]) => {
-      const isChipOn = state.jobsFilter === k || (state.jobsFilter === "interview+offer" && (k === "interview" || k === "offer"));
-      return h(
-        "button",
-        {
-          type: "button",
-          role: "tab",
-          class: `tr-chip${isChipOn ? " on" : ""}`,
-          "aria-selected": isChipOn ? "true" : "false",
-          onclick: () => {
-            state.jobsFilter = k;
-            renderJobs();
-          },
-        },
-        `${label} ${count(k)}`,
-      );
-    }),
-  );
-
-  drawCards();
-
-  const portalStrip = plan
-    ? h(
-        "div",
-        { class: "tr-portals" },
-        h("span", { text: "Browse:" }),
-        h(
-          "div",
-          { class: "tr-pchips" },
-          ...[FIND_PORTALS[0], FIND_PORTALS[2], FIND_PORTALS[1]].map((p) =>
-            h("button", { type: "button", class: "tr-pchip", onclick: () => openPortalSearch(p) }, `${p.name} ↗`),
-          ),
-        ),
-      )
-    : null;
-
-  const boardLink = !EXTENSION_ONLY
-    ? h("div", { class: "row between small muted", style: "padding:0 2px" }, h("span", { text: all.length > 60 ? `Showing top 60 of ${all.length}` : "Board view, notes & reply rate" }), link(`${state.baseUrl}/tracker`, "Open board ↗", "link small"))
-    : null;
-
-  mountView(pipe, searchBar, filterRow, listWrap, portalStrip, boardLink);
+  const row = (j, todo = "") => plainRow({ name: j.company || j.title, title: j.title || "Untitled job",
+    sub: todo || [j.company, j.status === "applied" && j.applied_at ? daysAgo(j.applied_at).replace(/^(\d+)d ago$/, (_, n) => `${n} days ago`) : j.location].filter(Boolean).join(" · "),
+    subCls: todo ? "todo" : "", onclick: () => openJobFromList(j.id, "jobs"), end: stage(j) });
+  const waited = (j) => Math.floor((Date.now() - new Date(j.applied_at).getTime()) / 86_400_000);
+  const todoOf = (j) => (j.status === "interview" && !j.has_interview_prep ? "Prepare for the interview" : due.has(j.id) ? (waited(j) > 0 ? `No reply for ${waited(j)} days: follow up` : "No reply yet: follow up") : "");
+  const body = h("div", { class: "cl" });
+  const open = state.trackOpen || (state.trackOpen = {});
+  const draw = () => {
+    const q = (state.jobsQuery || "").trim().toLowerCase();
+    const list = all.filter((j) => !q || `${j.title || ""} ${j.company || ""} ${j.location || ""}`.toLowerCase().includes(q));
+    const todo = list.filter(todoOf);
+    const follow = q ? null : followLine();
+    const group = ([key, label]) => {
+      const rows = list.filter((j) => j.status === key && !todoOf(j));
+      if (!rows.length) return [];
+      const quiet = ["rejected", "skipped"].includes(key) && !q; // closed ones stay folded
+      const n = open[key] ? rows.length : quiet ? 0 : TRACK_SHOW;
+      return [plainHead(label, h("span", { class: "cl-n", text: String(rows.length) })), h("div", null, ...rows.slice(0, n).map((j) => row(j))),
+        rows.length > n || open[key] ? h("button", { type: "button", class: "cl-link cl-all", onclick: () => { open[key] = !open[key]; draw(); } }, open[key] ? "Show fewer" : quiet ? "Show" : `Show all ${rows.length}`) : null];
+    };
+    body.replaceChildren(...[
+      ...(todo.length || follow ? [plainHead("Do today"), h("div", null, follow, ...todo.map((j) => row(j, todoOf(j))))] : []),
+      ...TRACK_GROUPS.flatMap(group),
+      list.length ? null : h("div", { class: "cl-note" }, h("p", { text: `No job matches "${q}".` })),
+    ].filter(Boolean));
+  };
+  draw();
+  let search = null;
+  if (state.trackSearch) {
+    search = h("input", { type: "search", class: "cl-search", value: state.jobsQuery || "", placeholder: "Search role or company", "aria-label": "Search your jobs" });
+    search.addEventListener("input", () => { state.jobsQuery = search.value; draw(); });
+  }
+  mountView(search, body);
 }
 
 function themePicker() {
@@ -11553,7 +9721,6 @@ function siteAddressBox() {
 /* Everything about one account's work on a job: dropped on log out and when another account logs in, so the next
    person never sees (or fills a form with) the last one's resume, answers or notes. */
 function clearJobWork() {
-  window.ApplyReady?.reset();
   state.job = null;
   state.jobFrom = null;
   state.applySession = null;
@@ -11562,7 +9729,6 @@ function clearJobWork() {
   state.pendingSubmit = null;
   state.pendingAnswers = {};
   state.marked = null;
-  state.profileOffer = null;
   state.note = null;
   state.people = state.warm = state.followup = undefined;
   state.ro = null;
@@ -11588,7 +9754,7 @@ function clearAccountCaches() {
   state.job = null;
   state.jobFrom = null;
   state.today = null;
-  state.daily = null;
+  state.daily = state.starts = null;
   state.resumeInfo = null;
   state.settingsData = null;
   state.searchPlan = undefined;
@@ -11676,44 +9842,32 @@ function pollRun() {
     }
     state.run = s;
     if (s.running) {
-      if (state.view === "new") renderNew();
-      else if (state.view === "daily") renderDaily();
+      if (onHome()) renderHome();
       return pollRun();
     }
     if (s.error) toast(s.error);
     else {
       const n = s.result && s.result.new_jobs;
-      toast(n ? `Search done: ${n} new job${n === 1 ? "" : "s"}` : "Search done: no new jobs this time");
+      if (s.result?.scored) refreshCoins(); // the first search also scored the best ones
+      // On Home the list itself says it; the message would only cover "Start".
+      if (!n || !onHome()) toast(n ? `Search done: ${n} new job${n === 1 ? "" : "s"}` : "Search done: no new jobs this time");
     }
     try {
-      await Promise.all([loadSavedJobs(true), state.view === "daily" ? loadDaily(true).catch(() => null) : Promise.resolve()]);
+      state.starts = null;
+      await Promise.all([loadSavedJobs(true), ...(onHome() ? [loadDaily(true).catch(() => null), loadStarts(true).catch(() => null)] : [])]);
     } catch {
       /* the list keeps the old jobs */
     }
-    if (["new", "today", "jobs", "daily"].includes(state.view)) render();
+    if (onHome() || state.view === "jobs") render();
     else renderTabbar();
   }, 3000);
 }
 
 async function startRun(btn, err) {
   await act(btn, "", async () => {
-    try {
-      state.run = await api("/api/run", { method: "POST", body: { use_ai: false } });
-    } catch (e) {
-      if (!/already in progress/i.test(e.message || "")) throw e;
-      state.run = { running: true };
-    }
+    await beginSearch(); // startlist.js
     toast("Searching job boards for your roles…");
-    pollRun();
-    if (state.view === "daily") renderDaily();
-    else renderNew();
   }, err);
-}
-
-function postedLabel(j) {
-  const t = Date.parse(j.fetched_at || "");
-  if (!Number.isNaN(t) && Date.now() - t < 86_400_000) return "Found today";
-  return j.posted ? `Posted ${j.posted}` : "";
 }
 
 /* Move a job to another stage (Save, Not for me, Applied...): the panel's lists and badges follow. */
@@ -11722,6 +9876,7 @@ async function setJobStatus(j, to, btn) {
     const updated = await api(`/api/jobs/${j.id}`, { method: "PATCH", body: { status: to } });
     upsertSavedJobCache({ ...j, ...updated, status: to });
     if (state.job && state.job.id === j.id) state.job = { ...state.job, ...updated, status: to };
+    if (state.starts && !["new", "shortlisted"].includes(to)) state.starts.jobs = state.starts.jobs.filter((x) => x.id !== j.id);
     if (state.daily && Array.isArray(state.daily.jobs)) {
       if (to === "skipped") state.daily.jobs = state.daily.jobs.filter((x) => x.id !== j.id);
       else state.daily.jobs = state.daily.jobs.map((x) => (x.id === j.id ? { ...x, status: to } : x));
@@ -11736,94 +9891,6 @@ async function setJobStatus(j, to, btn) {
     const slow = setTimeout(() => toast("Saving…"), 300);
     await run().catch((e) => showErrorModal(userMessage(e))).finally(() => clearTimeout(slow));
   }
-}
-
-async function renderNew(force) {
-  if (force || !state.jobsAt || Date.now() - state.jobsAt > 60_000) {
-    if (!state.jobsAt || force) mountView(viewHead("New jobs"), loadingCard("Loading new jobs…"));
-    try {
-      await loadSavedJobs(force);
-    } catch (e) {
-      if (state.view === "new") mountView(viewHead("New jobs"), viewError(e, () => renderNew(true)));
-      return;
-    }
-  }
-  if (state.view !== "new") return;
-  if (state.searchPlan === undefined) loadMatchProfile().then(() => state.view === "new" && renderNew());
-  renderTabbar();
-
-  const rank = (j) => (typeof j.score === "number" ? 1000 + j.score : 0) + (j.skill_matches || []).length;
-  const list = state.savedJobs
-    .filter((j) => j.status === "new")
-    .sort((a, b) => rank(b) - rank(a) || String(b.fetched_at || "").localeCompare(String(a.fetched_at || "")));
-  const running = !!(state.run && state.run.running);
-  const plan = state.searchPlan;
-  const err = h("div");
-  const runBtn = h("button", { class: running ? "sec-btn full" : "pri-btn full", type: "button", disabled: running || !plan }, running ? "Searching job boards…" : "Find new jobs now");
-  if (!running && plan) runBtn.addEventListener("click", () => startRun(runBtn, err));
-
-  const searchCard = h(
-    "section",
-    { class: "card stack" },
-    h(
-      "div",
-      { class: "row between", style: "align-items:flex-start;gap:8px" },
-      h("div", { class: "min0" }, h("p", { class: "big", text: "Jobs found for you" }), h("p", { class: "small muted", text: "ApplyAlter searches job boards and company career pages for your roles. Free, and it runs by itself every day." })),
-    ),
-    plan
-      ? h(
-          "div",
-          { class: "row between small", style: "gap:8px;padding:8px 10px;border-radius:12px;background:var(--surface-2)" },
-          h("span", { class: "min0" }, h("span", { class: "muted", text: "Looking for " }), h("b", { text: plan.role }), h("span", { class: "muted", text: ` · ${plan.city || "India"}${plan.remote ? " · Remote OK" : ""}` })),
-          h("button", { class: "link small", type: "button", onclick: () => setView("settings") }, "Change"),
-        )
-      : plan === null
-        ? h("div", { class: "row between small", style: "gap:8px" }, h("span", { class: "muted", text: "Tell ApplyAlter which roles you want first." }), h("button", { class: "pri-btn sm", type: "button", onclick: () => setView("settings") }, "Set roles"))
-        : null,
-    running ? h("div", { class: "run-note" }, h("span", { class: "spinner sm" }), h("span", { text: "Searching now. Takes a minute or two; keep browsing, the list updates by itself." })) : null,
-    runBtn,
-    err,
-  );
-
-  const shown = list.slice(0, 40);
-  const listCard = list.length
-    ? h(
-        "section",
-        { class: "card", style: "padding:6px 14px" },
-        h(
-          "div",
-          { class: "rows" },
-          shown.map((j) => {
-            const save = h("button", { class: "pri-btn sm", type: "button" }, "Save");
-            save.addEventListener("click", () => setJobStatus(j, "shortlisted", save));
-            const skip = h("button", { class: "sec-btn sm", type: "button" }, "Not for me");
-            skip.addEventListener("click", () => setJobStatus(j, "skipped", skip));
-            const skills = (j.skill_matches || []).slice(0, 3);
-            return h(
-              "div",
-              { class: "lrow" },
-              h("button", { class: "lrow-head", type: "button", onclick: () => openJobFromList(j.id, "new") }, h("strong", { text: [j.title, j.company].filter(Boolean).join(" · ") || "Job" }), typeof j.score === "number" ? scorePill(j.score) : h("span", { class: "lrow-go", text: "→" })),
-              h("span", { class: "small muted", text: [j.location, j.salary, postedLabel(j)].filter(Boolean).join(" · ") }),
-              skills.length ? h("span", { class: "small", style: "color:var(--success)", text: `✓ ${skills.join(", ")}${(j.skill_matches || []).length > 3 ? ` +${j.skill_matches.length - 3}` : ""}` }) : null,
-              h("div", { class: "jrow-actions" }, save, skip),
-            );
-          }),
-        ),
-      )
-    : h(
-        "section",
-        { class: "card stack" },
-        h("p", { class: "big", text: running ? "Looking for jobs…" : "No new jobs right now" }),
-        h("p", { class: "small muted", text: running ? "They show up here as soon as the search ends." : "Press Find new jobs now, or save a job from any site with This tab." }),
-      );
-
-  mountView(
-    viewHead("New jobs", list.length ? h("span", { class: "pill", text: `${list.length} new` }) : null),
-    searchCard,
-    listCard,
-    list.length > shown.length ? h("div", { class: "row between small muted", style: "padding:0 2px" }, h("span", { text: `Showing ${shown.length} of ${list.length}` }), link(`${state.baseUrl}/jobs`, "See all ↗", "link small")) : null,
-    findJobsCard(),
-  );
 }
 
 /* ------------------------------------------------------------------ Resume: the master resume and tailored ones */
@@ -11860,11 +9927,7 @@ async function previewTailored(jobId, btn) {
   }
 }
 
-function resThumb(onclick) {
-  return h("button", { class: "res-thumb", type: "button", "aria-label": "Preview", onclick }, h("i", { class: "h" }), h("i", { class: "m" }), h("i", { class: "n" }), h("i", { class: "s" }), h("i", { class: "m" }), h("i", { class: "m" }), h("i", { class: "n" }), h("i", { class: "s" }), h("i", { class: "m" }), h("i", { class: "n" }));
-}
-
-async function uploadResume(file, btn, err) {
+async function uploadResume(file, btn, err, done = () => renderResume(true)) {
   await act(btn, "", async () => {
     if (!/\.(pdf|docx|txt|md)$/i.test(file.name)) throw new ApiError("Upload a .pdf, .docx, .txt or .md file.", 400);
     if (file.size > 5 * 1024 * 1024) throw new ApiError("Resume file is larger than 5 MB.", 400);
@@ -11879,10 +9942,10 @@ async function uploadResume(file, btn, err) {
     state.matchProfile = null;
     state.searchPlan = undefined;
     state.settingsData = null;
-    state.daily = null;
+    state.daily = state.starts = null;
     await refreshCoins(); // the setup checklist and the sidebar dots
     toast(data.personalized ? "Resume saved. Your roles were filled in from it." : "Resume saved");
-    renderResume(true);
+    done();
   }, err);
 }
 
@@ -12027,28 +10090,20 @@ async function renderResume(force) {
   const tailoredList = tailored.length
     ? h(
         "div",
-        { class: "rs-vers" },
+        { class: "list-card" },
         ...tailored.slice(0, 20).map((j) => {
-          const initials = (j.company || j.title || "J").trim().charAt(0).toUpperCase();
           const s = typeof j.score === "number" ? Math.round(j.score) : null;
-          const fitCls = s !== null ? (s >= 75 ? "df-fit" : s >= 50 ? "df-fit mid" : "df-fit warn") : null;
-          const pv = h("button", { class: "rs-pdf", type: "button", title: "Preview PDF", "aria-label": `Preview the resume for ${j.title || "this job"}` }, icon("eye"));
+          const pv = h("button", { class: "dl-act", type: "button", title: "Preview PDF", "aria-label": `Preview the resume for ${j.title || "this job"}` }, icon("eye"));
           pv.addEventListener("click", (e) => {
             e.stopPropagation();
             previewTailored(j.id, pv);
           });
-          return h(
-            "article",
-            { class: "rs-ver" },
-            h(
-              "button",
-              { class: "rs-ver-main", type: "button", onclick: () => openJobFromList(j.id, "resume") },
-              h("span", { class: "rs-av", text: initials }),
-              h("div", { class: "rs-vtxt" }, h("b", { text: j.title || "Untitled role" }), h("small", { text: [j.company, STATUS_LABELS[j.status]].filter(Boolean).join(" · ") })),
-              s !== null ? h("span", { class: fitCls, text: `${s}%` }) : null,
-            ),
-            pv,
-          );
+          return h("article", { class: "dl-row" },
+            h("button", { class: "dl-main", type: "button", onclick: () => openJobFromList(j.id, "resume") },
+              letterTile(j.company || j.title),
+              h("span", { class: "dl-txt" }, h("b", { text: j.title || "Untitled role" }), h("small", { text: [j.company, STATUS_LABELS[j.status]].filter(Boolean).join(" · ") }))),
+            s !== null ? h("span", { class: `fit-pill${s < 65 ? " low" : ""}`, text: `${s}%` }) : null,
+            pv);
         }),
       )
     : h(
@@ -12065,7 +10120,7 @@ const splitList = (v) => [...new Set(String(v || "").split(/[,\n]/).map((x) => x
 
 async function renderSettings(force) {
   const fromView = state.settingsFrom || "me";
-  const fromLabel = { daily: "Daily jobs", jobs: "Tracker", resume: "Resume", today: "Follow-ups", me: "Account & more" }[fromView] || "Account & more";
+  const fromLabel = { daily: "Home", jobs: "Tracker", resume: "Resume" }[fromView] || "Account";
   const backBtn = h("button", { type: "button", class: "sub-back", onclick: () => setView(fromView) }, icon("arrow-left"), fromLabel);
   if (force || !state.settingsData) {
     mountView(backBtn, loadingCard("Loading your settings…"));
@@ -12113,7 +10168,7 @@ function searchSettingsCard() {
       state.settingsData.cfg = await api("/api/config");
       state.matchProfile = null;
       state.searchPlan = undefined;
-      state.daily = null;
+      state.daily = state.starts = null;
       await refreshCoins();
       toast("Saved. New searches and Match % use these roles.");
       renderSettings();
@@ -12180,6 +10235,8 @@ function applyProfileCard() {
       const res = await api("/api/apply/profile", { method: "PUT", body });
       state.settingsData.ap = { ...ap, profile: res.profile, missing: res.missing || [], saved: true };
       if (state.apply) state.apply.profile = undefined;
+      const open = state.applySession?.payload; // "Fill again" on the form that is open uses the new answers
+      if (open?.profile) for (const [k, v] of Object.entries(res.profile)) if (v !== "" && v !== null) open.profile[k] = v;
       await refreshCoins();
       toast("Saved. Application forms fill with these answers.");
       renderSettings();
@@ -12200,11 +10257,6 @@ function applyProfileCard() {
     err,
     h("div", { class: "save-row" }, !EXTENSION_ONLY ? link(`${state.baseUrl}/settings/apply`, "Saved answers ↗", "link small") : h("span"), save),
   );
-}
-
-/* An external row (opens the ApplyAlter site in a new tab). */
-function railRow(href, title, sub) {
-  return h("a", { class: "lrow", href: safeUrl(href), target: "_blank", rel: "noopener noreferrer" }, h("span", { class: "row between" }, h("strong", { text: title }), h("span", { class: "lrow-go", text: "↗" })), h("span", { class: "small muted", text: sub }));
 }
 
 /* ---- Profile audit: open the user's own profile on a job site; "This tab" then reads it when they ask. */
@@ -12260,16 +10312,6 @@ function renderProfileHub() {
 /* ---- Account, all in the panel (user, 2026-12-19: no need to open the website). Same APIs as the website's
    Account page; each part opens in place, and the ones that need data load it only when opened. */
 const fmtDay = (v) => (v ? new Date(v).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "");
-
-function profileCompletionCard(me) {
-  const pr = me.profile;
-  if (!pr || pr.percent >= 100) return null;
-  const left = (pr.items || []).filter((x) => !x.done);
-  return h("section", { class: "card ac-progress" },
-    h("div", { class: "row between" }, h("strong", { text: "Finish your account" }), h("span", { class: "muted small", text: `${pr.percent}%` })),
-    h("span", { class: "rt-meter", "aria-hidden": "true" }, h("i", { style: `width:${pr.percent}%` })),
-    left.length ? h("p", { class: "muted small", text: `Left: ${left.map((x) => x.label).join(", ")}` }) : null);
-}
 
 function accountSections(me) {
   let billP = null;
@@ -12440,71 +10482,40 @@ function renderMe() {
   const b = state.baseUrl;
   const due = state.today ? state.today.due.length : 0;
   const setup = me.setup;
-  const settingsDue = !!(setup && setup.resume && (!setup.target_role || !setup.apply_profile));
+  const settingsDue = !!(setup && setup.resume && (!setup.target_role || !profileDone(setup)));
   const pr = me.profile;
   const pct = pr && typeof pr.percent === "number" ? pr.percent : 100;
   const leftSteps = pr && Array.isArray(pr.items) ? pr.items.filter((x) => !x.done).length : 0;
 
-  const accountHero = h(
-    "section",
-    { class: "dx-hero" },
-    h(
-      "div",
-      { class: "dx-top" },
-      h("span", { class: "dx-badge" }, h("span", { class: "dx-dot", "aria-hidden": "true" }), "Your Account"),
-      typeof me.coins === "number"
-        ? h("button", { type: "button", class: "mo-sparks-pill", onclick: openSparks, title: "Sparks pay for AI work" }, icon("sparkles"), `${me.coins.toLocaleString("en-IN")} Sparks`)
-        : null,
-    ),
-    h(
-      "div",
-      { class: "mo-who" },
-      h("span", { class: "mo-av", "aria-hidden": "true", text: initialsOf(name) }),
-      h("div", { class: "mo-ntxt" }, h("b", { text: name }), me.email ? h("span", { text: me.email }) : null),
-    ),
+  const accountHero = h("section", { class: "card me-card" },
+    h("div", { class: "me-who" },
+      h("span", { class: "me-av", "aria-hidden": "true", text: initialsOf(name) }),
+      h("div", { class: "min0 grow" }, h("p", { class: "card-title ellipsis", text: name }), me.email ? h("p", { class: "muted small ellipsis", title: me.email, text: me.email }) : null),
+      sparksChip(false)),
     pct < 100
-      ? h(
-          "div",
-          { class: "mo-prog" },
-          h("div", { class: "mo-bar", "aria-hidden": "true" }, h("span", { style: `width:${pct}%` })),
-          h("span", { text: `${pct}% · ${leftSteps} step${leftSteps === 1 ? "" : "s"} left` }),
-        )
+      ? h("div", { class: "me-prog" }, h("span", { class: "gr-bar", "aria-hidden": "true" }, h("i", { style: `width:${pct}%` })), h("span", { text: `${pct}% · ${leftSteps} step${leftSteps === 1 ? "" : "s"} left` }))
       : null,
-    h(
-      "div",
-      { class: "mo-acts" },
+    h("div", { class: "me-acts" },
       typeof me.coins === "number"
-        ? h("button", { type: "button", class: "rs-btn-w", onclick: openSparks }, icon("sparkles"), "Get Sparks")
-        : h("button", { type: "button", class: "rs-btn-w", onclick: () => setView("settings") }, icon("settings"), "Setup profile"),
-      h("button", { type: "button", class: "rs-btn-g", onclick: () => openExtSheet("Support", (box) => box.append(reportButton("Reported from Account & more"))) }, icon("life-buoy"), "Support"),
-    ),
-  );
+        ? h("button", { type: "button", class: "pri-btn", onclick: openSparks }, icon("sparkles"), "Get Sparks")
+        : h("button", { type: "button", class: "pri-btn", onclick: () => setView("settings") }, icon("settings"), "Set up profile"),
+      EXTENSION_ONLY ? null : h("a", { class: "btn sec-btn", href: safeUrl(`${b}/dashboard`), target: "_blank", rel: "noopener noreferrer" }, "Open dashboard", icon("arrow-up-right"))));
 
-  const toolRow = (ic, title, sub, view, badge, warn) =>
-    h(
-      "button",
-      { type: "button", class: "dx-row mo-row-btn", onclick: () => setView(view) },
+  const rowBtn = (ic, title, sub, onclick, badge, warn) =>
+    h("button", { type: "button", class: "dx-row mo-row-btn", onclick },
       h("div", { class: "dx-rl" }, h("span", { class: "dx-ric" }, icon(ic)), h("div", { class: "dx-rtxt" }, h("b", { text: title }), h("small", { text: sub }))),
-      h(
-        "span",
-        { class: "dx-rr" },
-        badge ? h("span", { class: `m-badge${warn ? "" : " ok"}`, text: badge }) : null,
-        icon("chevron-right"),
-      ),
-    );
+      h("span", { class: "dx-rr" }, badge ? h("span", { class: `m-badge${warn ? "" : " ok"}`, text: badge }) : null, icon("chevron-right")));
+  const toolRow = (ic, title, sub, view, badge, warn) => rowBtn(ic, title, sub, () => setView(view), badge, warn);
 
   const toolsCard = h(
     "section",
     { class: "dx-list" },
-    toolRow("clock", "Follow-ups due", "Polite nudges for waiting replies", "today", due ? `${due} due` : null, true),
+    toolRow("clock", "Follow-ups due", "Polite nudges for waiting replies", "jobs", due ? `${due} due` : null, true),
     toolRow("settings", "Search & autofill", "Target roles & form profile", "settings", settingsDue ? "Setup" : "Ready", settingsDue),
+    rowBtn("mail", "Job sites and alerts", "LinkedIn, Naukri, Indeed and Gmail", () => { state.portalsFrom = "me"; setView("portals"); }),
     toolRow("user-round-check", "Profile audit", "LinkedIn & Naukri free score", "profile", null, false),
-    h(
-      "button",
-      { type: "button", class: "dx-row mo-row-btn", onclick: openGuideSheet },
-      h("div", { class: "dx-rl" }, h("span", { class: "dx-ric" }, icon("info")), h("div", { class: "dx-rtxt" }, h("b", { text: "Quick guide & 5-tab tour" }), h("small", { text: "See what each tab does or replay tour" }))),
-      h("span", { class: "dx-rr" }, icon("chevron-right")),
-    ),
+    rowBtn("info", "Quick guide & tour", "See what each tab does", openGuideSheet),
+    rowBtn("life-buoy", "Help & support", "Tell us what went wrong", () => openExtSheet("Support", (box) => box.append(reportButton("Reported from Account & more")))),
   );
 
   const accPanel = h("div", { class: `mo-acc-panel${state.accountOpen ? "" : " hidden"}` }, accountSections(me));
@@ -12536,29 +10547,14 @@ function renderMe() {
     h(
       "div",
       { class: "dx-row" },
-      h("div", { class: "dx-rl" }, h("span", { class: "dx-ric n" }, icon("sun")), h("div", { class: "dx-rtxt" }, h("b", { text: "Theme" }))),
+      h("div", { class: "dx-rl" }, h("span", { class: "dx-ric n" }, icon("sun")), h("div", { class: "dx-rtxt" }, h("b", { text: "Appearance" }), h("small", { text: "Same as your computer, light or dark" }))),
       themePicker(),
     ),
   );
 
-  const foot = h(
-    "div",
-    { class: "mo-foot" },
-    !EXTENSION_ONLY
-      ? h("a", { class: "mo-foot-btn", href: safeUrl(`${b}/dashboard`), target: "_blank", rel: "noopener noreferrer" }, "Web dashboard", icon("arrow-up-right"))
-      : h("span"),
-    h("button", { type: "button", class: "mo-foot-btn danger", onclick: logOut }, icon("log-out"), "Log out"),
-  );
+  const foot = h("button", { type: "button", class: "me-out", onclick: logOut }, "Log out");
 
-  mountView(
-    accountHero,
-    dailyGiftMeCard(me.daily_coins),
-    h("span", { class: "mo-sec", text: "Extension tools" }),
-    toolsCard,
-    h("span", { class: "mo-sec", text: "Settings & security" }),
-    settingsCard,
-    foot,
-  );
+  mountView(accountHero, dailyGiftMeCard(me.daily_coins), toolsCard, settingsCard, foot);
 }
 
 /* ---- Game-style Daily Sparks Check-in Modal + Account Card ---- */
@@ -12567,9 +10563,10 @@ const DAILY_GIFT_SEEN_KEY = "applyalterDailyGiftSeen";
 function canPromptDailyGift() {
   const me = state.me;
   if (!me || me.role === "admin") return false;
-  if (GATE_STEPS.includes(me.next_step)) return false;
+  if (gated(me)) return false;
   if (me.phone_prompt && !state.phoneSkipped) return false;
   if (state.verifyingPhone || state.busy > 0) return false;
+  if (["connect", "follow", "mail", "update", "portals"].includes(state.view)) return false; // in the middle of something on LinkedIn or Gmail
   if (state.tourStep != null) return false;
   const sheetOpen = !$("sheet-overlay")?.classList.contains("hidden");
   const swalOpen = !!document.querySelector(".swal2-container");
@@ -12579,8 +10576,8 @@ function canPromptDailyGift() {
 async function maybeOpenDailyGift() {
   const me = state.me;
   if (!me || state.dailyGiftChecked || me.role === "admin") return;
-  if (GATE_STEPS.includes(me.next_step) || (me.phone_prompt && !state.phoneSkipped)) return;
-  if (state.tourStep != null) return;
+  if (gated(me) || (me.phone_prompt && !state.phoneSkipped)) return;
+  if (state.tourStep != null || !onHome() || state.run?.running) return; // never over a job or a search: next time Home opens
   state.dailyGiftChecked = true;
   const asked = `${me.id}:${new Date().toDateString()}`; // the panel starts again on every page: ask once a day
   if ((await kept("applyalterGiftAsked")) === asked) return;
@@ -12868,53 +10865,46 @@ function openDailyGiftModal(initialDaily = null) {
   });
 }
 
-/* ---- First-Run Welcome, Live 5-Tab Spotlight Tour & Persistent ? Guide ---- */
+/* ---- First-Run Welcome, the four-tab tour & Persistent ? Guide ---- */
 const ONBOARDING_SEEN_KEY = "applyalterOnboardingSeen";
+const TOUR_DUE_KEY = "applyalterTourDue"; // set by a sign-in here; kept because setup or the code check can come before the tour
+const tourDue = () => chrome.storage.local.set({ [TOUR_DUE_KEY]: true }).catch(() => {});
 const TOUR_STEPS = [
-  {
-    view: "tab",
-    navSel: '[data-view="tab"]',
-    tag: "Tab 1 of 5 · This tab",
-    title: "Score & apply on the active job",
-    body: "Keep any job post open in your browser. Come here to check missing skills, tailor your resume PDF, and autofill forms.",
-    nextLabel: "Next: Daily",
-    fallbackX: 39,
-  },
   {
     view: "daily",
     navSel: '[data-view="daily"]',
-    tag: "Tab 2 of 5 · Daily",
-    title: "Fresh matches every morning",
-    body: "Each morning we search job boards and company career pages for your target roles and rank the new posts here.",
+    tag: "1 of 4 · Home",
+    title: "New jobs every morning",
+    body: "Each morning we search job boards and company career pages for your roles. Open any job post and it shows on top here.",
     nextLabel: "Next: Tracker",
-    fallbackX: 114,
+    fallbackX: 50,
   },
   {
     view: "jobs",
     navSel: '[data-view="jobs"]',
-    tag: "Tab 3 of 5 · Tracker",
-    title: "Track every application stage",
-    body: "See every saved, applied, and interview job in one clean pipeline — update status, inspect fit notes, or reopen anytime.",
+    tag: "2 of 4 · Tracker",
+    title: "What to do today",
+    body: "Every job you saved or applied to. The ones that need you, like a follow-up, are on top.",
     nextLabel: "Next: Resume",
-    fallbackX: 190,
+    fallbackX: 140,
   },
   {
     view: "resume",
     navSel: '[data-view="resume"]',
-    tag: "Tab 4 of 5 · Resume",
-    title: "Master profile & tailored PDFs",
-    body: "Keep your core resume updated once, download ATS-clean PDFs anytime, and access every tailored version you created.",
-    nextLabel: "Next: More",
-    fallbackX: 266,
+    tag: "3 of 4 · Resume",
+    title: "Your resume",
+    body: "Keep your main resume here. Every version made for a job is here too.",
+    nextLabel: "Next: Account",
+    fallbackX: 240,
   },
   {
     view: "me",
-    navSel: "#more-nav-btn",
-    tag: "Tab 5 of 5 · More",
-    title: "Daily Sparks, follow-ups & setup",
-    body: "Claim your free Daily Sparks, see which follow-ups are due, check your profile, and switch Light/Dark theme here.",
-    nextLabel: "Done · Start applying ✓",
-    fallbackX: 341,
+    navSel: '[data-view="me"]',
+    tag: "4 of 4 · Account",
+    title: "Sparks and settings",
+    body: "Your free daily Sparks, your details for forms, and light or dark.",
+    nextLabel: "Start",
+    fallbackX: 330,
   },
 ];
 
@@ -12944,10 +10934,14 @@ async function hasSeenOnboarding() {
 async function maybeOpenOnboarding() {
   const me = state.me;
   if (!me || state.onboardingChecked) return;
-  if (GATE_STEPS.includes(me.next_step) || (me.phone_prompt && !state.phoneSkipped) || state.verifyingPhone) return;
+  if (gated(me) || (me.phone_prompt && !state.phoneSkipped) || state.verifyingPhone) return;
   state.onboardingChecked = true;
+  // Only right after logging in or signing up here (user, 2026-12-29): "seen" is forgotten when the extension is added
+  // again, and the tour came back for someone who had ended it.
+  if (!(await chrome.storage.local.get(TOUR_DUE_KEY).catch(() => ({})))[TOUR_DUE_KEY]) return;
+  chrome.storage.local.remove(TOUR_DUE_KEY).catch(() => {});
   if (await hasSeenOnboarding()) return;
-  // First sign-in on this account: the 5-tab tour opens by itself (user, 2026-12-22). There used to be a welcome
+  // First sign-in on this account: the tab tour opens by itself (user, 2026-12-22). There used to be a welcome
   // screen before it that only asked "start the tour or skip"; "End tour" does the skipping now, and Guide ->
   // "Replay tour" brings it back. Marked seen at the start, so closing the panel mid-tour doesn't replay it.
   void markOnboardingSeen();
@@ -12970,7 +10964,7 @@ function positionTourArrow() {
 }
 
 function startTabTour(stepIdx = 0) {
-  if (!state.me || GATE_STEPS.includes(state.me.next_step)) return;
+  if (!state.me || gated(state.me)) return;
   const idx = Math.max(0, Math.min(TOUR_STEPS.length - 1, stepIdx));
   const starting = state.tourStep == null;
   state.tourStep = idx;
@@ -13051,13 +11045,12 @@ function endTabTour(opts = {}) {
 }
 
 function openGuideSheet() {
-  if (!state.me || GATE_STEPS.includes(state.me.next_step)) return;
+  if (!state.me || gated(state.me)) return;
   const tabRows = [
-    { ic: "scan-text", title: "This tab", sub: "Score active post, tailor CV, outreach & autofill", view: "tab" },
-    { ic: "calendar-clock", title: "Daily", sub: "Automated daily job shortlist for your roles", view: "daily" },
-    { ic: "briefcase-business", title: "Tracker", sub: "Saved, applied & interview pipeline", view: "jobs" },
-    { ic: "file-text", title: "Resume", sub: "Master resume & tailored PDF exports", view: "resume" },
-    { ic: "layout-dashboard", title: "More", sub: "Daily Sparks check-in, follow-ups & audit", view: "me" },
+    { ic: "house", title: "Home", sub: "The job on this page, and today's new jobs", view: "daily" },
+    { ic: "briefcase-business", title: "Tracker", sub: "Saved and applied jobs, what to do today", view: "jobs" },
+    { ic: "file-text", title: "Resume", sub: "Your main resume and the tailored ones", view: "resume" },
+    { ic: "user", title: "Account", sub: "Sparks, details for forms, settings", view: "me" },
   ];
   openExtSheet("Quick Guide", (body) => {
     body.append(
@@ -13067,7 +11060,7 @@ function openGuideSheet() {
         h(
           "div",
           { class: "qg-banner" },
-          h("div", null, h("b", { text: "Interactive 5-tab walkthrough" }), h("small", { text: "Step through every tab in 30 seconds" })),
+          h("div", null, h("b", { text: "See the four tabs" }), h("small", { text: "Takes 30 seconds" })),
           h(
             "button",
             {
@@ -13082,7 +11075,7 @@ function openGuideSheet() {
             "Replay tour",
           ),
         ),
-        h("div", { class: "qg-lbl", text: "All 5 Tabs · Tap to open" }),
+        h("div", { class: "qg-lbl", text: "Tap to open" }),
         h(
           "div",
           { class: "qg-list" },
@@ -13107,18 +11100,6 @@ function openGuideSheet() {
       ),
     );
   });
-}
-
-/* The Me tab's "Daily job list" row: its second line says how the daily search stands, filled in when /api/daily
-   answers so the tab never waits for it. It opens the panel's Daily jobs page. */
-function dailyRow(el) {
-  const sub = el.querySelector(".nav-row-txt span");
-  loadDaily()
-    .then((d) => {
-      if (sub && d) sub.textContent = dailySummary(d.st);
-    })
-    .catch(() => {});
-  return el;
 }
 
 /* Buying sparks: Chrome lets an extension run no outside scripts, so Razorpay's checkout can't open in the panel.
@@ -13449,6 +11430,33 @@ async function waitTabLoaded(tabId, ms = 15_000) {
   await sleep(800); // forms draw their fields a moment after load
 }
 
+/* Two links that name different jobs (a long number or id in each, none shared): never the same application. */
+function otherJobLink(a, b) {
+  const ids = (u) => String(u || "").split("#")[0].toLowerCase().match(/[0-9a-f]{8}-[0-9a-f-]{27}|\d{5,}/g) || [];
+  const x = ids(a);
+  const y = ids(b);
+  return x.length > 0 && y.length > 0 && !x.some((i) => y.includes(i));
+}
+
+/* The next page of a form the user already said yes to. A page without a form, or a sign-in page, is left alone. */
+async function fillNextPage(activeTab, s, current) {
+  if (state.page) state.page.tabUrl = activeTab.url;
+  await waitTabLoaded(activeTab.id);
+  const scan = await scanForm();
+  if (!current() || !s.follow || s.submitted || !scan.found || scan.login) return;
+  if (scan.resumeUpload && s.attached) return "ask"; // asks for a resume again: maybe another job's form
+  try {
+    const before = s.filled.length + s.fromMemory;
+    s.pageUrl = activeTab.url;
+    await fillPass(s);
+    state.tab = "apply";
+    if (state.job && state.job.id === s.jobId) renderJob();
+    if (s.filled.length + s.fromMemory > before) toast("Filled this page. Check it before you continue.");
+  } catch (e) {
+    showErrorModal(userMessage(e), "Couldn't fill this page", false, "warning");
+  }
+}
+
 /* The application form went to its next page on the same site (Next on Workday, Greenhouse...). Ask, keeping the
    job, the answers and the fill session; "Fill this page" fills (or reads) the new page for the same job. */
 let stepAsk = 0;
@@ -13462,11 +11470,15 @@ async function askFormStep(activeTab) {
   }
   const my = ++stepAsk;
   const j = state.job;
+  // One yes covers the rest of this form: every next page is filled as it opens (Submit stays the user's).
+  if (live?.follow && live.jobId === j?.id && !otherJobLink(live.pageUrl, activeTab.url)) {
+    if ((await fillNextPage(activeTab, live, () => my === stepAsk)) !== "ask") return;
+  }
   state.stepOpen = true;
   const r = await Swal.fire({
     icon: "question",
     titleText: "The form moved to its next page",
-    text: `Fill this page too? Your job (${j.title}${j.company ? ` · ${j.company}` : ""}) and your answers stay as they are.`,
+    text: `Fill this page too? Your job (${j.title}${j.company ? ` · ${j.company}` : ""}) and your answers stay as they are.${live ? " The pages after it fill by themselves too. You press Submit." : ""}`,
     showCancelButton: true,
     confirmButtonText: openFillSession() ? "Fill this page" : "Read this page",
     cancelButtonText: "Not now",
@@ -13483,6 +11495,8 @@ async function askFormStep(activeTab) {
   try {
     const s = openFillSession();
     if (s && s.jobId === j.id) {
+      s.follow = true;
+      s.pageUrl = activeTab.url;
       await fillPass(s);
       if (s.filled.length || s.fromMemory) toast("Filled this page. Check it before you continue.");
     } else {
@@ -13499,9 +11513,13 @@ let changeTimer;
 function onPageChange(reason = "updated") {
   clearTimeout(changeTimer);
   changeTimer = setTimeout(async () => {
-    if (!state.me) return;
+    if (!state.me || needsSetup()) return;
     // On Jobs / Daily / Me / Resume the browser tab isn't on screen: note it and read it when "This tab" opens
     // again (setView). Before, every tab switch there asked "You switched tabs, reload page?".
+    if (state.view === "daily" && !hasActiveExtensionWork()) { // Home shows what is on the page: follow it
+      setView("tab");
+      return detect({ quiet: true });
+    }
     if (state.view !== "tab") {
       state.pageStale = true;
       return;
@@ -13687,7 +11705,6 @@ async function init() {
   trackNavigation();
 
   chrome.storage.onChanged.addListener((ch, area) => { // the panel was already open
-    if (area === "session" && ch[START_AUTO_KEY]?.newValue && state.me) autoApplyAsked();
   });
   chrome.tabs.onActivated.addListener((info) => {
     if (OWN_TAB === null ? state.windowId !== null && info.windowId !== state.windowId : info.tabId !== OWN_TAB) return;
@@ -13720,7 +11737,6 @@ async function init() {
   // The application form reports Submit (applyForm's watcher): mark Applied, or ask, or wait for the next page.
   chrome.runtime.onMessage.addListener((msg, sender) => {
     if (!msg || !/^applyalter-(submit|answers|step)$/.test(msg.type || "") || !msg.jobId || !msg.appId) return;
-    if (window.ApplyReady?.owns(msg.appId)) return; // a form filled in Auto apply: handled there (ready/ready.js)
     if (OWN_TAB !== null && sender.tab?.id !== OWN_TAB) return;
     if (msg.type === "applyalter-answers" || (msg.type === "applyalter-submit" && msg.answers)) {
       const answers = Array.isArray(msg.answers) ? msg.answers : [];
@@ -13731,7 +11747,7 @@ async function init() {
     if (msg.type === "applyalter-step") {
       // A new step of a multi-step form opened: fill it like the first one.
       const s = state.applySession;
-      if (!s || s.appId !== msg.appId || s.submitted || state.busy) return;
+      if (!s || s.appId !== msg.appId || s.submitted || state.busy > (state.ready?.on ? 1 : 0)) return; // the mail and note being made don't hold up the form
       s.stepFilledAt = Date.now();
       fillPass(s)
         .then(() => {
@@ -13763,7 +11779,9 @@ async function init() {
   await start();
 }
 
-init();
+// after jobpage.js and getready.js, which start-up already uses
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => init(), { once: true });
+else init();
 
 /* Development only (the local build ships dev-stamp.txt): while the panel is open, a new build in the folder
    reloads the extension and the open tab. The background script does the same, but Chrome puts it to sleep. */

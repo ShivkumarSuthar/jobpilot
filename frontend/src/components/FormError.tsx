@@ -46,7 +46,7 @@ export function FormError({
   if (isOurProblem(message) || /heavy load/i.test(message) || adminDebugFor(message)) return <ErrorBox message={message} />;
   if (badField(message)) return <Bubble key={message} message={message} onUseEmail={onUseEmail} />;
   return (
-    <p role="alert" className={`flex items-start gap-1.5 text-left text-[13.5px] leading-snug text-danger ${className}`}>
+    <p role="alert" className={`flex items-start gap-1.5 text-left text-[14px] leading-snug text-danger ${className}`}>
       <AlertCircle className="mt-[2px] h-4 w-4 shrink-0" aria-hidden="true" />
       <span className="min-w-0 break-words">{message}</span>
     </p>
@@ -101,7 +101,7 @@ function Bubble({ message, onUseEmail }: { message: string; onUseEmail?: (email:
       <span className="min-w-0 break-words">
         {/incorrect email or password/i.test(message) ? (
           <>
-            <b>Wrong email or password</b>
+            <b>Wrong password</b>
             Try again or{" "}
             <Link href="/forgot-password" className={link}>
               reset your password

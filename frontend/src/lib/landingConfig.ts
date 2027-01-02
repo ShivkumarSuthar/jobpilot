@@ -1,4 +1,5 @@
 import { duration } from "@/lib/coinValidity";
+import { siteFetch } from "@/lib/siteFetch";
 import { sparks } from "@/lib/sparks";
 import type { TeamMember } from "@/lib/types";
 
@@ -106,11 +107,8 @@ export async function loadLandingConfig(): Promise<LandingConfig> {
   let teamMembers: TeamMember[] = [];
 
   try {
-    const r = await fetch(`${process.env.BACKEND_URL ?? "http://127.0.0.1:8000"}/api/public/legal`, {
-      next: { revalidate: 60 },
-      signal: AbortSignal.timeout(2000),
-    });
-    const data = r.ok ? await r.json() : null;
+    const r = await siteFetch("/api/public/legal", 2000);
+    const data = r?.ok ? await r.json() : null;
     if (data) {
       interviewPrepEnabled = Boolean(data.interview_prep_enabled);
       if (Number.isInteger(data.auto_run_hour) && data.auto_run_hour >= 0 && data.auto_run_hour <= 23) runHour = data.auto_run_hour;

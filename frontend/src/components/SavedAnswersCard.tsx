@@ -14,7 +14,7 @@ import { Button, ErrorBox, Skeleton } from "./ui";
    on. An answer that names a company is used for that company only. Free. */
 
 const inputCls =
-  "focus-ring w-full rounded-xl border border-border bg-background px-3 py-2 text-sm transition placeholder:text-muted focus:border-accent";
+  "focus-ring w-full rounded-[12px] border border-border bg-background px-3 py-2 text-sm transition placeholder:text-muted focus:border-accent";
 
 export function SavedAnswersCard() {
   const [rows, setRows] = useState<SavedAnswer[] | null>(null);
@@ -94,7 +94,7 @@ export function SavedAnswersCard() {
   }
 
   if (error && !rows) return <ErrorBox message={error} />;
-  if (!rows) return <Skeleton className="h-48 !rounded-2xl" />;
+  if (!rows) return <Skeleton className="h-48 !rounded-[16px]" />;
 
   return (
     <Accordion
@@ -110,7 +110,7 @@ export function SavedAnswersCard() {
       </label>
 
       {rows.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted">
+        <p className="rounded-[12px] border border-dashed border-border p-4 text-sm text-muted">
           Nothing saved yet. When you submit a form filled with the extension, the answers you typed yourself are saved
           here. Personal questions (gender, category, birth date...), consent boxes and ID numbers are never saved.
         </p>
@@ -122,7 +122,7 @@ export function SavedAnswersCard() {
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search questions and answers" className={`${inputCls} pl-9`} />
             </div>
           )}
-          <ul className="divide-y divide-border rounded-xl border border-border">
+          <ul className="divide-y divide-border rounded-[12px] border border-border">
             {shown.map((r) => (
               <li key={r.id} className="space-y-1.5 p-3.5">
                 <div className="flex items-start justify-between gap-3">
@@ -132,7 +132,7 @@ export function SavedAnswersCard() {
                       <button
                         type="button"
                         onClick={() => setEditing({ id: r.id, text: r.answer })}
-                        className="focus-ring rounded-lg p-1.5 text-muted hover:text-foreground"
+                        className="focus-ring rounded-[8px] p-1.5 text-muted hover:text-foreground"
                         aria-label="Edit answer"
                       >
                         <Pencil className="h-3.5 w-3.5" />
@@ -142,7 +142,7 @@ export function SavedAnswersCard() {
                       type="button"
                       onClick={() => remove(r.id)}
                       disabled={busy === r.id}
-                      className="focus-ring rounded-lg p-1.5 text-muted hover:text-foreground disabled:opacity-50"
+                      className="focus-ring rounded-[8px] p-1.5 text-muted hover:text-foreground disabled:opacity-50"
                       aria-label="Delete answer"
                     >
                       <Trash2 className="h-3.5 w-3.5" />

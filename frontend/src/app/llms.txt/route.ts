@@ -1,14 +1,13 @@
 import { aboutForLlms, fetchPublicBootstrap } from "@/lib/seo";
+import { siteFetch } from "@/lib/siteFetch";
 import { CHROME_STORE_URL, SITE, SITE_URL } from "@/lib/site";
 import { sparks } from "@/lib/sparks";
 import { COMPARE_PAGES } from "@/lib/compare";
 
 /* /llms.txt: a short, plain description of ApplyAlter for AI assistants and AI search (the llms.txt convention),
    so they describe it correctly and link the right pages. Reads live base URL & billing config from backend. */
-// Cached and rebuilt in the background (ISR); see PUBLIC_REVALIDATE in lib/seo.ts.
-export const revalidate = 60;
-
-const BACKEND_URL = process.env.BACKEND_URL ?? "http://127.0.0.1:8000";
+// Cached and rebuilt in the background (ISR); see lib/siteFetch.ts.
+export const revalidate = 86400;
 
 type LegalBilling = {
   packs?: { code: string; name: string; price_inr: number; coins: number }[];
@@ -27,34 +26,17 @@ async function fetchLegalBilling(): Promise<{
   billing?: LegalBilling;
   interview_prep_enabled?: boolean;
 } | null> {
-  try {
-    const res = await fetch(`${BACKEND_URL}/api/public/legal`, {
-      cache: "no-store",
-      signal: AbortSignal.timeout(1800),
-    });
-    if (!res.ok) return null;
-    return (await res.json()) as { billing?: LegalBilling; interview_prep_enabled?: boolean };
-  } catch {
-    return null;
-  }
+  const res = await siteFetch("/api/public/legal", 2000);
+  if (!res?.ok) return null;
+  return (await res.json()) as { billing?: LegalBilling; interview_prep_enabled?: boolean };
 }
 
-export async function GET(req: Request) {
+// No request in here: reading it would build this file again for every crawler.
+export async function GET() {
   const [boot, legal] = await Promise.all([fetchPublicBootstrap(), fetchLegalBilling()]);
-
-  let reqOrigin = "";
-  try {
-    const u = new URL(req.url);
-    if (u.hostname && u.hostname !== "localhost" && u.hostname !== "127.0.0.1") {
-      reqOrigin = u.origin.replace(/\/+$/, "");
-    }
-  } catch {
-    /* ignore */
-  }
 
   const baseUrl =
     boot?.global.resolved_base_url ||
-    reqOrigin ||
     (SITE_URL.includes("localhost") ? "https://applyalter.in" : SITE_URL);
 
   const b = legal?.billing;
@@ -114,7 +96,7 @@ ${aboutForLlms(boot, baseUrl)}
 - Writes the cover letter, an email to the recruiter and LinkedIn connection notes.
 - Finds recruiters, hiring managers, alumni and ex-colleagues at the company.
 ${interviewLine}- Tracks every application (Saved, Applied, Interview, Offer) with follow-up reminders.
-- Chrome extension: on a job post (LinkedIn, Naukri, Indeed, Workday, Greenhouse, company career pages) a box on the page saves, scores, and helps fill application forms for the user to review and submit.
+- Chrome extension: on a job post (LinkedIn, Naukri, Indeed, Workday, Greenhouse, company career pages) a box on the page saves, scores, and helps fill application forms for the user to review and submit (on Naukri it helps put the tailored resume on the user's profile instead of filling forms).
 - It never applies or sends messages on the user's behalf.
 
 ## Pricing

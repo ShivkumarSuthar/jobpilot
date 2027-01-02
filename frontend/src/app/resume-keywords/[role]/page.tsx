@@ -12,7 +12,7 @@ import type { JobMarketPage } from "@/lib/types";
 /* /resume-keywords/<role>: the skills recent job posts in India ask for one role, from the same job-pool snapshot
    as /jobs-in/india/<role> (agent/seo_jobs.py). Data no competitor has; every number comes from that snapshot.
    Indexed only with enough posts and at least MIN_SKILLS skills (same rule in seo_jobs.sitemap_entries). */
-export const revalidate = 60;
+export const revalidate = 86400;
 export async function generateStaticParams() {
   return [];
 }
@@ -154,7 +154,7 @@ export default async function ResumeKeywordsRolePage({ params }: Params) {
           )}
         </section>
 
-        <div className="mt-10 flex flex-wrap items-center gap-3 rounded-[22px] bg-[var(--deep)] p-6 text-white sm:p-8">
+        <div className="mt-10 flex flex-wrap items-center gap-3 rounded-[20px] bg-[var(--deep)] p-6 text-white sm:p-8">
           <div className="min-w-0 flex-1">
             <p className="text-lg font-bold">Which of these does your resume show?</p>
             <p className="mt-1 text-sm text-[var(--on-deep-muted)]">Free resume score against real {name} posts. No card, nothing saved.</p>

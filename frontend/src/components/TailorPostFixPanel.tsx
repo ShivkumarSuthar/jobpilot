@@ -70,7 +70,7 @@ export function TailorPostFixPanel({
   }
 
   return (
-    <div className="space-y-3 rounded-xl border border-warning/30 bg-warning-soft p-4">
+    <div className="space-y-3 rounded-[12px] border border-warning/30 bg-warning-soft p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <AlertTriangle className="h-4 w-4 text-warning" />
@@ -120,7 +120,7 @@ export function TailorPostFixPanel({
       )}
 
       {pickedNames.length > 0 && (
-        <div className="space-y-1.5 rounded-lg border border-border/70 bg-surface p-2.5">
+        <div className="space-y-1.5 rounded-[8px] border border-border/70 bg-surface p-2.5">
           {pickedNames.map((skill) => (
             <div key={skill} className="grid items-center gap-2 sm:grid-cols-[110px_155px_1fr]">
               <span className="truncate text-xs font-semibold text-foreground">{skill}</span>
@@ -129,7 +129,7 @@ export function TailorPostFixPanel({
                 onChange={(e) =>
                   setPicked((prev) => ({ ...prev, [skill]: { ...prev[skill], placement: e.target.value as Placement } }))
                 }
-                className="focus-ring rounded-md border border-border bg-background px-2 py-1 text-xs"
+                className="focus-ring rounded-[8px] border border-border bg-background px-2 py-1 text-xs"
               >
                 <option value="experience">In Experience bullet</option>
                 <option value="project">In Project bullet</option>
@@ -143,7 +143,7 @@ export function TailorPostFixPanel({
                   setPicked((prev) => ({ ...prev, [skill]: { ...prev[skill], context: e.target.value } }))
                 }
                 placeholder="Where/how you used it (optional)..."
-                className="focus-ring rounded-md border border-border bg-background px-2.5 py-1 text-xs"
+                className="focus-ring rounded-[8px] border border-border bg-background px-2.5 py-1 text-xs"
               />
             </div>
           ))}
@@ -156,7 +156,7 @@ export function TailorPostFixPanel({
           value={note}
           onChange={(e) => setNote(e.target.value)}
           placeholder="Add a project, cert, metric (e.g. 'Built Docker setup' or '40% faster load')..."
-          className="focus-ring flex-1 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs text-foreground placeholder:text-muted"
+          className="focus-ring flex-1 rounded-[8px] border border-border bg-surface px-3 py-1.5 text-xs text-foreground placeholder:text-muted"
         />
         <button
           type="button"
@@ -169,7 +169,7 @@ export function TailorPostFixPanel({
                 : "keep",
             )
           }
-          className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-[8px] border px-2.5 py-1.5 text-xs font-medium transition ${
             layoutPref !== "keep"
               ? "border-accent bg-accent/12 text-foreground"
               : "border-border bg-surface text-muted hover:text-foreground"

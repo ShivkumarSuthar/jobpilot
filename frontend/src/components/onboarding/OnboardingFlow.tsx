@@ -1,5 +1,7 @@
 "use client";
 
+import { OnboardingSkeleton, StepOneTitle } from "./OnboardingSkeleton";
+import { SECTIONS, type SectionId } from "./sections";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -9,24 +11,19 @@ import {
   ChevronUp,
   CloudUpload,
   Eye,
-  FileText,
-  GraduationCap,
   Info,
-  Loader2,
   MapPin,
-  Phone,
   Plus,
   X,
 } from "lucide-react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BrandLockup } from "@/components/BrandMark";
 import { FilePreview } from "@/components/FilePreview";
 import { swalError, useToast } from "@/components/Toast";
 import { Button } from "@/components/ui";
+import { SetupSites } from "@/components/onboarding/SetupSites";
 import { api } from "@/lib/api";
-import { CHROME_STORE_URL } from "@/lib/site";
 import type { AppConfig, ApplyProfile, Stats, User, YesNo } from "@/lib/types";
 
 const ROLE_CHIPS = [
@@ -58,17 +55,6 @@ const SKILL_RANGES = [
 ] as const;
 
 const TRAVEL_OPTS = ["None", "Occasional", "Frequent"] as const;
-
-type SectionId = "resume" | "roles" | "experience" | "skills" | "education" | "review";
-
-const SECTIONS: { id: SectionId; num: number; label: string }[] = [
-  { id: "resume", num: 1, label: "Upload resume" },
-  { id: "roles", num: 2, label: "Target roles & cities" },
-  { id: "experience", num: 3, label: "Experience & CTC" },
-  { id: "skills", num: 4, label: "Skills & years" },
-  { id: "education", num: 5, label: "Education & contact" },
-  { id: "review", num: 6, label: "Verify & finish" },
-];
 
 export const ONBOARDING_WELCOME_KEY = "aa_onboarding_welcome";
 /** Setup was finished before the email/mobile check: the first search still has to start. */
@@ -129,8 +115,10 @@ function emptyApplyProfile(): ApplyProfile {
     current_company: "",
     current_title: "",
     experience_years: "",
+    relevant_experience_years: "",
     notice_period_days: "",
     current_ctc_lpa: "",
+    current_fixed_lpa: "",
     expected_ctc_lpa: "",
     relocate: "",
     degree: "",
@@ -179,9 +167,38 @@ function formatBytes(bytes: number): string {
 
 function AutoBadge({ label = "Auto-filled · Verify" }: { label?: string }) {
   return (
-    <span className="inline-flex items-center rounded-full bg-[var(--success-soft)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--success)]">
+    <span className="inline-flex shrink-0 items-center rounded-full bg-[var(--surface-2)] px-2.5 py-0.5 text-[11px] whitespace-nowrap font-semibold text-[var(--muted)]">
       {label}
     </span>
+  );
+}
+
+/** Three short facts under a step's form, so a short step doesn't leave half the page empty. Only things that are true today.
+    `tall` = only where the window has room left under the form, `wide` = every computer, `card` = inside the form, phones too, numbered: what happens one after the other. */
+function StepNotes({ items, show = "tall" }: { items: [string, string][]; show?: "tall" | "wide" | "card" }) {
+  return (
+    <ul
+      className={`gap-x-10 gap-y-4 lg:grid-cols-3 ${
+        show === "card" ? "grid" : show === "wide" ? "mt-6 hidden px-1 lg:grid" : "mt-6 hidden px-1 lg:[@media(min-height:860px)]:grid"
+      }`}
+    >
+      {items.map(([title, text], i) => (
+        <li key={title} className="flex gap-3">
+          {show === "card" && (
+            <span
+              aria-hidden
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--deep)] text-[13px] font-semibold text-white"
+            >
+              {i + 1}
+            </span>
+          )}
+          <div className="min-w-0">
+            <b className="block text-[14px] font-semibold text-[var(--ink)]">{title}</b>
+            <span className="mt-0.5 block text-[13px] leading-[1.5] text-[var(--muted)]">{text}</span>
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -197,7 +214,7 @@ function InfoTip({ text }: { text: string }) {
       </button>
       <span
         role="tooltip"
-        className="pointer-events-none invisible absolute bottom-full left-1/2 z-30 mb-2 w-[230px] -translate-x-1/2 rounded-[10px] bg-[var(--deep)] px-3 py-2 text-left text-[11.5px] leading-[1.4] font-medium text-[var(--off)] opacity-0 shadow-lg transition duration-150 group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100"
+        className="pointer-events-none invisible absolute bottom-full left-1/2 z-30 mb-2 w-[230px] -translate-x-1/2 rounded-[12px] bg-[var(--deep)] px-3 py-2 text-left text-[12px] leading-[1.4] font-medium text-[var(--off)] opacity-0 shadow-lg transition duration-150 group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100"
       >
         {text}
       </span>
@@ -226,7 +243,7 @@ function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: 
   );
 }
 
-function YesNoToggle({ value, onChange, uppercase = true }: { value: YesNo; onChange: (v: YesNo) => void; uppercase?: boolean }) {
+function YesNoToggle({ value, onChange, uppercase = false }: { value: YesNo; onChange: (v: YesNo) => void; uppercase?: boolean }) {
   return (
     <div className="inline-flex shrink-0 items-center rounded-full border border-[var(--line)] bg-[var(--surface)] p-0.5">
       {(["yes", "no"] as const).map((opt) => {
@@ -236,9 +253,9 @@ function YesNoToggle({ value, onChange, uppercase = true }: { value: YesNo; onCh
             key={opt}
             type="button"
             onClick={() => onChange(on ? "" : opt)}
-            className={`focus-ring rounded-full px-3 py-1 text-[11.5px] font-bold transition ${
+            className={`focus-ring rounded-full px-3 py-1 text-[12px] font-bold transition ${
               uppercase ? "uppercase" : "capitalize"
-            } ${on ? "bg-[var(--green)] text-white" : "text-[var(--muted)] hover:text-[var(--ink)]"}`}
+            } ${on ? "bg-[var(--deep)] text-white" : "text-[var(--muted)] hover:text-[var(--ink)]"}`}
           >
             {opt}
           </button>
@@ -257,6 +274,7 @@ export function OnboardingFlow() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [redirecting, setRedirecting] = useState(false);
+  const [sitesNext, setSitesNext] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
 
@@ -274,6 +292,14 @@ export function OnboardingFlow() {
 
   // Section 2
   const [keywords, setKeywords] = useState<string[]>([]);
+  /* Roles fill themselves in from the skills, and follow them, until the person changes one: from then on they are
+     theirs, and new ones are only offered. */
+  const [moreRoles, setMoreRoles] = useState<string[]>([]);
+  const rolesAreOurs = useRef(false);
+  const ownRoles = useCallback((next: React.SetStateAction<string[]>) => {
+    rolesAreOurs.current = false;
+    setKeywords(next);
+  }, []);
   const [roleDraft, setRoleDraft] = useState("");
   const [locations, setLocations] = useState<string[]>([]);
   const [cityDraft, setCityDraft] = useState("");
@@ -346,7 +372,9 @@ export function OnboardingFlow() {
       }
       setAutoFilledFromResume(!!cfgRes.meta?.from_resume);
 
-      setKeywords((cfgRes.search?.keywords ?? []).filter(Boolean));
+      const savedRoles = (cfgRes.search?.keywords ?? []).filter(Boolean);
+      setKeywords(savedRoles);
+      rolesAreOurs.current = !cfgRes.meta?.search_reviewed || savedRoles.length === 0;
       setTitleExclude((cfgRes.search?.title_exclude ?? []).filter(Boolean));
       setLocations((cfgRes.search?.locations ?? []).filter(Boolean));
       setSkills((cfgRes.search?.skills ?? []).filter(Boolean));
@@ -421,6 +449,26 @@ export function OnboardingFlow() {
     setField("skill_years", [...rest, { skill: skillName, years: yrs }]);
   }
 
+  const skillsKey = skills.join("|");
+  useEffect(() => {
+    if (!resumeUploaded && !skillsKey) return;
+    let alive = true;
+    const t = setTimeout(() => {
+      api.suggestRoles(skillsKey ? skillsKey.split("|") : [], profile.current_title || "").then(
+        (got) => {
+          if (!alive || got.roles.length === 0) return;
+          if (rolesAreOurs.current) setKeywords(got.roles);
+          setMoreRoles([...got.roles, ...got.more]);
+        },
+        () => {}, // the roles can still be typed
+      );
+    }, 400);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [skillsKey, resumeUploaded, profile.current_title]);
+
   function getSkillYears(skillName: string): number | "" {
     const found = (profile.skill_years ?? []).find((s) => s.skill.toLowerCase() === skillName.toLowerCase());
     return found ? found.years : "";
@@ -434,7 +482,7 @@ export function OnboardingFlow() {
     }
     setUploading(true);
     try {
-      const res = await api.uploadResume(file);
+      await api.uploadResume(file);
       const [meRes, statsRes, cfgRes, profRes, resMeta] = await Promise.all([
         api.me(),
         api.stats(),
@@ -443,13 +491,12 @@ export function OnboardingFlow() {
         api.resume().catch(() => null),
       ]);
       applyServerState(meRes, statsRes, cfgRes, profRes, resMeta);
-      if (res.personalized?.keywords?.length) setKeywords(res.personalized.keywords.slice(0, 6));
       setResumeUploaded(true);
       setResumeFileName(file.name);
       setResumeSizeLabel(formatBytes(file.size));
       setAutoFilledFromResume(true);
       setVerifiedSections((prev) => new Set(prev).add("resume"));
-      toast("Resume parsed — review your auto-filled details.");
+      toast("Resume read. Check the details we filled in.");
     } catch (e) {
       toast(e instanceof Error ? e.message : "Could not read resume", "error");
     } finally {
@@ -541,8 +588,12 @@ export function OnboardingFlow() {
         seniority_filter: true,
       },
     };
+    // "3.5 yrs" typed in Relevant Exp goes on forms too (it used to stay in this browser). More than the total = a typo.
+    const relevant = parseFloat(extras.relevant_exp);
+    const relevantOk = Number.isFinite(relevant) && relevant >= 0 && (profile.experience_years === "" || relevant <= Number(profile.experience_years));
     const nextProfile: ApplyProfile = {
       ...profile,
+      relevant_experience_years: relevantOk ? relevant : extras.relevant_exp.trim() ? "" : profile.relevant_experience_years,
       city: profile.city || locations[0] || "",
       // left empty stays empty: saving 0 told company forms "no experience" for someone who just skipped it
     };
@@ -577,7 +628,7 @@ export function OnboardingFlow() {
     try {
       await persistAll();
       setVerifiedSections((prev) => new Set(prev).add("review"));
-      let welcomeMsg = "Profile saved — welcome to ApplyAlter!";
+      let welcomeMsg = "Profile saved. Welcome to ApplyAlter!";
       if (user && !user.next_step) {
         // Waited for, so the dashboard finds it running and shows it from the first second.
         await api.startRun(false, true).catch(() => {});
@@ -596,7 +647,9 @@ export function OnboardingFlow() {
       }
       navigating = true;
       setRedirecting(true);
-      router.replace("/dashboard");
+      // Their job sites next (user, 2026-12-31). It needs the extension, so a computer, and a verified account.
+      if (user && !user.next_step && window.matchMedia("(min-width: 1024px)").matches) setSitesNext(true);
+      else router.replace("/dashboard");
     } catch (e) {
       toast(e instanceof Error ? e.message : "Could not finish setup", "error");
     } finally {
@@ -605,19 +658,63 @@ export function OnboardingFlow() {
   }
 
   const isSectionDone = (id: SectionId) => verifiedSections.has(id);
-  const topKeySkills = useMemo(() => skills.slice(0, 5), [skills]);
+  const topKeySkills = useMemo(() => skills.slice(0, 6), [skills]);
   const isFresher = profile.experience_years === 0;
+  const lakhs = (v: number | "") => (v === "" ? "" : `₹${v} LPA`);
+  // Everything once more before the search starts: what is empty is said in words, never as a dash.
+  const reviewRows: { label: string; value: string; target: SectionId }[] = [
+    { label: "Resume", value: resumeUploaded ? resumeFileName : "", target: "resume" },
+    { label: "Roles", value: keywords.join(", "), target: "roles" },
+    { label: "Work", value: [extras.work_mode, extras.employment_type].join(", "), target: "roles" },
+    { label: "Cities", value: locations.join(", "), target: "roles" },
+    {
+      label: "Experience",
+      value: isFresher ? "Fresher" : profile.experience_years === "" ? "" : `${profile.experience_years} ${profile.experience_years === 1 ? "year" : "years"}`,
+      target: "experience",
+    },
+    {
+      label: "Notice period",
+      value: profile.notice_period_days === "" ? "" : profile.notice_period_days === 0 ? "Immediate" : `${profile.notice_period_days} days`,
+      target: "experience",
+    },
+    {
+      label: "CTC",
+      value: [
+        profile.current_ctc_lpa === "" ? "" : `${lakhs(profile.current_ctc_lpa)} now`,
+        profile.expected_ctc_lpa === "" ? "" : `${lakhs(profile.expected_ctc_lpa)} expected`,
+      ]
+        .filter(Boolean)
+        .join(", "),
+      target: "experience",
+    },
+    { label: "Skills", value: skills.slice(0, 8).join(", ") + (skills.length > 8 ? ` and ${skills.length - 8} more` : ""), target: "skills" },
+    { label: "Education", value: [profile.degree, profile.college, profile.graduation_year].filter(Boolean).join(", "), target: "education" },
+    { label: "Contact", value: [profile.phone, profile.email].filter(Boolean).join(", "), target: "education" },
+  ];
+
+  if (loading) return <OnboardingSkeleton />;
 
   return (
     <div className="aa-app-bg">
+      {sitesNext && (
+        <SetupSites
+          onEdit={() => {
+            setSitesNext(false);
+            setRedirecting(false);
+            setSaving(false);
+            setActive("roles");
+          }}
+          onDone={() => router.replace("/dashboard")}
+        />
+      )}
       <div className="aa-wrap">
         <div className="aa-frame">
           {/* Native ApplyAlter Dark Header */}
           <header className="aa-top flex items-center justify-between gap-4 px-3 sm:px-5" style={{ minBlockSize: 64 }}>
-            <BrandLockup variant="dark" iconSize={28} textClassName="text-[18px]" />
+            <BrandLockup variant="dark" iconSize={28} textClassName="text-[20px]" />
 
-            <span className="hidden text-[13.5px] font-medium text-[var(--on-deep-muted)] md:block">
-              Upload once, review every auto-filled detail, and unlock matching jobs
+            <span className="hidden text-[14px] font-medium text-[var(--on-deep-muted)] md:block">
+              Set up once. Every form is filled from these details.
             </span>
           </header>
 
@@ -627,23 +724,19 @@ export function OnboardingFlow() {
               {/* Left Sidebar (Desktop) */}
               <aside className="hidden flex-col border-r border-[var(--line)] bg-[var(--panel)] p-5 lg:flex">
                 <div className="rounded-[16px] border border-[var(--line)] bg-[var(--surface)] p-4">
-                  <div className="flex items-center justify-between text-[12.5px] font-bold">
+                  <div className="flex items-center justify-between text-[13px] font-bold">
                     <span className="text-[var(--ink)]">Profile strength</span>
-                    <b className="text-[var(--green)] tabular-nums">{strength === 100 ? "100% — Ready!" : `${strength}%`}</b>
+                    <b className="text-[var(--green)] tabular-nums">{`${strength}%`}</b>
                   </div>
                   <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--surface-2)]">
                     <div className="h-full rounded-full bg-[var(--green)] transition-all duration-300" style={{ width: `${strength}%` }} />
                   </div>
-                  <p className="mt-2 text-[11.5px] leading-[1.4] text-[var(--muted)]">
-                    Jobs at 35% · Match scores at 70% · Auto-apply ready at 100%
+                  <p className="mt-2 text-[12px] leading-[1.4] text-[var(--muted)]">
+                    {strength === 100 ? "Everything we need is here." : "The more you fill in, the fewer questions forms leave open."}
                   </p>
                 </div>
 
-                <p className="mt-5 mb-2 px-2 text-[11px] font-bold tracking-[0.06em] text-[var(--muted)] uppercase">
-                  Setup sections
-                </p>
-
-                <nav aria-label="Setup sections" className="flex flex-col gap-1">
+                <nav aria-label="Setup steps" className="mt-5 flex flex-col gap-1">
                   {SECTIONS.map((s) => {
                     const on = active === s.id;
                     const done = isSectionDone(s.id);
@@ -652,16 +745,16 @@ export function OnboardingFlow() {
                         key={s.id}
                         type="button"
                         onClick={() => setActive(s.id)}
-                        className={`focus-ring flex items-center justify-between gap-2 rounded-[12px] px-3 py-2.5 text-left text-[13.5px] transition ${
+                        className={`focus-ring flex items-center justify-between gap-2 rounded-[12px] px-3 py-2.5 text-left text-[14px] transition ${
                           on
                             ? "bg-[var(--deep)] font-semibold text-white"
                             : "font-medium text-[var(--anav-text)] hover:bg-[var(--anav-hover-bg)]"
                         }`}
                       >
                         <span className="truncate">
-                          {s.num}. {s.label}
-                        </span>
-                        <span
+                          {s.label}
+                          </span>
+                          <span
                           className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
                             on
                               ? "bg-white text-[var(--deep)]"
@@ -678,14 +771,14 @@ export function OnboardingFlow() {
                 </nav>
 
                 <p className="mt-auto px-2 pt-5 text-[12px] leading-[1.45] text-[var(--muted)]">
-                  Auto-saved between steps.
+                  Saved after every step.
                   <br />
-                  Never stores gender, caste, disability, DOB, Aadhaar or PAN.
+                  We never ask for gender, caste, disability, date of birth, Aadhaar or PAN.
                 </p>
               </aside>
 
               {/* Main Right Workspace */}
-              <main className="flex min-w-0 flex-col overflow-y-auto px-4 py-5 sm:px-8 sm:py-7 lg:px-12 lg:py-8">
+              <main className="flex min-w-0 flex-col overflow-y-auto px-4 py-5 sm:px-8 sm:py-7 lg:px-12 lg:py-6">
                 {/* Mobile step strip */}
                 <div className="mb-4 flex gap-2 overflow-x-auto pb-1 lg:hidden">
                   {SECTIONS.map((s) => {
@@ -696,7 +789,7 @@ export function OnboardingFlow() {
                         key={s.id}
                         type="button"
                         onClick={() => setActive(s.id)}
-                        className={`shrink-0 rounded-full px-3 py-1.5 text-[12.5px] font-semibold ${
+                        className={`shrink-0 rounded-full px-3 py-1.5 text-[13px] font-semibold ${
                           on
                             ? "bg-[var(--deep)] text-white"
                             : done
@@ -710,23 +803,11 @@ export function OnboardingFlow() {
                   })}
                 </div>
 
-                {loading ? (
-                  <div className="mx-auto h-[420px] w-full max-w-[760px] animate-pulse rounded-[20px] border border-[var(--line)] bg-[var(--surface)]" />
-                ) : (
-                  <div className="mx-auto flex w-full max-w-[760px] flex-col">
+                  <div className="mx-auto flex w-full max-w-[1160px] flex-col">
                     {/* ------------------------------------------------ STEP 1: UPLOAD RESUME */}
                     {active === "resume" && (
                       <>
-                        <div className="mb-5">
-                          <p className="text-[12.5px] font-semibold text-[var(--green)]">Step 1 of 6</p>
-                          <h1 className="mt-1 text-[28px] font-semibold tracking-[-0.03em] text-[var(--ink)] sm:text-[34px]">
-                            Upload your resume
-                          </h1>
-                          <p className="mt-1 text-[14.5px] text-[var(--muted)]">
-                            We’ll auto-fill your roles, experience, skills, education, and links — you can review and
-                            edit anything in the next steps.
-                          </p>
-                        </div>
+                        <StepOneTitle />
 
                         <section className="card p-6 sm:p-7">
                           <input
@@ -754,23 +835,23 @@ export function OnboardingFlow() {
                                   setDragOver(false);
                                   void handleFile(e.dataTransfer.files?.[0]);
                                 }}
-                                className={`flex flex-wrap items-center justify-between gap-3 rounded-[14px] border px-4 py-3.5 transition ${
+                                className={`flex flex-wrap items-center justify-between gap-3 rounded-[16px] border px-4 py-3.5 transition ${
                                   dragOver
                                     ? "border-dashed border-[var(--green)] bg-[var(--accent-soft)]"
-                                    : "border-[var(--green)]/30 bg-[var(--success-soft)]/55"
+                                    : "border-[var(--line)] bg-[var(--off)]"
                                 }`}
                               >
                                 <div className="flex min-w-0 items-center gap-3.5">
-                                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] bg-[var(--deep)] text-[11px] font-extrabold text-white uppercase">
+                                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px] bg-[var(--deep)] text-[11px] font-extrabold text-white uppercase">
                                     {resumeFileName.toLowerCase().endsWith(".doc") || resumeFileName.toLowerCase().endsWith(".docx")
                                       ? "DOC"
                                       : "PDF"}
                                   </span>
                                   <div className="min-w-0">
-                                    <b className="block truncate text-[14.5px] text-[var(--ink)]">{resumeFileName}</b>
-                                    <span className="text-[12.5px] font-medium text-[var(--green)]">
+                                    <b className="block truncate text-[15px] text-[var(--ink)]">{resumeFileName}</b>
+                                    <span className="text-[13px] font-medium text-[var(--green)]">
                                       {resumeSizeLabel ? `${resumeSizeLabel} · ` : ""}
-                                      {parseSummary.pct}% data fetched ({parseSummary.found}/{parseSummary.total} fields)
+                                      {parseSummary.found} of {parseSummary.total} details found
                                     </span>
                                   </div>
                                 </div>
@@ -784,28 +865,29 @@ export function OnboardingFlow() {
                                 </div>
                               </div>
 
-                              <ul className="mt-4 divide-y divide-[var(--line)]">
+                              <ul className="mt-5 grid xl:grid-cols-2 xl:gap-x-12">
                                 {[
                                   {
-                                    label: "Roles & skills",
-                                    ok: keywords.length > 0 && skills.length > 0,
-                                    sub:
-                                      keywords.length || skills.length
-                                        ? `${keywords.length} roles · ${skills.length} skills found`
-                                        : "Add in Step 2",
+                                    label: "Roles",
+                                    ok: keywords.length > 0,
+                                    sub: keywords.length ? keywords.slice(0, 3).join(", ") : "Add it in step 2",
                                     step: "roles" as SectionId,
-                                    stepLabel: "Step 2 →",
+                                  },
+                                  {
+                                    label: "Skills",
+                                    ok: skills.length > 0,
+                                    sub: skills.length ? `${skills.length} ${skills.length === 1 ? "skill" : "skills"} found` : "Add it in step 4",
+                                    step: "skills" as SectionId,
                                   },
                                   {
                                     label: "Experience",
                                     ok: profile.experience_years !== "",
                                     sub:
                                       profile.experience_years !== ""
-                                        ? `${profile.experience_years} yrs · ${profile.current_title ? profile.current_title : "Verify title"}`
-                                        : "Add in Step 3",
+                                        ? `${profile.experience_years} ${profile.experience_years === 1 ? "year" : "years"}, ${profile.current_title || "check your title"}`
+                                        : "Add it in step 3",
                                     step: "experience" as SectionId,
-                                    stepLabel: "Step 3 →",
-                                  },
+                                    },
                                   {
                                     label: "Contact & links",
                                     ok: !!(profile.email && (profile.phone || profile.linkedin)),
@@ -818,44 +900,41 @@ export function OnboardingFlow() {
                                       .filter(Boolean)
                                       .join(", ")
                                       ? `${[profile.email ? "Email" : "", profile.phone ? "phone" : "", profile.linkedin ? "LinkedIn" : "", profile.github ? "GitHub" : ""].filter(Boolean).join(", ")} found`
-                                      : "Add in Step 5",
+                                      : "Add it in step 5",
                                     step: "education" as SectionId,
-                                    stepLabel: "Step 5 →",
-                                  },
+                                    },
                                   {
                                     label: "Education",
                                     ok: !!(profile.degree && profile.college && profile.graduation_year),
                                     sub: profile.degree
                                       ? `${profile.degree}${profile.college ? "" : " · college missing"}${profile.graduation_year ? "" : " · year missing"}`
-                                      : "Not found — add in Step 5",
+                                      : "Not found, add it in step 5",
                                     step: "education" as SectionId,
-                                    stepLabel: "Step 5 →",
-                                  },
+                                    },
                                   {
                                     label: "CTC & notice period",
                                     ok: profile.notice_period_days !== "" && profile.expected_ctc_lpa !== "",
                                     sub:
                                       profile.notice_period_days !== "" && profile.expected_ctc_lpa !== ""
-                                        ? `${profile.notice_period_days}d notice · ₹${profile.expected_ctc_lpa} LPA`
-                                        : "Add in Step 3",
+                                        ? `${profile.notice_period_days} days notice, ₹${profile.expected_ctc_lpa} LPA`
+                                        : "Add it in step 3",
                                     step: "experience" as SectionId,
-                                    stepLabel: "Step 3 →",
-                                  },
+                                    },
                                 ].map((row) => (
-                                  <li key={row.label} className="flex items-center justify-between gap-4 py-3.5">
+                                  <li key={row.label} className="flex items-center justify-between gap-4 border-t border-[var(--line)] py-4">
                                     <div className="flex min-w-0 items-center gap-3.5">
                                       <span
-                                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] ${
+                                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${
                                           row.ok
                                             ? "bg-[var(--success-soft)] text-[var(--success)]"
                                             : "bg-[var(--warning-soft)] text-[var(--warning)]"
                                         }`}
                                       >
-                                        {row.ok ? <Check className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}
+                                        {row.ok ? <Check className="h-3.5 w-3.5" /> : <AlertTriangle className="h-3.5 w-3.5" />}
                                       </span>
                                       <div className="min-w-0">
                                         <b className="block text-[14px] text-[var(--ink)]">{row.label}</b>
-                                        <span className={`text-[12.5px] ${row.ok ? "text-[var(--muted)]" : "text-[var(--warning)]"}`}>
+                                        <span className={`text-[13px] ${row.ok ? "text-[var(--muted)]" : "text-[var(--warning)]"}`}>
                                           {row.sub}
                                         </span>
                                       </div>
@@ -865,21 +944,17 @@ export function OnboardingFlow() {
                                       onClick={() => setActive(row.step)}
                                       className="focus-ring shrink-0 text-[13px] font-semibold text-[var(--ink)] hover:text-[var(--green)]"
                                     >
-                                      {row.stepLabel}
+                                      {row.ok ? "Edit" : "Add"}
                                     </button>
                                   </li>
                                 ))}
                               </ul>
 
                               <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--line)] pt-5">
-                                <span className="text-[12.5px] text-[var(--muted)]">Edit or correct any field in the next steps.</span>
-                                <button
-                                  type="button"
-                                  onClick={() => setActive("roles")}
-                                  className="focus-ring inline-flex h-11 items-center gap-2 rounded-[12px] bg-[var(--deep)] px-5 text-[14px] font-semibold text-white transition hover:bg-[var(--deep-hover)]"
-                                >
-                                  Next: Target roles &amp; cities <ArrowRight className="h-4 w-4" />
-                                </button>
+                                <span className="text-[13px] text-[var(--muted)]">Wrong somewhere? Change it in the next steps.</span>
+                                <Button variant="primary" size="md" onClick={() => setActive("roles")}>
+                                  Continue <ArrowRight className="h-4 w-4" />
+                                </Button>
                               </div>
                             </>
                           ) : (
@@ -901,31 +976,36 @@ export function OnboardingFlow() {
                                     : "border-[var(--border-strong)] bg-[var(--off)]"
                                 }`}
                               >
-                                <span className="flex h-12 w-12 items-center justify-center rounded-[12px] bg-[var(--success-soft)] text-[var(--green)]">
+                                <span className="flex h-12 w-12 items-center justify-center rounded-[12px] bg-[var(--surface-2)] text-[var(--ink)]">
                                   <CloudUpload className="h-6 w-6" />
                                 </span>
-                                <b className="text-[17px] text-[var(--ink)]">Drop your PDF or DOCX here</b>
-                                <span className="text-[13px] text-[var(--muted)]">Max 5 MB · Single-column resumes parse best</span>
+                                <b className="text-[16px] text-[var(--ink)]">Drop your PDF or DOCX here</b>
+                                <span className="text-[13px] text-[var(--muted)]">Up to 5 MB</span>
                                 <Button variant="primary" size="md" loading={uploading} onClick={() => fileRef.current?.click()} className="mt-1">
                                   {uploading ? "Reading resume…" : "Choose file"}
                                 </Button>
                               </div>
 
-                              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--line)] pt-5">
+                              <div className="mt-5 flex justify-center border-t border-[var(--line)] pt-5">
                                 <button
                                   type="button"
                                   onClick={() => setActive("roles")}
                                   className="text-[13px] font-medium text-[var(--muted)] underline underline-offset-4 hover:text-[var(--ink)]"
                                 >
-                                  No file handy? Enter details manually
+                                  No file here? Type your details
                                 </button>
-                                <Button variant="primary" size="md" disabled>
-                                  Next: Target roles &amp; cities <ArrowRight className="h-4 w-4" />
-                                </Button>
                               </div>
                             </>
                           )}
                         </section>
+                        <StepNotes
+                          show={resumeUploaded ? "tall" : "wide"}
+                          items={[
+                            ["What we read", "Your roles, skills, years of work, education and contact details."],
+                            ["What we can’t find stays empty", "We never guess. You fill it in yourself in the next steps."],
+                            ["Newer resume later?", "Upload it on the Resume page any time."],
+                          ]}
+                        />
                       </>
                     )}
 
@@ -933,20 +1013,20 @@ export function OnboardingFlow() {
                     {active === "roles" && (
                       <>
                         <div className="mb-5">
-                          <p className="text-[12.5px] font-semibold text-[var(--green)]">Step 2 of 6</p>
-                          <h1 className="mt-1 text-[28px] font-semibold tracking-[-0.03em] text-[var(--ink)] sm:text-[34px]">
-                            Target roles &amp; cities
+                          <p className="text-[13px] font-semibold text-[var(--green)]">Step 2 of 6</p>
+                          <h1 className="mt-1 text-[28px] font-semibold tracking-[-0.03em] text-[var(--ink)] sm:text-[32px]">
+                            Target roles and cities
                           </h1>
-                          <p className="mt-1 text-[14.5px] text-[var(--muted)]">
-                            Verify or edit what roles you want — even if your resume focuses on a different role.
+                          <p className="mt-1 text-[15px] text-[var(--muted)]">
+                            Companies use different names for the same job, so we search all of these.
                           </p>
                         </div>
 
-                        <section className="card flex flex-col gap-5 p-6 sm:p-7">
+                        <section className="card flex flex-col gap-5 p-6 sm:p-7 xl:gap-4 xl:py-5">
                           <div>
                             <div className="mb-2 flex items-center justify-between gap-2">
-                              <label htmlFor="ob-roles" className="text-[13.5px] font-semibold text-[var(--ink)]">
-                                Target roles <span className="font-normal text-[var(--muted)]">(add any role you qualify for)</span>
+                              <label htmlFor="ob-roles" className="text-[14px] font-semibold text-[var(--ink)]">
+                                Target roles <span className="font-normal text-[var(--muted)]">(from your skills, remove what you don’t want)</span>
                               </label>
                               {autoFilledFromResume && <AutoBadge />}
                             </div>
@@ -954,10 +1034,10 @@ export function OnboardingFlow() {
                               {keywords.map((r) => (
                                 <span
                                   key={r}
-                                  className="inline-flex items-center gap-1.5 rounded-full bg-[var(--deep)] px-3 py-1 text-[12.5px] font-semibold text-white"
+                                  className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface-2)] px-3 py-1 text-[13px] font-semibold text-[var(--ink)]"
                                 >
                                   {r}
-                                  <button type="button" onClick={() => setKeywords((p) => p.filter((x) => x !== r))} aria-label={`Remove ${r}`}>
+                                  <button type="button" onClick={() => ownRoles((p) => p.filter((x) => x !== r))} aria-label={`Remove ${r}`}>
                                     <X className="h-3 w-3 opacity-80" />
                                   </button>
                                 </span>
@@ -969,20 +1049,20 @@ export function OnboardingFlow() {
                                 onKeyDown={(e) => {
                                   if (e.key === "Enter" || e.key === ",") {
                                     e.preventDefault();
-                                    addTag(roleDraft, keywords, setKeywords, setRoleDraft);
+                                    addTag(roleDraft, keywords, ownRoles, setRoleDraft);
                                   }
                                 }}
-                                onBlur={() => addTag(roleDraft, keywords, setKeywords, setRoleDraft)}
+                                onBlur={() => roleDraft.trim() && addTag(roleDraft, keywords, ownRoles, setRoleDraft)}
                                 placeholder="Add another role…"
-                                className="min-w-[140px] flex-1 bg-transparent text-[13.5px] outline-none"
+                                className="min-w-[140px] flex-1 bg-transparent text-[14px] outline-none"
                               />
                             </div>
                             <div className="mt-2.5 flex flex-wrap gap-1.5">
-                              {ROLE_CHIPS.filter((r) => !keywords.some((k) => k.toLowerCase() === r.toLowerCase())).map((r) => (
+                              {(moreRoles.length ? moreRoles : ROLE_CHIPS).filter((r) => !keywords.some((k) => k.toLowerCase() === r.toLowerCase())).map((r) => (
                                 <button
                                   key={r}
                                   type="button"
-                                  onClick={() => setKeywords((p) => [...p, r])}
+                                  onClick={() => ownRoles((p) => [...p, r])}
                                   className="rounded-full border border-[var(--line)] bg-[var(--surface)] px-3 py-1 text-[12px] font-medium text-[var(--muted)] transition hover:border-[var(--border-strong)] hover:text-[var(--ink)]"
                                 >
                                   + {r}
@@ -992,11 +1072,10 @@ export function OnboardingFlow() {
                           </div>
 
                           <div className="border-t border-[var(--line)] pt-5">
-                            <h2 className="text-[15.5px] font-semibold text-[var(--ink)]">Work Mode</h2>
-
-                            <div className="mt-3">
-                              <span className="mb-1.5 block text-[12.5px] font-semibold text-[var(--muted)]">Work mode preference</span>
-                              <div className="grid grid-cols-3 rounded-[11px] border border-[var(--line)] bg-[var(--surface-2)]/65 p-1">
+                            <div className="grid gap-4 xl:grid-cols-[2fr_3fr] xl:gap-6">
+                            <div>
+                              <span className="mb-1.5 block text-[13px] font-semibold text-[var(--ink)]">Work mode</span>
+                              <div className="grid grid-cols-3 rounded-[12px] border border-[var(--line)] bg-[var(--surface-2)]/65 p-1">
                                 {WORK_MODES.map((m) => (
                                   <button
                                     key={m}
@@ -1014,20 +1093,18 @@ export function OnboardingFlow() {
                               </div>
                             </div>
 
-                            <div className="mt-4">
-                              <span className="mb-1.5 block text-[12.5px] font-semibold text-[var(--muted)]">Employment type</span>
-                              <div className="grid grid-cols-2 overflow-hidden rounded-[11px] border border-[var(--line)] bg-[var(--surface)] sm:grid-cols-4">
-                                {EMP_TYPES.map((t, i) => (
+                            <div>
+                              <span className="mb-1.5 block text-[13px] font-semibold text-[var(--ink)]">Employment type</span>
+                              <div className="grid grid-cols-2 rounded-[12px] border border-[var(--line)] bg-[var(--surface-2)]/65 p-1 sm:grid-cols-4">
+                                {EMP_TYPES.map((t) => (
                                   <button
                                     key={t}
                                     type="button"
                                     onClick={() => setExtra("employment_type", t)}
-                                    className={`focus-ring py-2 text-[13px] font-semibold transition ${
-                                      i > 0 ? "border-l border-[var(--line)]" : ""
-                                    } ${
+                                    className={`focus-ring rounded-[8px] py-2 text-[13px] font-semibold transition ${
                                       extras.employment_type === t
-                                        ? "bg-[var(--deep)] text-white"
-                                        : "text-[var(--muted)] hover:bg-[var(--off)] hover:text-[var(--ink)]"
+                                        ? "bg-[var(--surface)] text-[var(--ink)] shadow-xs"
+                                        : "text-[var(--muted)] hover:text-[var(--ink)]"
                                     }`}
                                   >
                                     {t}
@@ -1036,8 +1113,10 @@ export function OnboardingFlow() {
                               </div>
                             </div>
 
-                            <div className="mt-4">
-                              <span className="mb-1.5 block text-[12.5px] font-semibold text-[var(--muted)]">Preferred Cities</span>
+                            </div>
+
+                            <div className="mt-5">
+                              <span className="mb-1.5 block text-[13px] font-semibold text-[var(--ink)]">Cities you want to work in</span>
                               <div className="flex flex-wrap items-center gap-1.5">
                                 {CITY_CHIPS.map((c) => {
                                   const on = locations.some((x) => x.toLowerCase() === c.toLowerCase());
@@ -1046,9 +1125,9 @@ export function OnboardingFlow() {
                                       key={c}
                                       type="button"
                                       onClick={() => toggleTag(c, locations, setLocations)}
-                                      className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-[12.5px] transition ${
+                                      className={`inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-[13px] transition ${
                                         on
-                                          ? "border-[var(--green)] bg-[var(--success-soft)] font-bold text-[var(--ink)]"
+                                          ? "border-[var(--deep)] bg-[var(--deep)] font-semibold text-white"
                                           : "border-[var(--line)] bg-[var(--surface)] font-medium text-[var(--muted)] hover:border-[var(--border-strong)] hover:text-[var(--ink)]"
                                       }`}
                                     >
@@ -1063,7 +1142,7 @@ export function OnboardingFlow() {
                                       key={c}
                                       type="button"
                                       onClick={() => setLocations((p) => p.filter((x) => x !== c))}
-                                      className="inline-flex items-center gap-1 rounded-full border border-[var(--green)] bg-[var(--success-soft)] px-3 py-1 text-[12.5px] font-bold text-[var(--ink)]"
+                                      className="inline-flex items-center gap-1 rounded-full border border-[var(--deep)] bg-[var(--deep)] px-3 py-1.5 text-[13px] font-semibold text-white"
                                     >
                                       {c} <X className="h-3 w-3" />
                                     </button>
@@ -1087,13 +1166,13 @@ export function OnboardingFlow() {
                                       setAddingCity(false);
                                     }}
                                     placeholder="City name"
-                                    className="focus-ring h-7 w-[112px] rounded-full border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-[12.5px]"
+                                    className="focus-ring h-7 w-[112px] rounded-full border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-[13px]"
                                   />
                                 ) : (
                                   <button
                                     type="button"
                                     onClick={() => setAddingCity(true)}
-                                    className="rounded-full border border-[var(--line)] bg-[var(--surface)] px-3 py-1 text-[12.5px] font-medium text-[var(--muted)] hover:border-[var(--border-strong)] hover:text-[var(--ink)]"
+                                    className="rounded-full border border-[var(--line)] bg-[var(--surface)] px-3 py-1 text-[13px] font-medium text-[var(--muted)] hover:border-[var(--border-strong)] hover:text-[var(--ink)]"
                                   >
                                     + Add city
                                   </button>
@@ -1110,17 +1189,19 @@ export function OnboardingFlow() {
                               >
                                 <span className="flex items-center gap-2">
                                   {showExclusions ? <ChevronUp className="h-4 w-4 text-[var(--muted)]" /> : <ChevronDown className="h-4 w-4 text-[var(--muted)]" />}
-                                  Exclude titles, companies &amp; company type
-                                  <span className="font-normal text-[var(--muted)]">(e.g. current employer, staffing)</span>
+                                  <span>
+                                    Leave out titles or companies{" "}
+                                  <span className="font-normal text-[var(--muted)]">(your current employer, staffing firms)</span>
+                                  </span>
                                 </span>
                               </button>
                               {showExclusions && (
-                                <div className="space-y-3 border-t border-[var(--line)] bg-[var(--surface)] p-4">
+                                <div className="grid gap-4 border-t border-[var(--line)] bg-[var(--surface)] p-4 xl:grid-cols-2 xl:gap-6">
                                   <div>
-                                    <label htmlFor="ob-excl" className="mb-1 block text-[12.5px] font-semibold text-[var(--ink)]">
+                                    <label htmlFor="ob-excl" className="mb-1 block text-[13px] font-semibold text-[var(--ink)]">
                                       Never show these titles
                                     </label>
-                                    <div className="flex min-h-[38px] flex-wrap items-center gap-1.5 rounded-[10px] border border-[var(--line)] px-2.5 py-1">
+                                    <div className="flex min-h-[38px] flex-wrap items-center gap-1.5 rounded-[12px] border border-[var(--line)] px-2.5 py-1">
                                       {titleExclude.map((t) => (
                                         <span key={t} className="inline-flex items-center gap-1 rounded-full bg-[var(--danger-soft)] px-2.5 py-0.5 text-[12px] font-semibold text-[var(--danger)]">
                                           {t}
@@ -1159,10 +1240,10 @@ export function OnboardingFlow() {
                                   </div>
 
                                   <div>
-                                    <label htmlFor="ob-blk" className="mb-1 block text-[12.5px] font-semibold text-[var(--ink)]">
+                                    <label htmlFor="ob-blk" className="mb-1 block text-[13px] font-semibold text-[var(--ink)]">
                                       Blocked companies (draft)
                                     </label>
-                                    <div className="flex min-h-[38px] flex-wrap items-center gap-1.5 rounded-[10px] border border-[var(--line)] px-2.5 py-1">
+                                    <div className="flex min-h-[38px] flex-wrap items-center gap-1.5 rounded-[12px] border border-[var(--line)] px-2.5 py-1">
                                       {extras.blocked_companies.map((c) => (
                                         <span key={c} className="inline-flex items-center gap-1 rounded-full bg-[var(--surface-2)] px-2.5 py-0.5 text-[12px] font-semibold text-[var(--ink)]">
                                           {c}
@@ -1219,10 +1300,17 @@ export function OnboardingFlow() {
                                 void goNext("roles", "experience");
                               }}
                             >
-                              Save &amp; continue <ArrowRight className="h-4 w-4" />
+                              Save and continue <ArrowRight className="h-4 w-4" />
                             </Button>
                           </div>
                         </section>
+                        <StepNotes
+                          items={[
+                            ["Why more than one role?", "Companies give the same work different names. With every name we find more jobs."],
+                            ["Where we look", "Job boards and company career pages, for the roles and cities you pick here."],
+                            ["Not final", "You can change roles and cities later in Settings."],
+                          ]}
+                        />
                       </>
                     )}
 
@@ -1230,28 +1318,21 @@ export function OnboardingFlow() {
                     {active === "experience" && (
                       <>
                         <div className="mb-5">
-                          <p className="text-[12.5px] font-semibold text-[var(--green)]">Step 3 of 6</p>
-                          <h1 className="mt-1 text-[28px] font-semibold tracking-[-0.03em] text-[var(--ink)] sm:text-[34px]">
-                            Experience, Notice &amp; CTC
+                          <p className="text-[13px] font-semibold text-[var(--green)]">Step 3 of 6</p>
+                          <h1 className="mt-1 text-[28px] font-semibold tracking-[-0.03em] text-[var(--ink)] sm:text-[32px]">
+                            Experience, notice and CTC
                           </h1>
-                          <p className="mt-1 text-[14.5px] text-[var(--muted)]">
-                            Top filters Indian recruiters check first — auto-filled from your resume.
+                          <p className="mt-1 text-[15px] text-[var(--muted)]">
+                            Recruiters filter on these first.
                           </p>
                         </div>
 
-                        <section className="card flex flex-col gap-4 p-6 sm:p-7">
-                          <div className="grid gap-3.5 sm:grid-cols-[1fr_1fr_1.4fr]">
+                        <section className="card flex flex-col gap-4 p-6 sm:p-7 xl:py-5">
+                          <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
                             <div>
-                              <div className="mb-1 flex items-center justify-between gap-1">
-                                <label htmlFor="ob-ey" className="text-[13px] font-semibold text-[var(--ink)]">
-                                  Total Experience
-                                </label>
-                                {autoFilledFromResume && profile.experience_years !== "" && (
-                                  <span className="rounded-full bg-[var(--surface-2)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--muted)]">
-                                    Auto-filled
-                                  </span>
-                                )}
-                              </div>
+                              <label htmlFor="ob-ey" className="mb-1 block text-[13px] font-semibold text-[var(--ink)]">
+                                Total experience (years)
+                              </label>
                               <input
                                 id="ob-ey"
                                 type="number"
@@ -1261,9 +1342,9 @@ export function OnboardingFlow() {
                                 value={profile.experience_years}
                                 onChange={(e) => setField("experience_years", e.target.value === "" ? "" : Math.max(0, Number(e.target.value)))}
                                 placeholder="e.g. 2.5 yrs"
-                                className="focus-ring h-10 w-full rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[13.5px]"
+                                className="focus-ring h-10 w-full rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[14px]"
                               />
-                              <div className="mt-1.5 flex items-center gap-2 text-[11.5px] text-[var(--muted)]">
+                              <div className="mt-1.5 flex items-center gap-2 text-[12px] text-[var(--muted)]">
                                 <span>Fresher? Set 0</span>
                                 <Toggle
                                   checked={isFresher}
@@ -1275,7 +1356,7 @@ export function OnboardingFlow() {
 
                             <div>
                               <label htmlFor="ob-rel" className="mb-1 flex items-center gap-1.5 text-[13px] font-semibold text-[var(--ink)]">
-                                Relevant Exp <span className="font-normal text-[var(--muted)]">(opt)</span>
+                                Relevant years <span className="font-normal text-[var(--muted)]">(optional)</span>
                                 <InfoTip text="Years spent specifically in your target role (e.g. 3.5 yrs in React out of 4.1 yrs total)." />
                               </label>
                               <input
@@ -1283,42 +1364,39 @@ export function OnboardingFlow() {
                                 value={extras.relevant_exp}
                                 onChange={(e) => setExtra("relevant_exp", e.target.value)}
                                 placeholder="e.g. 3.5 yrs"
-                                className="focus-ring h-10 w-full rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[13.5px]"
+                                className="focus-ring h-10 w-full rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[14px]"
                               />
                             </div>
 
                             <div>
                               <label htmlFor="ob-ct" className="mb-1 block text-[13px] font-semibold text-[var(--ink)]">
-                                Current Title
+                                Current title
                               </label>
                               <input
                                 id="ob-ct"
                                 value={profile.current_title}
                                 onChange={(e) => setField("current_title", e.target.value)}
                                 placeholder="e.g. Frontend Developer"
-                                className="focus-ring h-10 w-full rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[13.5px]"
+                                className="focus-ring h-10 w-full rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[14px]"
                               />
                             </div>
-                          </div>
-
-                          <div className="grid gap-3.5 sm:grid-cols-2">
                             <div>
                               <label htmlFor="ob-cc" className="mb-1 block text-[13px] font-semibold text-[var(--ink)]">
-                                Current Company
+                                Current company
                               </label>
                               <input
                                 id="ob-cc"
                                 value={profile.current_company}
                                 onChange={(e) => setField("current_company", e.target.value)}
                                 placeholder="Company name"
-                                className="focus-ring h-10 w-full rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[13.5px]"
+                                className="focus-ring h-10 w-full rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[14px]"
                               />
                             </div>
-                            <div>
+                            <div className="sm:col-span-2">
                               <label htmlFor="ob-pco" className="mb-1 block text-[13px] font-semibold text-[var(--ink)]">
-                                Past Companies <span className="font-normal text-[var(--muted)]">(for referrals)</span>
+                                Past companies <span className="font-normal text-[var(--muted)]">(for referrals)</span>
                               </label>
-                              <div className="flex min-h-[40px] flex-wrap items-center gap-1 rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1">
+                              <div className="flex min-h-[40px] flex-wrap items-center gap-1 rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1">
                                 {pastCompanies.map((c) => (
                                   <span key={c} className="inline-flex items-center gap-1 rounded-full bg-[var(--surface-2)] px-2.5 py-0.5 text-[12px] font-semibold text-[var(--ink)]">
                                     {c}
@@ -1343,9 +1421,6 @@ export function OnboardingFlow() {
                                 />
                               </div>
                             </div>
-                          </div>
-
-                          <div className="grid gap-3.5 sm:grid-cols-2">
                             <div>
                               <label htmlFor="ob-cctc" className="mb-1 block text-[13px] font-semibold text-[var(--ink)]">
                                 Current CTC (LPA)
@@ -1358,9 +1433,9 @@ export function OnboardingFlow() {
                                 value={profile.current_ctc_lpa}
                                 onChange={(e) => setField("current_ctc_lpa", e.target.value === "" ? "" : Math.max(0, Number(e.target.value)))}
                                 placeholder="e.g. 12.5"
-                                className="focus-ring h-10 w-full rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[13.5px]"
+                                className="focus-ring h-10 w-full rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[14px]"
                               />
-                              <p className="mt-1 text-[11.5px] text-[var(--muted)]">INR · Fixed + Variable optional</p>
+                              <p className="mt-1 text-[12px] text-[var(--muted)]">Fixed + variable, in lakhs a year</p>
                             </div>
                             <div>
                               <label htmlFor="ob-ectc" className="mb-1 block text-[13px] font-semibold text-[var(--ink)]">
@@ -1374,9 +1449,9 @@ export function OnboardingFlow() {
                                 value={profile.expected_ctc_lpa}
                                 onChange={(e) => setField("expected_ctc_lpa", e.target.value === "" ? "" : Math.max(0, Number(e.target.value)))}
                                 placeholder="e.g. 18.0"
-                                className="focus-ring h-10 w-full rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[13.5px]"
+                                className="focus-ring h-10 w-full rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[14px]"
                               />
-                              <div className="mt-1 flex items-center justify-between text-[11.5px] text-[var(--muted)]">
+                              <div className="mt-1 flex items-center justify-between text-[12px] text-[var(--muted)]">
                                 <span>Expected CTC negotiable?</span>
                                 <Toggle
                                   checked={extras.ctc_negotiable}
@@ -1389,6 +1464,7 @@ export function OnboardingFlow() {
 
                           <div>
                             <label className="mb-1.5 block text-[13px] font-semibold text-[var(--ink)]">Notice period</label>
+                            <div className="flex flex-wrap items-center gap-x-10 gap-y-3">
                             <div className="flex flex-wrap gap-1.5">
                               {NOTICE_OPTIONS.map((opt) => {
                                 const on = profile.notice_period_days === opt.days;
@@ -1397,9 +1473,9 @@ export function OnboardingFlow() {
                                     key={opt.days}
                                     type="button"
                                     onClick={() => setField("notice_period_days", opt.days)}
-                                    className={`rounded-full border px-3 py-1.5 text-[12.5px] font-semibold transition ${
+                                    className={`rounded-full border px-3 py-1.5 text-[13px] font-semibold transition ${
                                       on
-                                        ? "border-[var(--green)] bg-[var(--green)] text-white"
+                                        ? "border-[var(--deep)] bg-[var(--deep)] text-white"
                                         : "border-[var(--line)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--ink)]"
                                     }`}
                                   >
@@ -1409,7 +1485,7 @@ export function OnboardingFlow() {
                               })}
                             </div>
 
-                            <div className="mt-3 flex flex-wrap items-center gap-3">
+                            <div className="flex flex-wrap items-center gap-3">
                               <span className="inline-flex items-center gap-2 text-[13px] font-semibold text-[var(--ink)]">
                                 <Toggle
                                   checked={extras.serving_notice}
@@ -1423,13 +1499,15 @@ export function OnboardingFlow() {
                                   type="date"
                                   value={extras.last_working_day}
                                   onChange={(e) => setExtra("last_working_day", e.target.value)}
-                                  className="focus-ring h-9 rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[12.5px]"
+                                  className="focus-ring h-9 rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[13px]"
                                 />
                               )}
                             </div>
 
-                            <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-                              <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
+                            </div>
+
+                            <div className="mt-4 flex flex-wrap items-center gap-x-10 gap-y-3">
+                              <div className="flex flex-wrap items-center gap-2 text-[13px]">
                                 <span className="inline-flex items-center gap-1 font-semibold text-[var(--muted)]">
                                   Notice buyout / negotiable?
                                   <InfoTip text="Whether you can leave earlier than your official notice period by paying a buyout or negotiating." />
@@ -1441,38 +1519,37 @@ export function OnboardingFlow() {
                                     onClick={() => setExtra("notice_buyout", extras.notice_buyout === b ? "" : b)}
                                     className={`rounded-full border px-2.5 py-0.5 text-[12px] font-semibold capitalize transition ${
                                       extras.notice_buyout === b
-                                        ? "border-[var(--green)] bg-[var(--success-soft)] text-[var(--success)]"
+                                        ? "border-[var(--deep)] bg-[var(--deep)] text-white"
                                         : "border-[var(--line)] bg-[var(--surface)] text-[var(--muted)]"
                                     }`}
                                   >
                                     {b}
-                                    {extras.notice_buyout === b ? " ✓" : ""}
                                   </button>
                                 ))}
                               </div>
-                              <div className="flex items-center gap-2 text-[12.5px]">
+                              <div className="flex items-center gap-2 text-[13px]">
                                 <span className="inline-flex items-center gap-1 font-semibold text-[var(--muted)]">
                                   Holding any offer?
-                                  <InfoTip text="Select YES if you already have a signed or written job offer — helps HR prioritize timelines." />
+                                  <InfoTip text="Select YES if you already have a written job offer." />
                                 </span>
                                 <YesNoToggle value={extras.holding_offer} onChange={(v) => setExtra("holding_offer", v)} />
                               </div>
                             </div>
                           </div>
 
-                          <div className="border-t border-[var(--line)] pt-4">
-                            <p className="mb-2 text-[11px] font-bold tracking-[0.06em] text-[var(--muted)] uppercase">
-                              Eligibility &amp; logistics
+                          <div className="border-t border-[var(--line)] pt-4 xl:-mt-2 xl:border-t-0 xl:pt-0">
+                            <p className="mb-1 text-[15px] font-semibold text-[var(--ink)] xl:sr-only">
+                              Work permission and moving
                             </p>
-                            <div className="grid gap-2.5 sm:grid-cols-2">
-                              <div className="flex items-center justify-between gap-2 rounded-[12px] border border-[var(--line)] bg-[var(--off)] px-3.5 py-2.5">
+                            <div className="grid gap-x-10 sm:grid-cols-2 xl:flex xl:gap-x-14">
+                              <div className="flex items-center justify-between gap-3 py-2">
                                 <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[var(--ink)]">
                                   Authorized to work in India
                                   <InfoTip text="Select YES if you are an Indian citizen or already hold a valid Indian work permit." />
                                 </span>
                                 <YesNoToggle value={profile.work_authorized} onChange={(v) => setField("work_authorized", v)} />
                               </div>
-                              <div className="flex items-center justify-between gap-2 rounded-[12px] border border-[var(--line)] bg-[var(--off)] px-3.5 py-2.5">
+                              <div className="flex items-center justify-between gap-3 py-2">
                                 <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[var(--ink)]">
                                   Open to relocate
                                   <InfoTip text="Select YES if you are willing to move to another city for the right opportunity." />
@@ -1485,35 +1562,35 @@ export function OnboardingFlow() {
                               <button
                                 type="button"
                                 onClick={() => setShowMoreElig((v) => !v)}
-                                className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-[12.5px] font-semibold text-[var(--ink)]"
+                                className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-[13px] font-semibold text-[var(--ink)]"
                               >
                                 {showMoreElig ? <ChevronUp className="h-4 w-4 text-[var(--muted)]" /> : <ChevronDown className="h-4 w-4 text-[var(--muted)]" />}
-                                More eligibility preferences (Visa, Office, Shift, Bond, Reason)
+                                More questions forms ask (visa, office, shifts, bond)
                               </button>
                               {showMoreElig && (
                                 <div className="grid gap-2.5 rounded-b-[12px] border-t border-[var(--line)] bg-[var(--surface)] p-4 sm:grid-cols-2">
-                                  <div className="flex items-center justify-between gap-2 rounded-[10px] border border-[var(--line)] px-3 py-2 text-[12.5px] font-semibold">
+                                  <div className="flex items-center justify-between gap-2 py-1 text-[13px] font-semibold">
                                     <span className="inline-flex items-center gap-1.5">
                                       Need visa sponsorship
                                       <InfoTip text="YES only if an employer must sponsor your work visa. Most Indian residents select NO." />
                                     </span>
                                     <YesNoToggle value={profile.needs_sponsorship} onChange={(v) => setField("needs_sponsorship", v)} />
                                   </div>
-                                  <div className="flex items-center justify-between gap-2 rounded-[10px] border border-[var(--line)] px-3 py-2 text-[12.5px] font-semibold">
+                                  <div className="flex items-center justify-between gap-2 py-1 text-[13px] font-semibold">
                                     <span className="inline-flex items-center gap-1.5">
                                       OK with office / hybrid
                                       <InfoTip text="YES if you are comfortable going to the office some or all days of the week." />
                                     </span>
                                     <YesNoToggle value={profile.office_ok} onChange={(v) => setField("office_ok", v)} />
                                   </div>
-                                  <div className="flex items-center justify-between gap-2 rounded-[10px] border border-[var(--line)] px-3 py-2 text-[12.5px] font-semibold">
+                                  <div className="flex items-center justify-between gap-2 py-1 text-[13px] font-semibold">
                                     <span className="inline-flex items-center gap-1.5">
                                       Night / rotational shifts
                                       <InfoTip text="YES if you can work evening, night, or rotating shifts (common for US/UK support or ops teams)." />
                                     </span>
                                     <YesNoToggle value={profile.shifts_ok} onChange={(v) => setField("shifts_ok", v)} />
                                   </div>
-                                  <div className="flex items-center justify-between gap-2 rounded-[10px] border border-[var(--line)] px-3 py-2 text-[12.5px] font-semibold">
+                                  <div className="flex items-center justify-between gap-2 py-1 text-[13px] font-semibold">
                                     <span className="inline-flex items-center gap-1.5">
                                       Bond / agreement OK
                                       <InfoTip text="Some companies require a 1–2 year service bond or exit fee. Select NO to avoid them." />
@@ -1521,7 +1598,7 @@ export function OnboardingFlow() {
                                     <YesNoToggle value={profile.bond_ok} onChange={(v) => setField("bond_ok", v)} />
                                   </div>
                                   <div className="sm:col-span-2">
-                                    <label htmlFor="ob-reason" className="mb-1 flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--ink)]">
+                                    <label htmlFor="ob-reason" className="mb-1 flex items-center gap-1.5 text-[13px] font-semibold text-[var(--ink)]">
                                       Reason for change (optional)
                                       <InfoTip text="Pre-fills 'Why are you looking for a change?' on job application forms." />
                                     </label>
@@ -1530,7 +1607,7 @@ export function OnboardingFlow() {
                                       value={extras.reason_for_change}
                                       onChange={(e) => setExtra("reason_for_change", e.target.value)}
                                       placeholder="e.g. Growth, product company, better tech stack"
-                                      className="focus-ring h-9 w-full rounded-[10px] border border-[var(--line)] px-3 text-[13px]"
+                                      className="focus-ring h-9 w-full rounded-[12px] border border-[var(--line)] px-3 text-[13px]"
                                     />
                                   </div>
                                 </div>
@@ -1542,14 +1619,9 @@ export function OnboardingFlow() {
                             <Button variant="secondary" size="md" onClick={() => setActive("roles")}>
                               <ArrowLeft className="h-4 w-4" /> Back
                             </Button>
-                            <button
-                              type="button"
-                              disabled={saving}
-                              onClick={() => void goNext("experience", "skills")}
-                              className="focus-ring inline-flex h-11 items-center gap-2 rounded-[12px] bg-[var(--deep)] px-5 text-[14px] font-semibold text-white transition hover:bg-[var(--deep-hover)] disabled:opacity-60"
-                            >
-                              {saving ? "Saving…" : "Save & next: Skills"} <ArrowRight className="h-4 w-4" />
-                            </button>
+                            <Button variant="primary" size="md" loading={saving} onClick={() => void goNext("experience", "skills")}>
+                              Save and continue <ArrowRight className="h-4 w-4" />
+                            </Button>
                           </div>
                         </section>
                       </>
@@ -1559,20 +1631,20 @@ export function OnboardingFlow() {
                     {active === "skills" && (
                       <>
                         <div className="mb-5">
-                          <p className="text-[12.5px] font-semibold text-[var(--green)]">Step 4 of 6</p>
-                          <h1 className="mt-1 text-[28px] font-semibold tracking-[-0.03em] text-[var(--ink)] sm:text-[34px]">
-                            Skills &amp; years of experience
+                          <p className="text-[13px] font-semibold text-[var(--green)]">Step 4 of 6</p>
+                          <h1 className="mt-1 text-[28px] font-semibold tracking-[-0.03em] text-[var(--ink)] sm:text-[32px]">
+                            Skills and years
                           </h1>
-                          <p className="mt-1 text-[14.5px] text-[var(--muted)]">
-                            Include skills you know well even if they aren’t highlighted on your resume yet.
+                          <p className="mt-1 text-[15px] text-[var(--muted)]">
+                            Add what you know well, also when it isn’t on your resume yet.
                           </p>
                         </div>
 
-                        <section className="card flex flex-col gap-5 p-6 sm:p-7">
+                        <section className="card flex flex-col gap-5 p-6 sm:p-7 xl:gap-4 xl:py-5">
                           <div>
                             <div className="mb-2 flex items-center justify-between gap-2">
-                              <label className="text-[13.5px] font-semibold text-[var(--ink)]">
-                                Core skills <span className="font-normal text-[var(--muted)]">(auto-filled · verify)</span>
+                              <label className="text-[14px] font-semibold text-[var(--ink)]">
+                                Core skills <span className="font-normal text-[var(--muted)]">(remove any you don’t know)</span>
                               </label>
                               {autoFilledFromResume && skills.length > 0 && <AutoBadge />}
                             </div>
@@ -1580,7 +1652,7 @@ export function OnboardingFlow() {
                               {skills.map((s) => (
                                 <span
                                   key={s}
-                                  className="inline-flex items-center gap-1 rounded-full bg-[var(--success-soft)] px-2.5 py-1 text-[12.5px] font-semibold text-[var(--ink)]"
+                                  className="inline-flex items-center gap-1 rounded-full bg-[var(--surface-2)] px-2.5 py-1 text-[13px] font-semibold text-[var(--ink)]"
                                 >
                                   {s}
                                   <button type="button" onClick={() => setSkills((p) => p.filter((x) => x !== s))} aria-label={`Remove ${s}`}>
@@ -1607,13 +1679,13 @@ export function OnboardingFlow() {
                                     setAddingSkill(false);
                                   }}
                                   placeholder="Type skill…"
-                                  className="focus-ring h-7 w-[120px] rounded-full border border-[var(--border-strong)] px-3 text-[12.5px]"
+                                  className="focus-ring h-7 w-[120px] rounded-full border border-[var(--border-strong)] px-3 text-[13px]"
                                 />
                               ) : (
                                 <button
                                   type="button"
                                   onClick={() => setAddingSkill(true)}
-                                  className="inline-flex items-center gap-1 rounded-full border border-dashed border-[var(--border-strong)] px-3 py-1 text-[12.5px] font-medium text-[var(--muted)] hover:text-[var(--ink)]"
+                                  className="inline-flex items-center gap-1 rounded-full border border-dashed border-[var(--border-strong)] px-3 py-1 text-[13px] font-medium text-[var(--muted)] hover:text-[var(--ink)]"
                                 >
                                   <Plus className="h-3 w-3" /> Add skill
                                 </button>
@@ -1623,13 +1695,13 @@ export function OnboardingFlow() {
 
                           <div>
                             <h2 className="text-[14px] font-semibold text-[var(--ink)]">Years per key skill</h2>
-                            <p className="text-[12.5px] text-[var(--muted)]">Answers “How many years of X?” on ATS forms</p>
+                            <p className="text-[13px] text-[var(--muted)]">Answers “How many years of X?” on ATS forms</p>
                             {topKeySkills.length > 0 ? (
-                              <ul className="mt-3 divide-y divide-[var(--line)]">
+                              <ul className="mt-3 grid xl:grid-cols-2 xl:gap-x-12">
                                 {topKeySkills.map((sk) => {
                                   const selectedBucket = rangeBucket(getSkillYears(sk));
                                   return (
-                                    <li key={sk} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                                    <li key={sk} className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--line)] py-3">
                                       <span className="text-[14px] font-semibold text-[var(--ink)]">{sk}</span>
                                       <div className="flex flex-wrap gap-1.5">
                                         {SKILL_RANGES.map((rng) => {
@@ -1641,12 +1713,11 @@ export function OnboardingFlow() {
                                               onClick={() => setSkillRangeYears(sk, rng.value)}
                                               className={`rounded-full border px-3 py-1 text-[12px] font-semibold transition ${
                                                 on
-                                                  ? "border-[var(--green)] bg-[var(--green)] text-white"
+                                                  ? "border-[var(--deep)] bg-[var(--deep)] text-white"
                                                   : "border-[var(--line)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--ink)]"
                                               }`}
                                             >
                                               {rng.label}
-                                              {on ? " ✓" : ""}
                                             </button>
                                           );
                                         })}
@@ -1664,7 +1735,7 @@ export function OnboardingFlow() {
                             <label htmlFor="ob-cert" className="mb-1 block text-[13px] font-semibold text-[var(--ink)]">
                               Certifications &amp; key tools <span className="font-normal text-[var(--muted)]">(optional)</span>
                             </label>
-                            <div className="flex min-h-[42px] flex-wrap items-center gap-1.5 rounded-[11px] border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5">
+                            <div className="flex min-h-[42px] flex-wrap items-center gap-1.5 rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5">
                               {extras.certs_tools.map((c) => (
                                 <span key={c} className="inline-flex items-center gap-1 rounded-full bg-[var(--surface-2)] px-2.5 py-0.5 text-[12px] font-semibold text-[var(--ink)]">
                                   {c}
@@ -1706,10 +1777,17 @@ export function OnboardingFlow() {
                               <ArrowLeft className="h-4 w-4" /> Back
                             </Button>
                             <Button variant="primary" size="md" loading={saving} onClick={() => void goNext("skills", "education")}>
-                              Save &amp; next: Education <ArrowRight className="h-4 w-4" />
+                              Save and continue <ArrowRight className="h-4 w-4" />
                             </Button>
                           </div>
                         </section>
+                        <StepNotes
+                          items={[
+                            ["Forms ask for years", "Many ask “How many years of React?”. Your answer here is filled in."],
+                            ["Only skills you really have", "Tailored resumes are written from these. We never make one up."],
+                            ["Missing one for a job?", "We ask you about it before we write that resume."],
+                          ]}
+                        />
                       </>
                     )}
 
@@ -1717,40 +1795,40 @@ export function OnboardingFlow() {
                     {active === "education" && (
                       <>
                         <div className="mb-5">
-                          <p className="text-[12.5px] font-semibold text-[var(--green)]">Step 5 of 6</p>
-                          <h1 className="mt-1 text-[28px] font-semibold tracking-[-0.03em] text-[var(--ink)] sm:text-[34px]">
-                            Education &amp; contact details
+                          <p className="text-[13px] font-semibold text-[var(--green)]">Step 5 of 6</p>
+                          <h1 className="mt-1 text-[28px] font-semibold tracking-[-0.03em] text-[var(--ink)] sm:text-[32px]">
+                            Education and contact
                           </h1>
-                          <p className="mt-1 text-[14.5px] text-[var(--muted)]">
-                            Double-check what was parsed from your resume — these go into every application header.
+                          <p className="mt-1 text-[15px] text-[var(--muted)]">
+                            These go into every application, so check them once.
                           </p>
                         </div>
 
-                        <section className="card flex flex-col gap-5 p-6 sm:p-7">
+                        <section className="card flex flex-col gap-5 p-6 sm:p-7 xl:gap-4 xl:py-5">
                           <div>
                             <div className="mb-3 flex items-center gap-2">
-                              <h2 className="text-[14.5px] font-semibold text-[var(--ink)]">Identity &amp; Contact</h2>
+                              <h2 className="text-[15px] font-semibold text-[var(--ink)]">Name, contact and links</h2>
                               {autoFilledFromResume && <AutoBadge />}
                             </div>
-                            <div className="grid gap-3 sm:grid-cols-2">
+                            <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
                               <div>
-                                <label htmlFor="ob-fn" className="mb-1 block text-[12.5px] font-semibold text-[var(--ink)]">First name</label>
-                                <input id="ob-fn" value={profile.first_name} onChange={(e) => setField("first_name", e.target.value)} className="focus-ring h-10 w-full rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[13.5px]" />
+                                <label htmlFor="ob-fn" className="mb-1 block text-[13px] font-semibold text-[var(--ink)]">First name</label>
+                                <input id="ob-fn" value={profile.first_name} onChange={(e) => setField("first_name", e.target.value)} className="focus-ring h-10 w-full rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[14px]" />
                               </div>
                               <div>
-                                <label htmlFor="ob-ln" className="mb-1 block text-[12.5px] font-semibold text-[var(--ink)]">Last name</label>
-                                <input id="ob-ln" value={profile.last_name} onChange={(e) => setField("last_name", e.target.value)} className="focus-ring h-10 w-full rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[13.5px]" />
+                                <label htmlFor="ob-ln" className="mb-1 block text-[13px] font-semibold text-[var(--ink)]">Last name</label>
+                                <input id="ob-ln" value={profile.last_name} onChange={(e) => setField("last_name", e.target.value)} className="focus-ring h-10 w-full rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[14px]" />
                               </div>
                               <div>
-                                <label htmlFor="ob-em" className="mb-1 block text-[12.5px] font-semibold text-[var(--ink)]">Email</label>
-                                <input id="ob-em" type="email" value={profile.email} onChange={(e) => setField("email", e.target.value)} className="focus-ring h-10 w-full rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[13.5px]" />
+                                <label htmlFor="ob-em" className="mb-1 block text-[13px] font-semibold text-[var(--ink)]">Email</label>
+                                <input id="ob-em" type="email" value={profile.email} onChange={(e) => setField("email", e.target.value)} className="focus-ring h-10 w-full rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[14px]" />
                               </div>
                               <div>
-                                <label htmlFor="ob-ph" className="mb-1 block text-[12.5px] font-semibold text-[var(--ink)]">Mobile number</label>
-                                <input id="ob-ph" type="tel" value={profile.phone} onChange={(e) => setField("phone", e.target.value)} placeholder="+91 98765 43210" className="focus-ring h-10 w-full rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[13.5px]" />
+                                <label htmlFor="ob-ph" className="mb-1 block text-[13px] font-semibold text-[var(--ink)]">Mobile number</label>
+                                <input id="ob-ph" type="tel" value={profile.phone} onChange={(e) => setField("phone", e.target.value)} placeholder="+91 98765 43210" className="focus-ring h-10 w-full rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[14px]" />
                               </div>
                               <div>
-                                <label htmlFor="ob-loc" className="mb-1 block text-[12.5px] font-semibold text-[var(--ink)]">Current Location</label>
+                                <label htmlFor="ob-loc" className="mb-1 block text-[13px] font-semibold text-[var(--ink)]">Current location</label>
                                 <div className="relative">
                                   <MapPin className="pointer-events-none absolute top-3 left-3 h-4 w-4 text-[var(--muted)]" />
                                   <input
@@ -1758,35 +1836,47 @@ export function OnboardingFlow() {
                                     value={locationDisplay}
                                     onChange={(e) => handleLocationInput(e.target.value)}
                                     placeholder="City, State, India"
-                                    className="focus-ring h-10 w-full rounded-[10px] border border-[var(--line)] bg-[var(--surface)] pl-9 pr-3 text-[13.5px]"
+                                    className="focus-ring h-10 w-full rounded-[12px] border border-[var(--line)] bg-[var(--surface)] pl-9 pr-3 text-[14px]"
                                   />
                                 </div>
+                              </div>
+                              <div>
+                                <label htmlFor="ob-li" className="mb-1 block text-[13px] font-semibold text-[var(--ink)]">LinkedIn URL</label>
+                                <input id="ob-li" type="url" value={profile.linkedin} onChange={(e) => setField("linkedin", e.target.value)} placeholder="https://linkedin.com/in/..." className="focus-ring h-10 w-full rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[13px]" />
+                              </div>
+                              <div>
+                                <label htmlFor="ob-gh" className="mb-1 block text-[13px] font-semibold text-[var(--ink)]">GitHub URL</label>
+                                <input id="ob-gh" type="url" value={profile.github} onChange={(e) => setField("github", e.target.value)} placeholder="https://github.com/..." className="focus-ring h-10 w-full rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[13px]" />
+                              </div>
+                              <div>
+                                <label htmlFor="ob-pf" className="mb-1 block text-[13px] font-semibold text-[var(--ink)]">Portfolio / LeetCode URL</label>
+                                <input id="ob-pf" type="url" value={profile.portfolio} onChange={(e) => setField("portfolio", e.target.value)} placeholder="https://..." className="focus-ring h-10 w-full rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[13px]" />
                               </div>
                             </div>
                           </div>
 
                           <div className="border-t border-[var(--line)] pt-4">
-                            <h2 className="mb-3 text-[14.5px] font-semibold text-[var(--ink)]">Education</h2>
-                            <div className="grid gap-3 sm:grid-cols-2">
+                            <h2 className="mb-3 text-[15px] font-semibold text-[var(--ink)]">Education</h2>
+                            <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-[4fr_4fr_2fr_2fr]">
                               <div>
-                                <label htmlFor="ob-deg" className="mb-1 block text-[12.5px] font-semibold text-[var(--ink)]">Highest degree</label>
-                                <input id="ob-deg" value={profile.degree} onChange={(e) => setField("degree", e.target.value)} placeholder="e.g. B.Tech Computer Science" className="focus-ring h-10 w-full rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[13.5px]" />
+                                <label htmlFor="ob-deg" className="mb-1 block text-[13px] font-semibold text-[var(--ink)]">Highest degree</label>
+                                <input id="ob-deg" value={profile.degree} onChange={(e) => setField("degree", e.target.value)} placeholder="e.g. B.Tech Computer Science" className="focus-ring h-10 w-full rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[14px]" />
                               </div>
                               <div>
-                                <label htmlFor="ob-col" className="mb-1 block text-[12.5px] font-semibold text-[var(--ink)]">College / University</label>
-                                <input id="ob-col" value={profile.college} onChange={(e) => setField("college", e.target.value)} className="focus-ring h-10 w-full rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[13.5px]" />
+                                <label htmlFor="ob-col" className="mb-1 block text-[13px] font-semibold text-[var(--ink)]">College / University</label>
+                                <input id="ob-col" value={profile.college} onChange={(e) => setField("college", e.target.value)} className="focus-ring h-10 w-full rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[14px]" />
                               </div>
                               <div>
-                                <label htmlFor="ob-gy" className="mb-1 block text-[12.5px] font-semibold text-[var(--ink)]">Graduation year</label>
-                                <input id="ob-gy" type="number" min={1950} max={2100} value={profile.graduation_year} onChange={(e) => setField("graduation_year", e.target.value === "" ? "" : Number(e.target.value))} placeholder="2022" className="focus-ring h-10 w-full rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[13.5px]" />
+                                <label htmlFor="ob-gy" className="mb-1 block text-[13px] font-semibold text-[var(--ink)]">Graduation year</label>
+                                <input id="ob-gy" type="number" min={1950} max={2100} value={profile.graduation_year} onChange={(e) => setField("graduation_year", e.target.value === "" ? "" : Number(e.target.value))} placeholder="2022" className="focus-ring h-10 w-full rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[14px]" />
                               </div>
                               <div>
-                                <label htmlFor="ob-cgpa" className="mb-1 block text-[12.5px] font-semibold text-[var(--ink)]">CGPA / % <span className="font-normal text-[var(--muted)]">(optional)</span></label>
-                                <input id="ob-cgpa" value={extras.cgpa} onChange={(e) => setExtra("cgpa", e.target.value)} placeholder="e.g. 8.4 CGPA" className="focus-ring h-10 w-full rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[13.5px]" />
+                                <label htmlFor="ob-cgpa" className="mb-1 block text-[13px] font-semibold text-[var(--ink)]">CGPA / % <span className="font-normal text-[var(--muted)]">(optional)</span></label>
+                                <input id="ob-cgpa" value={extras.cgpa} onChange={(e) => setExtra("cgpa", e.target.value)} placeholder="e.g. 8.4 CGPA" className="focus-ring h-10 w-full rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[14px]" />
                               </div>
                             </div>
 
-                            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-[12.5px]">
+                            <div className="mt-4 flex flex-wrap items-center gap-x-12 gap-y-3 text-[13px]">
                               <div className="flex items-center gap-2.5">
                                 <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--ink)]">
                                   Active backlogs? <span className="font-normal text-[var(--muted)]">(for freshers)</span>
@@ -1802,7 +1892,7 @@ export function OnboardingFlow() {
                                       key={t}
                                       type="button"
                                       onClick={() => setExtra("willing_to_travel", t)}
-                                      className={`rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold transition ${
+                                      className={`rounded-full px-2.5 py-0.5 text-[12px] font-semibold transition ${
                                         extras.willing_to_travel === t ? "bg-[var(--deep)] text-white" : "text-[var(--muted)]"
                                       }`}
                                     >
@@ -1814,30 +1904,12 @@ export function OnboardingFlow() {
                             </div>
                           </div>
 
-                          <div className="border-t border-[var(--line)] pt-4">
-                            <h2 className="mb-3 text-[14.5px] font-semibold text-[var(--ink)]">Professional Links</h2>
-                            <div className="grid gap-3 sm:grid-cols-3">
-                              <div>
-                                <label htmlFor="ob-li" className="mb-1 block text-[12.5px] font-semibold text-[var(--ink)]">LinkedIn URL</label>
-                                <input id="ob-li" type="url" value={profile.linkedin} onChange={(e) => setField("linkedin", e.target.value)} placeholder="https://linkedin.com/in/..." className="focus-ring h-10 w-full rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[13px]" />
-                              </div>
-                              <div>
-                                <label htmlFor="ob-gh" className="mb-1 block text-[12.5px] font-semibold text-[var(--ink)]">GitHub URL</label>
-                                <input id="ob-gh" type="url" value={profile.github} onChange={(e) => setField("github", e.target.value)} placeholder="https://github.com/..." className="focus-ring h-10 w-full rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[13px]" />
-                              </div>
-                              <div>
-                                <label htmlFor="ob-pf" className="mb-1 block text-[12.5px] font-semibold text-[var(--ink)]">Portfolio / LeetCode URL</label>
-                                <input id="ob-pf" type="url" value={profile.portfolio} onChange={(e) => setField("portfolio", e.target.value)} placeholder="https://..." className="focus-ring h-10 w-full rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[13px]" />
-                              </div>
-                            </div>
-                          </div>
-
                           <div className="flex items-center justify-between gap-3 border-t border-[var(--line)] pt-4">
                             <Button variant="secondary" size="md" onClick={() => setActive("skills")}>
                               <ArrowLeft className="h-4 w-4" /> Back
                             </Button>
                             <Button variant="primary" size="md" loading={saving} onClick={() => void goNext("education", "review")}>
-                              Save &amp; review <ArrowRight className="h-4 w-4" />
+                              Save and continue <ArrowRight className="h-4 w-4" />
                             </Button>
                           </div>
                         </section>
@@ -1848,139 +1920,58 @@ export function OnboardingFlow() {
                     {active === "review" && (
                       <>
                         <div className="mb-5">
-                          <p className="text-[12.5px] font-semibold text-[var(--green)]">Step 6 of 6</p>
-                          <h1 className="mt-1 text-[28px] font-semibold tracking-[-0.03em] text-[var(--ink)] sm:text-[34px]">
-                            Review &amp; finish setup
+                          <p className="text-[13px] font-semibold text-[var(--green)]">Step 6 of 6</p>
+                          <h1 className="mt-1 text-[28px] font-semibold tracking-[-0.03em] text-[var(--ink)] sm:text-[32px]">
+                            Check and finish
                           </h1>
-                          <p className="mt-1 text-[14.5px] text-[var(--muted)]">
-                            Confirm everything looks right before we run your personalized match scan.
+                          <p className="mt-1 text-[15px] text-[var(--muted)]">
+                            One last look, then we start finding your jobs.
                           </p>
                         </div>
 
-                        <section className="card flex flex-col gap-5 p-6 sm:p-7">
-                          <div className="grid gap-3 sm:grid-cols-2">
-                            {[
-                              {
-                                label: "RESUME",
-                                target: "resume" as SectionId,
-                                icon: FileText,
-                                value: resumeUploaded ? resumeFileName : "Not uploaded",
-                              },
-                              {
-                                label: "TARGET ROLES",
-                                target: "roles" as SectionId,
-                                icon: null,
-                                value: keywords.length ? keywords.join(", ") : "None added",
-                              },
-                              {
-                                label: "WORK MODE & TYPE",
-                                target: "roles" as SectionId,
-                                icon: MapPin,
-                                value: `${extras.work_mode} · ${extras.employment_type}${locations.length ? ` · ${locations.slice(0, 2).join(", ")}` : ""}`,
-                              },
-                              {
-                                label: "EXP / NOTICE / CTC",
-                                target: "experience" as SectionId,
-                                icon: null,
-                                value: `${profile.experience_years === "" ? "—" : `${profile.experience_years}y`}${extras.relevant_exp ? ` (${extras.relevant_exp} rel)` : ""} · ${profile.notice_period_days === "" ? "—" : `${profile.notice_period_days}d`} · ${profile.current_ctc_lpa !== "" || profile.expected_ctc_lpa !== "" ? `₹${profile.current_ctc_lpa || "—"}–${profile.expected_ctc_lpa || "—"} LPA` : "—"}`,
-                              },
-                              {
-                                label: "SKILLS",
-                                target: "skills" as SectionId,
-                                icon: null,
-                                value: skills.length ? `${skills.slice(0, 4).join(", ")}${skills.length > 4 ? ` +${skills.length - 4}` : ""}` : "None added",
-                              },
-                              {
-                                label: "CONTACT & EDU",
-                                target: "education" as SectionId,
-                                icon: GraduationCap,
-                                value: [profile.degree, profile.phone].filter(Boolean).join(" · ") || "Incomplete",
-                              },
-                            ].map((item) => {
-                              const Icon = item.icon;
-                              return (
-                                <div key={item.label} className="rounded-[12px] border border-[var(--line)] bg-[var(--off)] p-3.5">
-                                  <div className="flex items-center justify-between gap-2 text-[11px] font-bold tracking-[0.05em] text-[var(--muted)] uppercase">
-                                    <span>{item.label}</span>
-                                    <button
-                                      type="button"
-                                      onClick={() => setActive(item.target)}
-                                      className="font-semibold text-[var(--ink)] normal-case hover:text-[var(--green)]"
-                                    >
-                                      Edit
-                                    </button>
-                                  </div>
-                                  <b className="mt-1.5 flex items-center gap-1.5 truncate text-[13.5px] text-[var(--ink)]">
-                                    {Icon && <Icon className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />}
-                                    {item.label === "CONTACT & EDU" && profile.phone && !profile.degree && (
-                                      <Phone className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
-                                    )}
-                                    <span className="truncate">{item.value}</span>
-                                  </b>
-                                </div>
-                              );
-                            })}
-                          </div>
+                        <section className="card flex flex-col gap-5 p-6 sm:p-7 xl:gap-4 xl:py-5">
+                          <dl className="-mt-2 grid border-b border-[var(--line)] xl:grid-cols-2 xl:gap-x-12">
+                            {reviewRows.map((row) => (
+                              <div key={row.label} className="flex items-start gap-3 border-t border-[var(--line)] py-3.5 first:border-t-0 sm:gap-4 xl:py-2.5 xl:[&:nth-child(2)]:border-t-0">
+                                <dt className="w-[88px] shrink-0 pt-px text-[13px] text-[var(--muted)] sm:w-[150px] xl:w-[104px]">{row.label}</dt>
+                                <dd className="min-w-0 flex-1 text-[14px] leading-[1.5] font-semibold break-words text-[var(--ink)]">
+                                  {row.value || <span className="font-normal text-[var(--muted)]">Not added</span>}
+                                </dd>
+                                <button
+                                  type="button"
+                                  onClick={() => setActive(row.target)}
+                                  aria-label={`${row.value ? "Edit" : "Add"} ${row.label.toLowerCase()}`}
+                                  className="focus-ring shrink-0 rounded-[8px] text-[13px] font-semibold text-[var(--green)] underline-offset-4 hover:underline"
+                                >
+                                  {row.value ? "Edit" : "Add"}
+                                </button>
+                              </div>
+                            ))}
+                          </dl>
 
-                          {/* Honest Chrome Extension card */}
-                          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[var(--green)]/30 bg-[var(--success-soft)]/55 px-4 py-3.5">
-                            <div>
-                              <b className="block text-[13.5px] text-[var(--ink)]">ApplyAlter Chrome Extension</b>
-                              <span className="text-[12.5px] text-[var(--muted)]">
-                                Uses this saved profile to autofill Greenhouse, Lever, Workday &amp; Naukri forms, in Chrome on a computer.
-                              </span>
-                            </div>
-                            {CHROME_STORE_URL ? (
-                              <a
-                                href={CHROME_STORE_URL}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="focus-ring rounded-full border border-[var(--green)]/40 bg-[var(--surface)] px-3 py-1.5 text-[12px] font-bold text-[var(--green)] hover:bg-[var(--accent-soft)] max-lg:hidden"
-                              >
-                                Get extension →
-                              </a>
-                            ) : (
-                              <Link
-                                href="/chrome-extension"
-                                className="focus-ring rounded-full border border-[var(--green)]/40 bg-[var(--surface)] px-3 py-1.5 text-[12px] font-bold text-[var(--green)]"
-                              >
-                                Learn more →
-                              </Link>
-                            )}
+                          <div className="rounded-[16px] bg-[var(--accent-soft)] px-5 py-4">
+                            <h2 className="mb-3 text-[15px] font-semibold text-[var(--ink)]">What happens next</h2>
+                            <StepNotes
+                              show="card"
+                              items={[
+                                ["We search for you", "Job boards and company pages. Takes about 2 to 3 minutes."],
+                                ["AI scores your 10 best matches", "You see why each job fits. This uses 10 of your free Sparks."],
+                                ["You decide", "Nothing is sent by itself. You pick the jobs and press Submit."],
+                              ]}
+                            />
                           </div>
-
-                          <p className="text-[13px] leading-[1.5] text-[var(--muted)]">
-                            Next, we search job boards and company pages for you, then AI scores your 10 best matches
-                            (10 of your free Sparks). It takes about 2 to 3 minutes and you can watch it.
-                          </p>
-                          <div className="flex items-center justify-between gap-3 border-t border-[var(--line)] pt-5">
+                          <div className="flex items-center justify-between gap-3 border-t border-[var(--line)] pt-5 xl:pt-4">
                             <Button variant="secondary" size="md" onClick={() => setActive("education")}>
                               <ArrowLeft className="h-4 w-4" /> Back
                             </Button>
-                            <button
-                              type="button"
-                              disabled={saving || redirecting}
-                              onClick={() => void finishOnboarding()}
-                              className="focus-ring inline-flex h-11 items-center gap-2 rounded-[12px] bg-[var(--deep)] px-5 text-[14px] font-semibold text-white transition hover:bg-[var(--deep-hover)] disabled:cursor-wait disabled:opacity-75"
-                            >
-                              {saving || redirecting ? (
-                                <>
-                                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                                  <span>{redirecting ? "Opening dashboard…" : "Saving…"}</span>
-                                </>
-                              ) : (
-                                <>
-                                  <span>Finish &amp; find my jobs</span>
-                                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                                </>
-                              )}
-                            </button>
+                            <Button variant="primary" size="md" loading={saving || redirecting} onClick={() => void finishOnboarding()}>
+                              Finish &amp; find my jobs <ArrowRight className="h-4 w-4" />
+                            </Button>
                           </div>
                         </section>
                       </>
                     )}
                   </div>
-                )}
               </main>
             </div>
           </div>

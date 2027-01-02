@@ -2,7 +2,7 @@
 
 import { AsyncButton } from "@/components/AsyncButton";
 import { useUrlParam } from "@/lib/useUrlParam";
-import { ArrowRight, Upload } from "lucide-react";
+import { ArrowRight, Search, Upload } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -24,13 +24,14 @@ import { primeUserCache, useUser } from "@/components/Nav";
 import { DashboardBentoBody } from "@/components/PageSkeletons";
 import { FIRST_SEARCH_KEY, ONBOARDING_WELCOME_KEY } from "@/components/onboarding/OnboardingFlow";
 import { QuickSetup } from "@/components/QuickSetup";
-import { StartAutoApply } from "@/components/auto-apply/StartAutoApply";
-import { JobRow, REVIEW_BESIDE, ROW_ACTION, RunPanel, SearchReady, START_AUTO, type Row } from "@/components/RunPanel";
+import { JobRow, ROW_ACTION, RunPanel, SearchReady, type Row } from "@/components/RunPanel";
 import { SafeSection } from "@/components/SafeSection";
 import { useToast } from "@/components/Toast";
 import { Button, EmptyState, ErrorBox } from "@/components/ui";
+import { useKept } from "@/lib/kept";
 import { api, COINS_EVENT, MSG, openVerifyModal } from "@/lib/api";
 import { getSeedingPromise } from "@/lib/signupPreview";
+import { useStartJobs } from "@/lib/startJobs";
 import { isFresh, postedShort } from "@/lib/freshness";
 import type {
   AppConfig,
@@ -40,6 +41,7 @@ import type {
   JobStatus,
   PortalFreshness,
   RunState,
+  StartList,
   Stats,
 } from "@/lib/types";
 
@@ -74,10 +76,10 @@ export default function DashboardPage() {
   const toast = useToast();
   const router = useRouter();
   const me = useUser();
-  const [stats, setStats] = useState<Stats | null>(null);
-  const [config, setConfig] = useState<AppConfig | null>(null);
-  const [dash, setDash] = useState<DashboardCards | null>(null);
-  const [followUpsData, setFollowUps] = useState<FollowUp[] | null>(null);
+  const [stats, setStats] = useKept<Stats | null>("dash:stats", null);
+  const [config, setConfig] = useKept<AppConfig | null>("dash:config", null);
+  const [dash, setDash] = useKept<DashboardCards | null>("dash:dash", null);
+  const [followUpsData, setFollowUps] = useKept<FollowUp[] | null>("dash:followUpsData", null);
   const followUps = followUpsData ?? NO_FOLLOWUPS;
   const [portals, setPortals] = useState<PortalFreshness[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -93,6 +95,7 @@ export default function DashboardPage() {
   // The first search after setup has the page to itself while it runs, and ends on its list, best first.
   const [firstRun, setFirstRun] = useState(false);
   const [firstReady, setFirstReady] = useState(false);
+  const [starts, setStarts] = useKept<StartList | null>("dash:starts", null);
   // Until we know whether a search is going, an account with no jobs isn't told "No jobs waiting yet".
   const [runChecked, setRunChecked] = useState(false);
   const [justFound, setJustFound] = useState<number | null>(null);
@@ -310,7 +313,7 @@ export default function DashboardPage() {
     async (run: RunState | null) => {
       // The first search's own list comes with /dashboard: its last step stays on screen until that is here.
       if (run?.trigger === "first" && run.result?.new_jobs) {
-        await loadDash();
+        await Promise.all([loadDash(), api.startList().then(setStarts, () => setStarts(null))]);
         setFirstReady(true);
       }
       void load();
@@ -322,13 +325,16 @@ export default function DashboardPage() {
     [load, loadDash],
   );
 
+  // "Start" from here: the same list as in the extension, best match first.
+  const start = useStartJobs(scheduleDash);
+  const startAll = () => start(() => api.startList().then((l) => l.jobs.map((j) => j.id)));
+
   // Never greet with an email address. The account name (already on screen from useUser) greets at once;
   // the profile's name takes over when /config comes.
   const rawName = (config?.profile.name || me?.name || "").trim();
   const firstName = rawName && !rawName.includes("@") ? rawName.split(" ")[0] : "";
 
   const isUnverified = !!me && !!me.next_step && me.role !== "admin";
-  const canAutoApply = !!me?.apply_ready && !isUnverified;
   const dailyList = useMemo(() => dash?.daily_jobs?.jobs ?? [], [dash]);
   const dailyStatus = dash?.daily_status;
   const dailyIsToday = !!dash?.daily_jobs?.today;
@@ -439,7 +445,7 @@ export default function DashboardPage() {
           <button
             type="button"
             onClick={() => openVerifyModal({ step: me.next_step ?? "verify_phone" })}
-            className="rounded-[9px] bg-[var(--green)] px-3 py-1.5 text-[12px] font-bold text-white hover:opacity-95"
+            className="rounded-[8px] bg-[var(--green)] px-3 py-1.5 text-[12px] font-bold text-white hover:opacity-95"
           >
             Verify
           </button>
@@ -465,7 +471,7 @@ export default function DashboardPage() {
             type="button"
             disabled={sendingVerify}
             onClick={() => void handleResendEmail()}
-            className="text-[12.5px] font-bold text-[var(--green)] hover:underline disabled:opacity-50"
+            className="text-[13px] font-bold text-[var(--green)] hover:underline disabled:opacity-50"
           >
             {sendingVerify ? "Sending…" : "Resend link →"}
           </button>
@@ -478,7 +484,7 @@ export default function DashboardPage() {
         tag: "OPTIONAL",
         text: `Upload your resume once to check how well you match any of these ${totalJobs} jobs — or keep browsing.`,
         action: (
-          <Link href="/score" className="inline-flex items-center gap-1 rounded-[9px] bg-[var(--green)] px-3 py-1.5 text-[12px] font-bold text-white hover:opacity-95">
+          <Link href="/score" className="inline-flex items-center gap-1 rounded-[8px] bg-[var(--green)] px-3 py-1.5 text-[12px] font-bold text-white hover:opacity-95">
             <Upload className="h-3 w-3" aria-hidden="true" /> Upload resume
           </Link>
         ),
@@ -491,7 +497,7 @@ export default function DashboardPage() {
         tag: `${me.profile.percent}%`,
         text: `Profile ${me.profile.percent}% complete${firstLeft ? ` — ${firstLeft.label} to sharpen daily matches.` : "."}`,
         action: (
-          <Link href="/settings" className="text-[12.5px] font-bold text-[var(--green)] hover:underline">
+          <Link href="/settings" className="text-[13px] font-bold text-[var(--green)] hover:underline">
             Complete →
           </Link>
         ),
@@ -603,7 +609,7 @@ export default function DashboardPage() {
   const tailoredJob = dash?.last_tailored ?? null;
   const firstSteps: FirstStep[] = [
     { title: "Add your resume", detail: stats?.resume_found ? "Added" : "Upload it once", done: !!stats?.resume_found, href: "/score" },
-    { title: "Find jobs", detail: totalJobs > 0 ? `${jobsWord(totalJobs)} found` : "Press Find jobs now", done: totalJobs > 0 },
+    { title: "Find jobs", detail: totalJobs > 0 ? `${jobsWord(totalJobs)} found` : "Takes a few minutes", done: totalJobs > 0 },
     {
       title: "Tailor your first resume",
       detail: tailoredJob ? `Done for ${tailoredJob.company || tailoredJob.title}` : "For your best match",
@@ -625,7 +631,7 @@ export default function DashboardPage() {
       type="button"
       onClick={() => handleFindJobsNow()}
       disabled={startingRun || showRunPanel}
-      className="focus-ring h-[42px] rounded-[12px] bg-[var(--green)] px-4 text-[13.5px] font-bold text-white hover:opacity-95 disabled:opacity-60"
+      className="focus-ring h-[42px] rounded-[12px] bg-[var(--green)] px-4 text-[14px] font-bold text-white hover:opacity-95 disabled:opacity-60"
     >
       Find jobs now
     </AsyncButton>
@@ -649,14 +655,14 @@ export default function DashboardPage() {
         {noApplications ? "More jobs, best first" : "Best jobs for you"}
       </CardTitle>
       {tabs.length > 1 && (
-        <div className="mt-3 flex w-fit max-w-full gap-1 overflow-x-auto rounded-[11px] bg-[var(--surface-2)] p-[3px]">
+        <div className="mt-3 flex w-fit max-w-full gap-1 overflow-x-auto rounded-[12px] bg-[var(--surface-2)] p-[3px]">
           {tabs.map(([id, label, n]) => (
             <button
               key={id}
               type="button"
               aria-pressed={activeTab === id}
               onClick={() => setMatchTab(id)}
-              className={`focus-ring rounded-[8px] px-3 py-1.5 text-[12.5px] whitespace-nowrap ${
+              className={`focus-ring rounded-[8px] px-3 py-1.5 text-[13px] whitespace-nowrap ${
                 activeTab === id ? "bg-[var(--surface)] font-bold text-[var(--ink)]" : "text-[var(--muted)] hover:text-[var(--foreground)]"
               }`}
             >
@@ -666,7 +672,7 @@ export default function DashboardPage() {
         </div>
       )}
       {listJobs.length === 0 ? (
-        <p className="py-8 text-center text-[13.5px] text-[var(--muted)]">
+        <p className="py-8 text-center text-[14px] text-[var(--muted)]">
           {activeTab === "best" && bestMatch ? "That's the only one for now. The next list brings more." : "No jobs here yet."}
         </p>
       ) : (
@@ -677,7 +683,7 @@ export default function DashboardPage() {
                 <Link
                   href={`/jobs/${job.id}`}
                   onClick={(e) => handleTailorClick(e, job)}
-                  className={`${ROW_ACTION} ${i === 0 && !noApplications ? "bg-[var(--deep)] text-white hover:bg-[var(--deep-hover)]" : "btn-press"}`}
+                  className={`${ROW_ACTION} btn-press`}
                 >
                   {job.tailored ? "Apply" : "Tailor"}
                 </Link>
@@ -691,7 +697,7 @@ export default function DashboardPage() {
         </ul>
       )}
       {(dash?.today.scams ?? 0) > 0 && (
-        <p className="mt-1 border-t border-[var(--line)] pt-3 text-[12.5px] text-[var(--muted)]">
+        <p className="mt-1 border-t border-[var(--line)] pt-3 text-[13px] text-[var(--muted)]">
           {jobsWord(dash?.today.scams ?? 0)} that looked fake hidden today
         </p>
       )}
@@ -733,12 +739,15 @@ export default function DashboardPage() {
       <div className="mx-auto w-full max-w-[980px]">
         <SearchReady
           jobs={bestList}
+          starts={starts}
           total={Math.max(dash?.counts.reviewable ?? 0, bestList.length)}
           config={config}
           onReview={startQueueReview}
           onOpen={openSinglePreview}
-          onTailor={handleTailorClick}
-          autoApply={canAutoApply}
+          onNone={() => {
+            setFirstReady(false);
+            void load();
+          }}
           onClose={() => {
             setFirstReady(false);
             toTop();
@@ -752,27 +761,34 @@ export default function DashboardPage() {
     <div id="dashboard-top" className="scroll-mt-6">
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div className="min-w-0">
-          <h1 className="text-[26px] leading-[1.1] sm:text-[32px]">
+          <h1 className="text-[28px] leading-[1.1] sm:text-[32px]">
             {isUnverified && totalJobs > 0 ? `We found ${jobsWord(totalJobs)} for you` : `${greeting()}${firstName ? `, ${firstName}` : ""}`}
           </h1>
           {subtitle && <p className="mt-1.5 text-[14px] text-[var(--muted)]">{subtitle}</p>}
         </div>
         <div className="flex w-full gap-2.5 sm:w-auto">
           {triageListIds.length > 0 ? (
-            <button
-              type="button"
-              onClick={startQueueReview}
-              className={`focus-ring inline-flex h-[42px] flex-1 items-center justify-center gap-1.5 rounded-[12px] bg-[var(--green)] px-4 text-[13.5px] font-bold whitespace-nowrap text-white hover:opacity-95 sm:flex-none ${canAutoApply ? REVIEW_BESIDE : ""}`}
-            >
-              Review {triageListIds.length === 1 ? "this job" : `the best ${triageListIds.length}`}
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={startQueueReview}
+                className="focus-ring inline-flex h-[42px] flex-1 items-center justify-center gap-1.5 rounded-[12px] bg-[var(--green)] px-4 text-[14px] font-bold whitespace-nowrap text-white hover:opacity-95 sm:flex-none lg:border lg:border-[var(--line)] lg:bg-[var(--surface)] lg:text-[var(--ink)]"
+              >
+                Review {triageListIds.length === 1 ? "this job" : `the best ${triageListIds.length}`}
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <AsyncButton
+                type="button"
+                onClick={startAll}
+                className="focus-ring hidden h-[42px] min-w-[104px] items-center justify-center gap-1.5 rounded-[12px] bg-[var(--green)] px-5 text-[14px] font-bold text-white hover:opacity-95 lg:inline-flex"
+              >
+                Start
+              </AsyncButton>
+            </>
           ) : (
             /* During setup QuickSetup has its own search step; a second button here opened a second role form. */
-            !needsFullSetup && dash && findButton
-          )}
-          {canAutoApply && triageListIds.length > 0 && (
-            <StartAutoApply jobs={dash?.counts.reviewable || triageListIds.length} className={`${START_AUTO} h-[42px] px-4 text-[13.5px]`} />
+            /* No jobs at all: the card below has the one button. */
+            !needsFullSetup && dash && totalJobs > 0 && findButton
           )}
         </div>
       </div>
@@ -803,9 +819,9 @@ export default function DashboardPage() {
         <div className="mt-5 space-y-4">
           {/* Single-Slot Priority Nudge Strip */}
           {nudge && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[var(--line)] border-l-[3.5px] border-l-[var(--green)] bg-[var(--surface)] px-4 py-2.5 text-[13px]">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] border border-[var(--line)] border-l-[3.5px] border-l-[var(--green)] bg-[var(--surface)] px-4 py-2.5 text-[13px]">
               <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                <span className="shrink-0 rounded-full bg-[var(--accent-soft,var(--mint))] px-2 py-0.5 text-[10.5px] font-bold tracking-wide text-[var(--green)]">
+                <span className="shrink-0 rounded-full bg-[var(--accent-soft,var(--mint))] px-2 py-0.5 text-[11px] font-bold tracking-wide text-[var(--green)]">
                   {nudge.tag}
                 </span>
                 {typeof nudge.progress === "number" && (
@@ -833,7 +849,7 @@ export default function DashboardPage() {
 
           {justFound != null && (
             <SafeSection name="Daily search question">
-              <DailyPrompt found={justFound} onClose={() => setJustFound(null)} />
+              <DailyPrompt onClose={() => setJustFound(null)} />
             </SafeSection>
           )}
 
@@ -877,7 +893,7 @@ export default function DashboardPage() {
             )
           ) : needsFullSetup ? null : noApplications ? (
             <>
-              <FirstSteps steps={firstSteps} />
+              {bestMatch && <FirstSteps steps={firstSteps} />}
               {bestMatch ? (
                 <div className="grid gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,9fr)]">
                   <BestMatchCard
@@ -891,12 +907,19 @@ export default function DashboardPage() {
                 </div>
               ) : (
                 !showRunPanel && (
-                  <EmptyState title="No jobs to review yet" action={findButton}>
-                    We search job boards and company pages for your role.
+                  <EmptyState
+                    icon={<Search className="h-6 w-6" />}
+                    title={totalJobs > 0 ? "You've looked at every job" : "Find your first jobs"}
+                    action={totalJobs > 0 ? undefined : findButton}
+                  >
+                    {totalJobs > 0
+                      ? "New ones come with your next daily list. Or press Find jobs now to look again."
+                      : "We look through job boards and company pages for your role and city, then put the best match first. It's free."}
                   </EmptyState>
                 )
               )}
-              <DailySearchInfo line config={config} status={dailyStatus} nextText={nextText} onFind={handleFindJobsNow} busy={startingRun || showRunPanel} />
+              {!bestMatch && <FirstSteps steps={firstSteps} />}
+              <DailySearchInfo line quiet={!bestMatch} config={config} status={dailyStatus} nextText={nextText} onFind={handleFindJobsNow} busy={startingRun || showRunPanel} />
             </>
           ) : (
             <>

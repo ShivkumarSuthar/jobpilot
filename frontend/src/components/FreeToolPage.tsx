@@ -62,7 +62,7 @@ export function FreeToolPage({
       <main id="main-content" className="flex-1">
         <div className="mx-auto w-full max-w-6xl px-5 pt-10 pb-16">
           <div className="mx-auto max-w-2xl pb-8 text-center">
-            <h1 className="text-[26px] leading-[1.12] font-semibold tracking-tight text-balance sm:text-4xl">{title}</h1>
+            <h1 className="text-[24px] leading-[1.12] font-semibold tracking-tight text-balance sm:text-4xl">{title}</h1>
             <p className="mt-3 text-muted">{intro}</p>
           </div>
           {tool}
@@ -72,7 +72,7 @@ export function FreeToolPage({
           <h2 className="text-2xl font-semibold tracking-tight">{checks.title}</h2>
           <dl className="mt-6 grid gap-5 md:grid-cols-2">
             {checks.items.map((c) => (
-              <div key={c.name} className="rounded-[22px] border border-border p-5">
+              <div key={c.name} className="rounded-[20px] border border-border p-5">
                 <dt className="font-semibold">{c.name}</dt>
                 <dd className="mt-1.5 text-sm leading-relaxed text-muted">{c.detail}</dd>
               </div>
@@ -95,7 +95,7 @@ export function ToolArticleView({ article }: { article: ToolArticle }) {
     <>
       {article.selfCheck && (
         <section className="mx-auto w-full max-w-6xl px-5 pb-16">
-          <div className="rounded-[22px] bg-[var(--deep)] p-6 text-white sm:p-10">
+          <div className="rounded-[20px] bg-[var(--deep)] p-6 text-white sm:p-10">
             <h2 className="text-2xl font-semibold tracking-tight">{article.selfCheck.title}</h2>
             {article.selfCheck.intro && <p className="mt-2 max-w-2xl text-sm text-[var(--on-deep-muted)]">{article.selfCheck.intro}</p>}
             <ol className="mt-6 grid gap-x-8 gap-y-3 sm:grid-cols-2">
@@ -130,7 +130,7 @@ export function ToolArticleView({ article }: { article: ToolArticle }) {
               {s.pairs && (
                 <div className="mt-5 space-y-3">
                   {s.pairs.map((pr) => (
-                    <div key={pr.bad} className="rounded-[18px] border border-border p-4 text-[15px]">
+                    <div key={pr.bad} className="rounded-[16px] border border-border p-4 text-[15px]">
                       <p className="text-muted line-through">{pr.bad}</p>
                       <p className="mt-1.5 font-medium">{pr.good}</p>
                     </div>

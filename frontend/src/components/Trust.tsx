@@ -95,7 +95,7 @@ export function TrustPanel({ job, onChange }: { job: Job; onChange: (job: Job) =
   return (
     <div>
       <div className="flex items-start gap-3">
-        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${t.cls}`}>
+        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] ${t.cls}`}>
           <Icon className="h-4.5 w-4.5" />
         </span>
         <div className="min-w-0">

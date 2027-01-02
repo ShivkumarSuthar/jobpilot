@@ -106,7 +106,7 @@ export function AtsChecker() {
                 ))}
               </ul>
               {(result.examples.weak.length > 0 || result.examples.no_numbers.length > 0) && (
-                <div className="mt-5 rounded-xl bg-surface-2 p-4 text-sm">
+                <div className="mt-5 rounded-[12px] bg-surface-2 p-4 text-sm">
                   {result.examples.weak.length > 0 && (
                     <>
                       <p className="font-medium">Lines to start with a stronger verb</p>

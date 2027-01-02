@@ -1,6 +1,6 @@
 "use client";
 
-import { Link2, Plus, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { Portal } from "./Portal";
 import { useEffect, useState } from "react";
 import { useBackCloses } from "@/lib/useBackCloses";
@@ -119,56 +119,78 @@ export function AddJob({
 
   const ready = title.trim().length >= 2 && company.trim() && description.trim().length >= 80;
 
+  const closeButton = (
+    <button onClick={onClose} className="focus-ring rounded-[8px] p-1.5 text-muted hover:text-foreground" aria-label="Close">
+      <X className="h-5 w-5" />
+    </button>
+  );
+  const name = "mb-1.5 block text-[13px] font-semibold text-foreground";
+
   const content = (
     <Card className={admin ? "" : "w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-[var(--shadow-lg)]"}>
-      <SectionTitle
-        icon={<Plus className="h-4 w-4" />}
-        aside={
-          <button onClick={onClose} className="focus-ring rounded-lg p-1.5 text-muted hover:text-foreground" aria-label="Close">
-            <X className="h-4 w-4" />
-          </button>
-        }
-      >
-        {admin ? "Post a job for users" : "Add an application"}
-      </SectionTitle>
-      <p className="-mt-2 mb-4 text-sm text-muted">
+      {admin ? (
+        <SectionTitle icon={<Plus className="h-4 w-4" />} aside={closeButton}>
+          Post a job for users
+        </SectionTitle>
+      ) : (
+        <div className="flex items-start justify-between gap-4">
+          <h2 className="text-[24px] leading-tight">Add an application</h2>
+          {closeButton}
+        </div>
+      )}
+      <p className={admin ? "-mt-2 mb-4 text-sm text-muted" : "mt-1.5 mb-6 text-[15px] text-muted"}>
         {admin
           ? "A job from LinkedIn, Naukri, a group or anywhere ApplyAlter doesn't fetch. It goes into the job list of every user whose search matches (role, stack, city), now and on their next search."
-          : "Applied somewhere else? Paste the job link or its details, and we track it under Applied."}
+          : "Applied on another site? Paste the job's link and we fill in the rest. It goes under Applied."}
       </p>
 
+      <label htmlFor="job-link" className={name}>
+        Job link
+      </label>
       <div className="flex flex-col gap-2 sm:flex-row">
         <input
+          id="job-link"
           value={url}
           onChange={(e) => setUrl(e.target.value)}
-          placeholder="Job link (https://...)"
+          placeholder="https://"
           className={inputCls}
-          aria-label="Job link"
           inputMode="url"
           autoFocus={!admin}
         />
         <Button variant="secondary" loading={reading} disabled={!/^https?:\/\/\S+\.\S+/i.test(url.trim())} onClick={read}>
-          <Link2 className="h-4 w-4" /> Fetch details
+          Fill in the details
         </Button>
       </div>
       {hint && <p className="mt-2 text-sm text-muted">{hint}</p>}
 
       <div className="mt-4 grid gap-3 sm:grid-cols-3">
-        <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Job title" className={inputCls} aria-label="Job title" />
-        <input value={company} onChange={(e) => setCompany(e.target.value)} placeholder="Company" className={inputCls} aria-label="Company" />
-        <input value={location} onChange={(e) => setLocation(e.target.value)} placeholder="City or Remote" className={inputCls} aria-label="Location" />
+        <label>
+          <span className={name}>Job title</span>
+          <input value={title} onChange={(e) => setTitle(e.target.value)} className={inputCls} />
+        </label>
+        <label>
+          <span className={name}>Company</span>
+          <input value={company} onChange={(e) => setCompany(e.target.value)} className={inputCls} />
+        </label>
+        <label>
+          <span className={name}>City or Remote</span>
+          <input value={location} onChange={(e) => setLocation(e.target.value)} className={inputCls} />
+        </label>
       </div>
+      <label htmlFor="job-text" className={`${name} mt-4`}>
+        Job description
+      </label>
       <textarea
+        id="job-text"
         value={description}
         onChange={(e) => setDescription(e.target.value)}
         rows={7}
-        placeholder="Job description: paste the full text from the job page (responsibilities, requirements, skills)."
-        className={`${inputCls} mt-3 h-auto py-2.5 leading-relaxed`}
-        aria-label="Job description"
+        placeholder="Paste the full text from the job page"
+        className={`${inputCls} h-auto py-2.5 leading-relaxed`}
       />
-      <p className="mt-1 text-xs text-muted">
+      <p className="mt-1.5 text-[13px] text-muted">
         {description.trim().length < 80
-          ? "Paste the full description (at least 80 characters) so the AI score and resume match accurately."
+          ? "At least 80 characters, so the match is right."
           : `${description.trim().length.toLocaleString()} characters`}
       </p>
 
@@ -183,12 +205,12 @@ export function AddJob({
       )}
       <ErrorBox message={error} />
       <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-border pt-4">
-        {!admin && <span className="mr-auto text-xs text-muted">Uses Sparks to check your match.</span>}
+        {!admin && <span className="mr-auto text-[13px] text-muted">Checking the match uses sparks.</span>}
         <Button variant="ghost" onClick={onClose}>
           Cancel
         </Button>
         <Button variant="primary" loading={saving} disabled={!ready} onClick={save}>
-          <Plus className="h-4 w-4" /> {admin ? "Post to users" : "Add application"}
+          {admin ? "Post to users" : "Add application"}
         </Button>
       </div>
     </Card>

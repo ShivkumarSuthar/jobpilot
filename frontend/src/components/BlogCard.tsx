@@ -32,7 +32,7 @@ export function BlogCard({ post }: { post: CmsPost }) {
   const visualSrc = resolveBlogVisualUrl(post.cover_image, post.effective_seo?.og_image, post.slug);
   return (
     <Link href={`/blog/${post.slug}`} className="group flex min-w-0 flex-col transition-transform duration-200 hover:-translate-y-0.5">
-      <div className="aspect-[16/9] overflow-hidden rounded-[22px] border border-[var(--line)] bg-[var(--panel)]">
+      <div className="aspect-[16/9] overflow-hidden rounded-[20px] border border-[var(--line)] bg-[var(--panel)]">
         {visualSrc ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
@@ -54,7 +54,7 @@ export function BlogCard({ post }: { post: CmsPost }) {
       </h3>
       {post.excerpt && <p className="mt-1.5 line-clamp-2 text-[15px] leading-relaxed text-muted">{post.excerpt}</p>}
       <p className="mt-3 flex min-w-0 items-center gap-2 text-sm text-muted">
-        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--deep)] text-[10px] font-bold text-white">
+        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--deep)] text-[11px] font-bold text-white">
           {initials}
         </span>
         <span className="truncate">

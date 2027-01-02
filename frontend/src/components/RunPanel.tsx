@@ -1,12 +1,13 @@
 "use client";
 
-import { StartAutoApply } from "@/components/auto-apply/StartAutoApply";
 import { ArrowRight, Check, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, COINS_EVENT, MSG } from "@/lib/api";
+import { fromJob, useStartJobs } from "@/lib/startJobs";
 import { usePoll } from "@/lib/usePoll";
-import type { AppConfig, Job, RunLive, RunState } from "@/lib/types";
+import type { AppConfig, Job, RunLive, RunState, StartList } from "@/lib/types";
+import { AsyncButton } from "./AsyncButton";
 import { useToast } from "./Toast";
 
 const POLL_MS = 2000;
@@ -47,16 +48,6 @@ function searchSteps(live: RunLive, first: boolean): Step[] {
   return steps;
 }
 
-/** "Search done: 1,672 jobs checked, 196 fit you, 10 scored by AI." */
-function firstDoneText(live: RunLive): string {
-  const facts = [
-    live.found != null && `${n(live.found)} jobs checked`,
-    live.fit != null && `${n(live.fit)} fit you`,
-    !!live.scored && `${live.scored} scored by AI`,
-  ].filter(Boolean);
-  return facts.length ? `Search done: ${facts.join(", ")}.` : "Search done.";
-}
-
 /** How full the bar is: the search is most of the wait, then the scores. */
 function searchPercent(live: RunLive, first: boolean): number {
   const searchShare = first ? 60 : 90;
@@ -82,7 +73,7 @@ function SearchLabels({ config }: { config?: AppConfig | null }) {
   const cities = config?.search.locations ?? [];
   if (!roles.length) return null;
   const places = [...cities.slice(0, 2), ...(cities.length > 2 ? [`+${cities.length - 2}`] : []), ...(config?.search.remote_ok ? ["Remote"] : [])];
-  const chip = "max-w-full truncate rounded-full px-3 py-1 text-[12.5px] font-semibold";
+  const chip = "max-w-full truncate rounded-full px-3 py-1 text-[13px] font-semibold";
   return (
     <div className="mt-2 flex flex-wrap gap-1.5">
       {roles.slice(0, 2).map((r) => (
@@ -96,21 +87,21 @@ function SearchLabels({ config }: { config?: AppConfig | null }) {
   );
 }
 
-export type Row = { id: number; title: string; company: string; location: string | null; score: number | null; skills?: string[]; fresh?: string };
+export type Row = { id: number; title: string; company: string; location: string | null; score: number | null; skills?: string[]; fresh?: string; from?: string };
 
 /** The button at the end of a row; phones open the job by its title. */
 export const ROW_ACTION =
-  "focus-ring hidden h-[38px] w-[88px] shrink-0 items-center justify-center rounded-[11px] text-[13px] font-bold sm:inline-flex";
+  "focus-ring hidden h-[38px] w-[88px] shrink-0 items-center justify-center rounded-[12px] text-[13px] font-bold sm:inline-flex";
 
 /** One job in a list. `n`: its place, in a ranked list. */
 export function JobRow({ n, job, children, onOpen }: { n?: number; job: Row; children?: React.ReactNode; onOpen?: () => void }) {
-  const title = <span className="block truncate text-[14.5px] font-bold text-[var(--ink)]">{job.title}</span>;
+  const title = <span className="block truncate text-[15px] font-bold text-[var(--ink)]">{job.title}</span>;
   return (
     <li className="flex items-center gap-3 py-3 sm:gap-3.5">
       {n != null && <span className="w-5 shrink-0 text-[13px] font-bold text-[var(--muted)] tabular-nums">{n}</span>}
       <span
         aria-hidden="true"
-        className="hidden h-10 w-10 shrink-0 place-items-center rounded-[11px] bg-[var(--accent-soft)] text-[14px] font-bold text-[var(--green)] sm:grid"
+        className="hidden h-10 w-10 shrink-0 place-items-center rounded-[12px] bg-[var(--surface-2)] text-[14px] font-bold text-[var(--ink)] sm:grid"
       >
         {(job.company || job.title).trim().charAt(0).toUpperCase() || "?"}
       </span>
@@ -122,18 +113,18 @@ export function JobRow({ n, job, children, onOpen }: { n?: number; job: Row; chi
         ) : (
           title
         )}
-        <span className="block truncate text-[12.5px] text-[var(--muted)]">
+        <span className="block truncate text-[13px] text-[var(--muted)]">
           {job.fresh && <span className="mr-1.5 font-semibold text-[var(--success)]">{job.fresh}</span>}
-          {[job.company, job.location, (job.skills ?? []).slice(0, 3).join(", ")].filter(Boolean).join(" · ")}
+          {[job.company, job.location, job.from ? `from ${job.from}` : (job.skills ?? []).slice(0, 3).join(", ")].filter(Boolean).join(" · ")}
         </span>
       </span>
       {job.score != null ? (
-        <span className="shrink-0 text-[22px] leading-none text-[var(--green)] tabular-nums">
+        <span className="shrink-0 text-[20px] leading-none font-semibold tracking-[-0.03em] text-[var(--gdark)] tabular-nums">
           {job.score}
-          <span className="text-[12.5px]">%</span>
+          <span className="text-[13px]">%</span>
         </span>
       ) : (
-        <span className="shrink-0 text-[12px] text-[var(--muted)]">Not scored</span>
+        <span className="shrink-0 text-[12px] text-[var(--muted)]">{job.from ? "Not checked yet" : "Not scored"}</span>
       )}
       {children}
     </li>
@@ -158,9 +149,9 @@ function SearchProgress({ state, config }: { state: RunState | null; config?: Ap
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
         <div className="min-w-0">
           {first ? (
-            <h1 className="text-[26px] leading-[1.1] sm:text-[32px]">Finding your jobs</h1>
+            <h1 className="text-[24px] leading-[1.1] sm:text-[32px]">Finding your jobs</h1>
           ) : (
-            <h2 className="text-[17px] font-bold">Finding your jobs</h2>
+            <h2 className="text-[16px] font-bold">Finding your jobs</h2>
           )}
           <SearchLabels config={config} />
         </div>
@@ -191,7 +182,7 @@ function SearchProgress({ state, config }: { state: RunState | null; config?: Ap
                 <span className={`block text-[14px] font-bold ${st.state === "next" ? "text-[var(--muted)]" : "text-[var(--ink)]"}`}>
                   {st.label}
                 </span>
-                <span className="block text-[12.5px] text-[var(--muted)] tabular-nums">{st.detail}</span>
+                <span className="block text-[13px] text-[var(--muted)] tabular-nums">{st.detail}</span>
               </span>
             </li>
           ))}
@@ -223,10 +214,10 @@ function SearchProgress({ state, config }: { state: RunState | null; config?: Ap
             {now && (
               <li className="flex items-center gap-3 py-3 sm:gap-3.5">
                 <span className="w-5 shrink-0 text-[13px] font-bold text-[var(--muted)] tabular-nums">{ranked.length + 1}</span>
-                <span className="hidden h-10 w-10 shrink-0 animate-pulse rounded-[11px] bg-[var(--surface-2)] sm:block" aria-hidden="true" />
+                <span className="hidden h-10 w-10 shrink-0 animate-pulse rounded-[12px] bg-[var(--surface-2)] sm:block" aria-hidden="true" />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[14.5px] font-bold text-[var(--ink)]">{now.title}</span>
-                  <span className="block truncate text-[12.5px] text-[var(--green)]">AI is reading this job…</span>
+                  <span className="block truncate text-[15px] font-bold text-[var(--ink)]">{now.title}</span>
+                  <span className="block truncate text-[13px] text-[var(--green)]">AI is reading this job…</span>
                 </span>
               </li>
             )}
@@ -235,13 +226,13 @@ function SearchProgress({ state, config }: { state: RunState | null; config?: Ap
                 <span className="w-5 shrink-0 text-[13px] font-bold text-[var(--muted)] tabular-nums">{shown + i + 1}</span>
                 <span
                   aria-hidden="true"
-                  className="hidden h-10 w-10 shrink-0 place-items-center rounded-[11px] bg-[var(--surface-2)] text-[14px] font-bold text-[var(--muted)] sm:grid"
+                  className="hidden h-10 w-10 shrink-0 place-items-center rounded-[12px] bg-[var(--surface-2)] text-[14px] font-bold text-[var(--muted)] sm:grid"
                 >
                   {(j.company || j.title).trim().charAt(0).toUpperCase() || "?"}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[14.5px] font-bold text-[var(--ink)]">{j.title}</span>
-                  <span className="block truncate text-[12.5px] text-[var(--muted)]">{[j.company, j.location].filter(Boolean).join(" · ")}</span>
+                  <span className="block truncate text-[15px] font-bold text-[var(--ink)]">{j.title}</span>
+                  <span className="block truncate text-[13px] text-[var(--muted)]">{[j.company, j.location].filter(Boolean).join(" · ")}</span>
                 </span>
                 <span className="shrink-0 text-[12px] text-[var(--muted)]">{live.phase === "score" ? "Next" : "Found"}</span>
               </li>
@@ -251,16 +242,16 @@ function SearchProgress({ state, config }: { state: RunState | null; config?: Ap
                 <span className="w-5 shrink-0 text-[13px] font-bold text-[var(--muted)] tabular-nums">
                   {shown + named.length + i + 1}
                 </span>
-                <span className="hidden h-10 w-10 shrink-0 rounded-[11px] bg-[var(--surface-2)] sm:block" />
+                <span className="hidden h-10 w-10 shrink-0 rounded-[12px] bg-[var(--surface-2)] sm:block" />
                 <span className="flex h-10 min-w-0 flex-1 flex-col justify-center gap-2">
-                  <span className="block h-3 w-3/5 max-w-[210px] rounded-md bg-[var(--surface-2)]" />
-                  <span className="block h-2.5 w-2/5 max-w-[140px] rounded-md bg-[var(--surface-2)]" />
+                  <span className="block h-3 w-3/5 max-w-[210px] rounded-[8px] bg-[var(--surface-2)]" />
+                  <span className="block h-2.5 w-2/5 max-w-[140px] rounded-[8px] bg-[var(--surface-2)]" />
                 </span>
-                <span className="h-3 w-11 shrink-0 rounded-md bg-[var(--surface-2)]" />
+                <span className="h-3 w-11 shrink-0 rounded-[8px] bg-[var(--surface-2)]" />
               </li>
             ))}
           </ol>
-          <p className="mt-3 text-center text-[12.5px] text-[var(--muted)]">You can leave this page. The search keeps going.</p>
+          <p className="mt-3 text-center text-[13px] text-[var(--muted)]">You can leave this page. The search keeps going.</p>
         </>
       )}
     </section>
@@ -294,8 +285,8 @@ export function RunPanel({
       if (wasRunning.current && !s.running) {
         wasRunning.current = false;
         if (s.error) toast(runFailedMessage(s.error), "error");
-        else if (s.trigger === "first" && s.result?.new_jobs) toast(firstDoneText(s.live ?? {}));
-        else if (s.result) toast(`Done: ${s.result.new_jobs} new ${s.result.new_jobs === 1 ? "job" : "jobs"} this run`);
+        // The first search ends on its own page, "24 jobs for you": a message would only cover its Start button.
+        else if (s.result && !(s.trigger === "first" && s.result.new_jobs)) toast(`Done: ${s.result.new_jobs} new ${s.result.new_jobs === 1 ? "job" : "jobs"} this run`);
         // Scoring the first jobs was paid for: every balance on screen asks again.
         if (s.trigger === "first") window.dispatchEvent(new Event(COINS_EVENT));
         onFinishedRef.current?.(s.error ? null : s);
@@ -320,76 +311,103 @@ export function RunPanel({
   return <SearchProgress state={state} config={config} />;
 }
 
-/** Beside "Start auto apply" (computers) reviewing by hand is the second choice; phones have only that. */
-export const REVIEW_BESIDE = "lg:border-[1.5px] lg:border-[var(--line)] lg:bg-[var(--surface)] lg:text-[var(--foreground)] lg:hover:bg-[var(--surface-2)]";
-export const START_AUTO = "focus-ring items-center justify-center gap-1.5 rounded-[12px] bg-[var(--green)] font-bold whitespace-nowrap text-white hover:opacity-95";
-
-/** The end of the first search: every job in one list, best first, with the next thing to do. */
+/** The end of the first search: every job in one list, best first, and "Start" goes through them (lib/startJobs.ts). Phones
+ *  can't have the extension: there the jobs are looked through as before. */
 export function SearchReady({
   jobs,
+  starts,
   total,
   config,
   onReview,
   onOpen,
-  onTailor,
+  onNone,
   onClose,
-  autoApply = false,
 }: {
-  /** Best to weakest (backend dashboard "ranked"). */
+  /** Best to weakest (backend dashboard "ranked"): shown when `starts` didn't come. */
   jobs: Job[];
+  starts: StartList | null;
   /** All jobs waiting to be reviewed, not only the ones shown here. */
   total: number;
   config?: AppConfig | null;
   onReview: () => void;
   onOpen: (id: number) => void;
-  onTailor: (e: React.MouseEvent, job: Job) => void;
+  /** None of them can be applied to any more. */
+  onNone: () => void;
   onClose: () => void;
-  /** Auto apply is open for this person: ask them to start it, and keep its button here. */
-  autoApply?: boolean;
 }) {
+  const start = useStartJobs(onNone);
+  const [role, setRole] = useState("");
+  const roles = starts?.roles ?? [];
+  const every: Row[] = starts?.jobs.length ? starts.jobs : jobs.map((j) => ({ ...j, score: j.score ?? null, skills: j.matching?.length ? j.matching : j.skill_matches }));
+  const shown = role ? (starts?.jobs ?? []).filter((j) => j.role === role) : every;
+  const ids = shown.map((j) => j.id);
+  const count = starts?.jobs.length || total;
   return (
     <section aria-label="Your jobs">
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div className="min-w-0">
-          <h1 className="text-[26px] leading-[1.1] sm:text-[32px]">
-            {total} {total === 1 ? "job" : "jobs"} for you, best first
+          <h1 className="text-[24px] leading-[1.1] sm:text-[32px]">
+            {count} {count === 1 ? "job" : "jobs"} for you
           </h1>
-          <SearchLabels config={config} />
+          <p className="mt-1.5 text-[14px] text-[var(--muted)]">Best match first</p>
         </div>
         <div className="flex w-full gap-2.5 sm:w-auto">
           <button
             type="button"
             onClick={onReview}
-            className={`focus-ring inline-flex h-[44px] w-full items-center justify-center gap-1.5 rounded-[12px] bg-[var(--green)] px-5 text-[14px] font-bold text-white hover:opacity-95 sm:w-auto ${autoApply ? REVIEW_BESIDE : ""}`}
+            className="focus-ring inline-flex h-[44px] w-full items-center justify-center gap-1.5 rounded-[12px] bg-[var(--green)] px-5 text-[14px] font-bold text-white hover:opacity-95 sm:w-auto lg:hidden"
           >
             Review one by one <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </button>
-          {autoApply && <StartAutoApply jobs={total} ask className={`${START_AUTO} h-[44px] px-5 text-[14px]`} />}
+          <AsyncButton
+            type="button"
+            onClick={() => start(ids)}
+            className="focus-ring hidden h-[48px] min-w-[136px] items-center justify-center gap-2 rounded-[12px] bg-[var(--green)] px-7 text-[15px] font-bold text-white hover:opacity-95 lg:inline-flex"
+          >
+            Start
+          </AsyncButton>
         </div>
       </div>
 
+      {roles.length > 1 ? (
+        <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Role">
+          {[{ role: "", count: every.length }, ...roles].map((r) => (
+            <button
+              key={r.role || "all"}
+              type="button"
+              aria-pressed={role === r.role}
+              onClick={() => setRole(r.role)}
+              className={`focus-ring max-w-full truncate rounded-full border px-3.5 py-1.5 text-[13px] font-semibold first-letter:uppercase ${
+                role === r.role ? "border-transparent bg-[var(--ink)] text-[var(--surface)]" : "border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--border-strong)]"
+              }`}
+            >
+              {r.role || "All"} {r.count}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <SearchLabels config={config} />
+      )}
+
       <ol className="mt-4 divide-y divide-[var(--line)] rounded-[20px] border border-[var(--line)] bg-[var(--surface)] px-4 py-1.5 sm:px-7">
-        {jobs.map((j, i) => (
-          <JobRow
-            key={j.id}
-            n={i + 1}
-            job={{ ...j, score: j.score ?? null, skills: j.matching?.length ? j.matching : j.skill_matches }}
-            onOpen={() => onOpen(j.id)}
-          >
-            {i === 0 ? (
-              <Link href={`/jobs/${j.id}`} onClick={(e) => onTailor(e, j)} className={`${ROW_ACTION} bg-[var(--deep)] text-white hover:bg-[var(--deep-hover)]`}>
-                Tailor
-              </Link>
-            ) : (
-              <button type="button" onClick={() => onOpen(j.id)} className={`${ROW_ACTION} btn-press`}>
-                Review
-              </button>
-            )}
+        {shown.map((j, i) => (
+          <JobRow key={j.id} n={i + 1} job={j} onOpen={() => onOpen(j.id)}>
+            <button type="button" onClick={() => onOpen(j.id)} className={`${ROW_ACTION} btn-press lg:hidden`}>
+              Review
+            </button>
+            <AsyncButton
+              type="button"
+              aria-label={`Start with ${j.title}`}
+              onClick={() => start(fromJob(ids, j.id))}
+              className="focus-ring btn-press hidden h-[38px] min-w-[88px] shrink-0 items-center justify-center gap-1.5 rounded-[12px] px-3 text-[13px] font-bold lg:inline-flex"
+            >
+              Start
+            </AsyncButton>
           </JobRow>
         ))}
       </ol>
-      <div className="mt-4 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-[13.5px] font-bold">
-        {total > jobs.length && (
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-[14px] font-bold">
+        {total > every.length && (
           <Link href="/jobs" className="focus-ring rounded text-[var(--ink)] hover:underline">
             See all {total} jobs
           </Link>

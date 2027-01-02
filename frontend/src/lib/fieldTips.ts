@@ -22,7 +22,7 @@ export function fieldProblem(input: HTMLInputElement): [string, string] | null {
     if (isEmail) return ["Add your email", "Like name@gmail.com"];
     if (isPass) return ["Add your password", ac === "new-password" ? "At least 8 characters" : ""];
     if (ac === "name") return ["Add your name", "Like Asha Sharma"];
-    if (ac === "one-time-code") return ["Add the code", "From your authenticator app"];
+    if (ac === "one-time-code") return ["Add the code", input.inputMode === "text" ? "One of your recovery codes" : "From your authenticator app"];
     return ["Fill this in", ""];
   }
   if (v.typeMismatch && isEmail) {

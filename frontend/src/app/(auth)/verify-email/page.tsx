@@ -1,10 +1,11 @@
 "use client";
 
-import { CheckCircle2, Loader2, XCircle } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
-import { AuthShell } from "@/components/AuthForm";
+import { ResultCard, SmallPage } from "@/components/ResultCard";
+import { Url } from "@/components/Url";
 import { buttonClass } from "@/components/ui";
 import { api } from "@/lib/api";
 import { EXTENSION_ONLY, HOME_AFTER_LOGIN } from "@/lib/siteMode";
@@ -12,10 +13,14 @@ import { EXTENSION_ONLY, HOME_AFTER_LOGIN } from "@/lib/siteMode";
 export default function VerifyEmailPage() {
   return (
     <Suspense>
-      <Verify />
+      <SmallPage>
+        <Verify />
+      </SmallPage>
     </Suspense>
   );
 }
+
+const HOME = EXTENSION_ONLY ? "Go to my account" : "Go to my dashboard";
 
 function Verify() {
   const token = useSearchParams().get("token") ?? "";
@@ -26,28 +31,40 @@ function Verify() {
     if (done.current) return;
     done.current = true;
     if (!token) {
-      setState({ kind: "error", text: "This link is incomplete. Open the full link from the email." });
+      setState({ kind: "error", text: "Part of the link is missing. Open it again from the email." });
       return;
     }
     api
       .verifyEmail(token)
-      .then((r) => setState({ kind: "ok", text: `${r.email} is confirmed.` }))
-      .catch((e) => setState({ kind: "error", text: e instanceof Error ? e.message : "Verification failed" }));
+      .then((r) => setState({ kind: "ok", text: r.email }))
+      .catch((e) => setState({ kind: "error", text: e instanceof Error ? e.message : "We couldn't check this link." }));
   }, [token]);
 
+  if (state.kind === "loading")
+    return (
+      <ResultCard icon={Loader2} title="Checking your link" className="[&_svg]:animate-spin">
+        This takes a second.
+      </ResultCard>
+    );
+  const go = (
+    <Link href={HOME_AFTER_LOGIN} className={buttonClass("primary", "lg", "w-full")}>
+      {HOME}
+    </Link>
+  );
+  if (state.kind === "ok")
+    return (
+      <ResultCard tone="done" title="Your email is confirmed" action={go}>
+        <b className="text-foreground"><Url text={state.text} /></b> is ready to use.
+      </ResultCard>
+    );
   return (
-    <AuthShell title="Confirm your email">
-      <div className="flex items-start gap-3 rounded-xl border border-border p-4 text-sm">
-        {state.kind === "loading" && <Loader2 className="h-5 w-5 shrink-0 animate-spin text-accent" />}
-        {state.kind === "ok" && <CheckCircle2 className="h-5 w-5 shrink-0 text-success" />}
-        {state.kind === "error" && <XCircle className="h-5 w-5 shrink-0 text-danger" />}
-        <span>{state.kind === "loading" ? "Checking your link..." : state.text}</span>
-      </div>
-      {state.kind !== "loading" && (
-        <Link href={state.kind === "ok" ? HOME_AFTER_LOGIN : "/"} className={buttonClass("primary", "lg", "mt-6 w-full")}>
-          {state.kind === "ok" ? (EXTENSION_ONLY ? "Continue to your account" : "Go to your dashboard") : "Open ApplyAlter"}
-        </Link>
-      )}
-    </AuthShell>
+    <ResultCard
+      tone="stopped"
+      title="This link didn't work"
+      action={go}
+      more={EXTENSION_ONLY ? undefined : "Press Verify there and we'll email you a new code."}
+    >
+      {state.text}
+    </ResultCard>
   );
 }

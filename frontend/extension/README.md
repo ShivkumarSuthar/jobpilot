@@ -38,6 +38,8 @@ On a saved job's application form the panel opens the **Apply** step. It needs t
    - other questions answered on earlier forms, from **saved answers**: **blue** outline.
 3. The panel lists what's left: open questions with **Write N answers with AI** (purple outline when filled),
    choice questions and required fields for the user. Each new step of a multi-step form is filled as it opens.
+   When the form goes to a new page, the panel asks once; after that yes every next page of the same form is
+   filled as it opens ("Stop filling the next pages" ends it). A sign-in page in between is left alone.
 4. The user checks everything and presses Next / Submit on the page.
 5. When the page confirms ("Thank you for applying", "Your application was sent"), the job becomes **Applied**
    with an Undo, and the answers the user typed are saved for next time. If the page doesn't say clearly, the
@@ -46,7 +48,9 @@ On a saved job's application form the panel opens the **Apply** step. It needs t
 **It never:** submits or presses Next, creates accounts or touches passwords, fills a field that already has a
 value, or answers personal questions (gender, caste / category, disability, date of birth, religion, nationality,
 ID numbers, consent and legal declarations). Skill-specific questions ("years of experience with React") are not
-filled with total experience.
+filled with total experience. A question it isn't sure about stays empty: a wrong answer is worse than none. So do
+"if yes, ..." follow-ups, one part of the pay (fixed only, in hand), and "authorized to work there?" for a job or
+country abroad. `test/questions.json` holds 507 real questions with the right answer for each.
 
 ### Where it works
 
@@ -64,16 +68,23 @@ Choice answers are matched to options by exact text, then starts-with, then a nu
 ## How it's built
 
 ```
-panel.html / panel.css   the panel (header, bottom tabs This tab · Today · Jobs · Me, palette tokens)
+panel.html / panel.css   the panel (header, bottom tabs Home · Tracker · Resume · Account, palette tokens)
 ui.css                   design system v3: type scale, buttons, cards, tabs, job hub. Loaded after panel.css
 icons.js                 Lucide icons (ISC), generated from frontend/node_modules/lucide-react; use icon("name")
 fonts/                   Golos Text (body) and Cal Sans (titles), latin subsets, same as the website
 panel.js                 everything the panel does (no build step, no dependencies besides SweetAlert2)
-ready/                   Auto apply (the "Auto apply" tab): ES modules loaded after panel.js, which they use by its
-                         global names. Mounted by renderReady(); shown only when /me says apply_ready
+jobpage.js               the open job: one page, four lines, one button, and a page behind each line
+getready.js              "Get this job ready": match, resume, then (on a yes of its own) the recruiter and the mail
+connect.js               "Start connecting": the people at the company, one by one on LinkedIn; the user presses Connect and Send
+followup.js              "Follow up": who accepted or wrote back on LinkedIn, and the answer to them; the user presses Send
+gmail.js                 "Mail the recruiter": opens Gmail, puts in the mail and the resume, sees that it went; the user presses Send
+finish.js                the end of a job: "Only Apply is left", then "Applied. This job is done" with the next job
+profile.js               "Update your profile": LinkedIn and Naukri edit boxes with our text in them, one after the other; the user presses Save
+share.js                 what the box and background.js both need for "Start": when the profile is due, its run, the list of jobs
+startlist.js             Home's list with "Start", the first search, "Job 3 of 24", "Find more jobs?"
+site.js                  on ApplyAlter's own website only: passes "Start" pressed there on to background.js
 box.js                   the box on the page (closed shadow root + an iframe of panel.html), fold/close, the small button
 background.js            puts box.js into the page, remembers which tabs have it open
-bridge.js                runs on the ApplyAlter site only: lets the website start Auto apply
 manifest.json            permissions, version
 sweetalert2.all.min.js   error and confirm popups
 icons/                   16, 48, 128 px
@@ -145,8 +156,7 @@ written in place of `http://localhost:3000`. Unzip, open `chrome://extensions`, 
 5. Debug: right-click inside the panel → **Inspect** for the panel's console; the page's own DevTools console
    shows errors from code injected into the page.
 
-`node --check frontend/extension/panel.js` catches syntax errors. `node --test extension/test/ready.test.mjs` (in
-`frontend/`) runs the Auto apply tab in a pretend browser; the rest of the panel has no automated tests.
+`node --check frontend/extension/panel.js` catches syntax errors. Tests: `npm run test:autofill` and `node --test extension/test/*.test.mjs` (in `frontend/`);
 `applyForm` is easiest to try on a saved HTML copy of a form, calling `await applyForm("fill", payload)` from
 DevTools (stub `chrome.runtime.sendMessage` first).
 

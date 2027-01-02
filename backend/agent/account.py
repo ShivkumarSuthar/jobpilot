@@ -24,7 +24,7 @@ MIN_PASSWORD = 8
 # The "Last updated" dates on the website's /terms and /privacy pages: what a new account agrees to. Change them
 # together with the pages (test_terms_consent checks).
 TERMS_VERSION = "30 November 2026"
-PRIVACY_VERSION = "27 December 2026"
+PRIVACY_VERSION = "1 January 2027"
 RESET_HOURS = 1
 VERIFY_HOURS = 48
 
@@ -79,6 +79,24 @@ def record_terms(conn, uid: int, source: str) -> None:
                  "VALUES (?, ?, ?, ?, ?)",
                  (uid, source, TERMS_VERSION, PRIVACY_VERSION, datetime.now().isoformat(timespec="seconds")))
     conn.commit()
+
+
+def login_step(conn, email: str, *, email_sure: bool | None = None) -> str:
+    """The one form for everybody asks for the email first: what comes next? "password" (has an account), "google" (made
+    with Google, never set a password) or "new" (choose a password). Sign-up always told whether an address is taken, so
+    this gives away nothing more; the route limits how many can be asked. A disabled account is told at the log-in."""
+    email = email.strip().lower()
+    if not EMAIL_RE.match(email):
+        raise AccountError("Enter a valid email address.")
+    row = conn.execute("SELECT password_hash FROM users WHERE email = ?", (email,)).fetchone()
+    if row:
+        return "google" if str(row["password_hash"] or "").startswith("!") else "password"
+    # Everything that would refuse the sign-up is said here, before they think of a password.
+    if wrong := email_check.problem(email, sure=email_sure, will_send=mailer.auth_configured()):
+        raise AccountError(wrong)
+    if email not in admin_emails() and not platform_settings.settings(conn)["signup_open"]:
+        raise AccountError("New signups are closed. Ask the admin for access.")
+    return "new"
 
 
 def signup(conn, email: str, name: str, password: str, *, email_sure: bool | None = None) -> int:
@@ -346,15 +364,10 @@ def export_data(conn, user_id: int) -> dict:
                            "WHERE user_id = ? ORDER BY id"),
         "job_submissions": rows("SELECT title, company, location, url, status, reason, created_at, reviewed_at "
                                 "FROM job_submissions WHERE user_id = ? ORDER BY id"),
+        "linkedin_people": rows("SELECT job_id, url, name, headline, tag, status, asked, with_note, sent_at, status_at, "
+                                "checked_at FROM outreach WHERE user_id = ? ORDER BY id"),
         "feedback": rows("SELECT rating, body, public_ok, display_name, role_label, status, created_at FROM feedback "
                          "WHERE user_id = ? AND rating IS NOT NULL ORDER BY id"),
-        # Auto apply (agent/apply_ready): setup, the jobs opened there and what was sent
-        "auto_apply_setup": rows("SELECT mode, cover_letter, daily_target, max_age_days, years, cities, remote_ok FROM ar_prefs WHERE user_id = ?"),
-        "auto_apply_roles": rows("SELECT name, aliases FROM ar_roles WHERE user_id = ? ORDER BY position"),
-        "auto_apply_skills": rows("SELECT skill, level FROM ar_skills WHERE user_id = ? ORDER BY position"),
-        "auto_apply_jobs": rows("SELECT title, company, location, url, role, status, opened_at, applied_at FROM ar_items WHERE user_id = ? ORDER BY id"),
-        "auto_apply_sent": rows("SELECT item_id, answers, confirmed_by, page_url, at FROM ar_proofs WHERE user_id = ? ORDER BY at"),
-        "auto_apply_followups": rows("SELECT job_id, mode, status, to_name, body FROM ar_followups WHERE user_id = ? ORDER BY id"),
         # how they used the product (agent/activity.py): the privacy page lists it, so the export holds it too
         "activity_visits": rows("SELECT client, started_at, last_at, active_seconds, views, actions FROM user_sessions "
                                 "WHERE user_id = ? ORDER BY id"),

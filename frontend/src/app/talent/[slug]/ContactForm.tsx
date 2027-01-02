@@ -26,7 +26,7 @@ export function TalentContactForm({ slug, firstName }: { slug: string; firstName
 
   if (state === "sent") {
     return (
-      <p role="status" className="rounded-[14px] bg-[var(--mint)] p-4 text-[15px]">
+      <p role="status" className="rounded-[16px] bg-[var(--mint)] p-4 text-[15px]">
         Sent. {firstName} gets your message by email and can reply to you directly.
       </p>
     );
@@ -64,7 +64,7 @@ export function TalentContactForm({ slug, firstName }: { slug: string; firstName
       >
         {state === "sending" ? "Sending…" : `Message ${firstName}`}
       </button>
-      <p className="text-[12.5px] text-[var(--muted)]">
+      <p className="text-[13px] text-[var(--muted)]">
         Sent by email through ApplyAlter. {firstName}&apos;s address isn&apos;t shown; they reply from their own inbox.
       </p>
     </form>

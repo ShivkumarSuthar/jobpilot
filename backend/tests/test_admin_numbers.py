@@ -1,6 +1,7 @@
 """Admin figures that used to be wrong: refunds and profit, deleted users' payments, who counts as active / paying,
 internal source counters, the user drawer, and the server clock (India time)."""
 import os
+import time
 from datetime import datetime
 
 from agent import admin_api, billing, coins, db
@@ -95,6 +96,6 @@ def test_user_drawer_figures(env):
 
 
 def test_server_clock_is_india_time():
-    assert os.environ["TZ"] == "Asia/Kolkata"
+    assert not hasattr(time, "tzset") or os.environ["TZ"] == "Asia/Kolkata"  # Windows: the computer's own clock
     assert datetime.now().astimezone().utcoffset().total_seconds() == 5.5 * 3600
 

@@ -71,7 +71,7 @@ export default async function HowItWorksPage() {
     },
     {
       title: "The Chrome extension fills the form. You press Submit.",
-      body: "On the job post (LinkedIn, Naukri, Indeed, Workday, Greenhouse and company career pages) a box on the page fills the application form from your profile and attaches the right resume.",
+      body: "On LinkedIn, Indeed, Workday, Greenhouse and company career pages a box on the page fills the application form from your profile and attaches the right resume. On Naukri it helps you put that resume on your Naukri profile.",
       detail: [
         "Filling forms from your profile is free; AI-written answers to open questions cost sparks.",
         "ApplyAlter never submits an application or sends a message for you.",
@@ -168,7 +168,7 @@ export default async function HowItWorksPage() {
           </h2>
           <ol className="space-y-5">
             {steps.map((s, i) => (
-              <li key={s.title} className="rounded-2xl border border-border bg-surface p-6">
+              <li key={s.title} className="rounded-[16px] border border-border bg-surface p-6">
                 <p className="text-sm font-semibold text-muted tabular-nums">Step {i + 1}</p>
                 <h3 className="mt-1 text-xl font-bold tracking-tight">{s.title}</h3>
                 <p className="mt-2 leading-relaxed">{s.body}</p>
@@ -203,7 +203,7 @@ export default async function HowItWorksPage() {
 
         <section className="mx-auto max-w-3xl px-5 pb-12">
           <h2 className="text-2xl font-bold tracking-tight">What is free and what costs sparks</h2>
-          <div className="mt-4 overflow-x-auto rounded-2xl border border-border">
+          <div className="mt-4 overflow-x-auto rounded-[16px] border border-border">
             <table className="w-full text-left text-sm">
               <thead className="bg-surface-2/60">
                 <tr>
@@ -252,7 +252,7 @@ export default async function HowItWorksPage() {
         </section>
 
         <section className="mx-auto max-w-3xl px-5 pb-16">
-          <div className="rounded-2xl border border-border bg-surface p-6 text-center">
+          <div className="rounded-[16px] border border-border bg-surface p-6 text-center">
             <h2 className="text-xl font-bold">Not getting interview calls?</h2>
             <p className="mt-2 text-muted">Find out which of the common reasons applies to you, and how to fix it.</p>
             <Link href="/why-no-interview-calls" className={buttonClass("secondary", "md", "mt-4")}>

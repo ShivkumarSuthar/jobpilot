@@ -65,7 +65,7 @@ export function ExpandableText({
           type="button"
           onClick={toggle}
           aria-expanded={open}
-          className="focus-ring mt-2 inline-flex items-center gap-1.5 rounded-lg py-1.5 text-sm font-semibold text-foreground hover:underline"
+          className="focus-ring mt-2 inline-flex items-center gap-1.5 rounded-[8px] py-1.5 text-sm font-semibold text-foreground hover:underline"
         >
           {open ? "Show less" : "Show full description"}
           <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} />

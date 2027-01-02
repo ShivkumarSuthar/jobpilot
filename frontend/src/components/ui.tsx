@@ -30,10 +30,10 @@ export function PageHeader({
   return (
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
-        {subtitle && <p className="text-[15px] text-muted">{subtitle}</p>}
-        <h1 className="mt-0.5 text-[24px] break-words font-semibold tracking-[-0.03em] leading-[1.1] sm:text-[32px] lg:text-[36px]">
+        <h1 className="text-[28px] break-words font-semibold tracking-[-0.03em] leading-[1.1] sm:text-[32px]">
           {title}
         </h1>
+        {subtitle && <p className="mt-1.5 max-w-[72ch] text-[14px] text-muted">{subtitle}</p>}
       </div>
       {actions && <div className="flex shrink-0 flex-wrap items-center gap-2.5">{actions}</div>}
     </div>
@@ -43,7 +43,7 @@ export function PageHeader({
 export function SectionTitle({ icon, children, aside }: { icon?: ReactNode; children: ReactNode; aside?: ReactNode }) {
   return (
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-      <h2 className="flex min-w-0 items-center gap-2 text-[17px] font-semibold">
+      <h2 className="flex min-w-0 items-center gap-2 text-[16px] font-semibold">
         {icon && <span className="text-accent">{icon}</span>}
         {children}
       </h2>
@@ -110,7 +110,7 @@ const VARIANTS: Record<Variant, string> = {
 
 const SIZES: Record<Size, string> = {
   // Use min-block-size (never fixed height) so text spacing / zoom never clips label content (WCAG 1.4.12).
-  sm: "min-h-10 px-3.5 py-2 text-sm sm:min-h-9 sm:py-1.5 sm:text-[13px] rounded-[10px] btn-press-sm",
+  sm: "min-h-10 px-3.5 py-2 text-sm sm:min-h-9 sm:py-1.5 sm:text-[13px] rounded-[12px] btn-press-sm",
   md: "min-h-[42px] px-4 py-2.5 text-[14px] rounded-[12px]",
   lg: "min-h-12 px-[22px] py-3.5 text-[16px] rounded-[12px]",
 };
@@ -207,8 +207,8 @@ export function ScoreRing({ score, size = 56 }: { score: number | null; size?: n
         title="Not scored by AI yet"
         aria-label="Not scored yet"
       >
-        <span className={`font-light leading-none tabular-nums ${large ? "text-[24px]" : "text-[20px]"}`}>—</span>
-        {large && <span className="mt-1 text-[10px] font-semibold uppercase tracking-wide">Not scored</span>}
+        <span className={`font-semibold leading-none tabular-nums ${large ? "text-[24px]" : "text-[20px]"}`}>—</span>
+        {large && <span className="mt-1 text-[11px] font-semibold uppercase tracking-wide">Not scored</span>}
       </div>
     );
   }
@@ -221,8 +221,8 @@ export function ScoreRing({ score, size = 56 }: { score: number | null; size?: n
       aria-label={`${score} out of 100 — ${c.label} match`}
     >
       <span
-        className={`font-light leading-none tracking-[-0.03em] tabular-nums ${c.text} ${
-          large ? "text-[40px]" : "text-[26px]"
+        className={`font-semibold leading-none tracking-[-0.03em] tabular-nums ${c.text} ${
+          large ? "text-[40px]" : "text-[24px]"
         }`}
       >
         {score}
@@ -240,7 +240,7 @@ export function ScoreRing({ score, size = 56 }: { score: number | null; size?: n
   );
 }
 
-/* Soft Finance monogram tile (.mono): pale mint (var(--mint)) fill, deep green (var(--deep)) initials, 12px radius. */
+/* Soft Finance monogram tile (.mono): quiet grey fill (mint is kept for things to collect), 12px radius. */
 export function CompanyAvatar({ name, size = 44 }: { name: string; size?: number }) {
   const clean = (name || "?").trim();
   const initials = clean
@@ -250,7 +250,7 @@ export function CompanyAvatar({ name, size = 44 }: { name: string; size?: number
     .join("");
   return (
     <div
-      className="flex shrink-0 items-center justify-center bg-[var(--mint)] font-bold text-[var(--foreground)]"
+      className="flex shrink-0 items-center justify-center bg-[var(--surface-2)] font-bold text-[var(--foreground)]"
       style={{
         width: size,
         height: size,
@@ -325,22 +325,25 @@ export function EmptyState({
   title,
   children,
   action,
+  bare = false,
 }: {
   icon?: ReactNode;
   title: string;
   children?: ReactNode;
   action?: ReactNode;
+  /** Inside a card already: no second box. */
+  bare?: boolean;
 }) {
   return (
-    <div className="card flex flex-col items-center px-6 py-14 text-center">
+    <div className={`${bare ? "" : "card"} flex flex-col items-center px-6 py-12 text-center sm:py-16`}>
       {icon && (
-        <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-[16px] bg-accent-soft text-accent">
+        <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-full bg-surface-2 text-foreground" aria-hidden="true">
           {icon}
         </div>
       )}
-      <p className="text-[15px] font-semibold">{title}</p>
-      {children && <div className="mt-1.5 max-w-sm text-sm text-muted">{children}</div>}
-      {action && <div className="mt-5">{action}</div>}
+      <h2 className="text-[20px] leading-tight font-semibold tracking-[-0.02em] text-balance">{title}</h2>
+      {children && <div className="mt-2 max-w-[420px] text-[15px] leading-relaxed text-pretty text-muted">{children}</div>}
+      {action && <div className="mt-6">{action}</div>}
     </div>
   );
 }
@@ -364,8 +367,8 @@ export function JobCardSkeleton() {
         <Skeleton className="h-4 w-3/5 max-w-[260px]" />
         <Skeleton className="h-3 w-2/5 max-w-[190px]" />
         <div className="flex gap-1.5 pt-0.5">
-          <Skeleton tone="mint" className="h-5 w-14 !rounded-[6px]" />
-          <Skeleton tone="mint" className="h-5 w-16 !rounded-[6px]" />
+          <Skeleton tone="mint" className="h-5 w-14 !rounded-[8px]" />
+          <Skeleton tone="mint" className="h-5 w-16 !rounded-[8px]" />
         </div>
       </div>
       {/* Phone: score + action sit on their own row under the title, like the real job card */}
@@ -374,7 +377,7 @@ export function JobCardSkeleton() {
           <Skeleton className="h-6 w-9 sm:ml-auto" />
           <Skeleton className="h-1 w-12 !rounded-full" />
         </div>
-        <Skeleton className="h-8 w-20 !rounded-[10px]" />
+        <Skeleton className="h-8 w-20 !rounded-[12px]" />
       </div>
     </div>
   );

@@ -30,12 +30,12 @@ export function ResultsCard({ refreshKey = 0 }: { refreshKey?: number }) {
 
   const t = data?.totals;
   const periodPicker = (
-    <div className="flex rounded-lg border border-border p-0.5 text-xs">
+    <div className="flex rounded-[8px] border border-border p-0.5 text-xs">
       {PERIODS.map((p) => (
         <button
           key={p.days}
           onClick={() => setDays(p.days)}
-          className={`focus-ring rounded-md px-2 py-1 font-medium ${
+          className={`focus-ring rounded-[8px] px-2 py-1 font-medium ${
             days === p.days ? "bg-surface-2 font-semibold text-foreground" : "text-muted hover:text-foreground"
           }`}
         >
@@ -67,7 +67,7 @@ export function ResultsCard({ refreshKey = 0 }: { refreshKey?: number }) {
         </p>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[12px] border border-border bg-border sm:grid-cols-4">
             <Stage label="Applied" value={t.applied} />
             <Stage label="Got a reply" value={t.replied} rate={data.rates.reply} />
             <Stage label="Interview" value={t.interview} rate={data.rates.interview} />
@@ -75,7 +75,7 @@ export function ResultsCard({ refreshKey = 0 }: { refreshKey?: number }) {
           </div>
           <p className="mt-3 text-xs text-muted">
             {t.waiting} waiting for an answer · {t.no_answer} with no answer after 2 weeks · {t.rejected} rejected
-            {data.median_reply_days !== null && ` · replies usually came after ${data.median_reply_days} days`}
+            {data.median_reply_days !== null && ` · replies usually came ${Math.round(data.median_reply_days) < 1 ? "the same day" : `after ${Math.round(data.median_reply_days)} ${Math.round(data.median_reply_days) === 1 ? "day" : "days"}`}`}
           </p>
 
           <div className="mt-5 grid gap-5 lg:grid-cols-2">
@@ -97,7 +97,7 @@ export function ResultsCard({ refreshKey = 0 }: { refreshKey?: number }) {
 
 function Stage({ label, value, rate }: { label: string; value: number; rate?: number }) {
   return (
-    <div className="rounded-xl border border-border p-3">
+    <div className="bg-surface px-4 py-3">
       <p className="text-xs text-muted">{label}</p>
       <p className="mt-1 text-xl font-semibold tabular-nums">
         {value}

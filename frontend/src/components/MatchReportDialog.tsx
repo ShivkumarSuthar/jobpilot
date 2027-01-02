@@ -48,7 +48,7 @@ function Status({ r }: { r: JdRequirement }) {
             ? ["bg-warning-soft text-warning", "! Close match"]
             : ["bg-warning-soft text-warning", "? Not shown"];
   return (
-    <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-[11.5px] font-bold whitespace-nowrap ${cls}`}>
+    <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-[12px] font-bold whitespace-nowrap ${cls}`}>
       {label}
     </span>
   );
@@ -187,14 +187,14 @@ export function MatchReportDialog({ job, onClose, onFixResume }: { job: Job; onC
     <Portal>
       <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-[18px]" role="dialog" aria-modal="true" aria-labelledby="match-report-title">
         <div className="absolute inset-0 bg-[rgba(14,27,31,0.68)] backdrop-blur-[4px]" onClick={onClose} />
-        <div ref={panel} className="relative flex max-h-[min(88dvh,840px)] w-full max-w-[820px] flex-col overflow-hidden rounded-[22px] border border-[var(--line)] bg-[var(--surface)] text-[var(--foreground)] shadow-[var(--shadow-lg)]">
+        <div ref={panel} className="relative flex max-h-[min(88dvh,840px)] w-full max-w-[820px] flex-col overflow-hidden rounded-[20px] border border-[var(--line)] bg-[var(--surface)] text-[var(--foreground)] shadow-[var(--shadow-lg)]">
           <header
             className="flex items-start justify-between gap-3.5 border-b border-[var(--line)] px-4 pt-5 pb-4 sm:px-[22px]"
             style={{ background: "linear-gradient(140deg, var(--mint) 0%, var(--surface) 75%)" }}
           >
             <div className="min-w-0">
               {job.score !== null && (
-                <span className="inline-flex items-center rounded-full bg-[var(--deep)] px-[11px] py-1 text-[12.5px] font-bold text-white">
+                <span className="inline-flex items-center rounded-full bg-[var(--deep)] px-[11px] py-1 text-[13px] font-bold text-white">
                   {job.score} / 100{job.verdict ? ` · ${VERDICT[job.verdict]}` : ""}
                 </span>
               )}
@@ -210,7 +210,7 @@ export function MatchReportDialog({ job, onClose, onFixResume }: { job: Job; onC
               type="button"
               onClick={onClose}
               aria-label="Close match report"
-              className="focus-ring grid h-[34px] w-[34px] shrink-0 place-items-center rounded-[10px] border border-[var(--line)] bg-[var(--surface)] hover:bg-[var(--surface-2)]"
+              className="focus-ring grid h-[34px] w-[34px] shrink-0 place-items-center rounded-[12px] border border-[var(--line)] bg-[var(--surface)] hover:bg-[var(--surface-2)]"
             >
               <X className="h-4 w-4" />
             </button>
@@ -221,8 +221,8 @@ export function MatchReportDialog({ job, onClose, onFixResume }: { job: Job; onC
               <p className="py-8 text-center text-sm text-[var(--muted)]">Loading the report…</p>
             ) : !view ? (
               <div className="rounded-[16px] border border-[var(--line)] bg-[var(--panel)] p-4">
-                <h3 className="text-[14.5px] font-semibold">Check every requirement against your resume</h3>
-                <p className="mt-1 text-[12.5px] text-[var(--muted)]">
+                <h3 className="text-[15px] font-semibold">Check every requirement against your resume</h3>
+                <p className="mt-1 text-[13px] text-[var(--muted)]">
                   We split this job into its requirements and find the exact line in your resume that proves each one.
                   Anything not shown, you can confirm once and it&apos;s saved to your Skill Bank for every other job.
                 </p>
@@ -279,7 +279,7 @@ export function MatchReportDialog({ job, onClose, onFixResume }: { job: Job; onC
                         role="tab"
                         aria-selected={filter === f}
                         onClick={() => setFilter(f)}
-                        className={`rounded-[10px] px-[11px] py-1.5 text-[12.5px] font-semibold ${
+                        className={`rounded-[12px] px-[11px] py-1.5 text-[13px] font-semibold ${
                           filter === f ? "bg-[var(--surface)] text-[var(--ink)] shadow-[0_1px_2px_rgba(0,0,0,0.08)]" : "text-[var(--muted)]"
                         }`}
                       >
@@ -290,7 +290,7 @@ export function MatchReportDialog({ job, onClose, onFixResume }: { job: Job; onC
                 </div>
 
                 <div className="overflow-hidden rounded-[16px] border border-[var(--line)] bg-[var(--background)]">
-                  <div className="hidden grid-cols-[minmax(0,1.05fr)_minmax(0,1.15fr)_118px] gap-3 border-b border-[var(--line)] bg-[var(--panel)] px-3.5 py-3 text-[11.5px] font-bold tracking-[0.06em] text-[var(--muted)] uppercase sm:grid">
+                  <div className="hidden grid-cols-[minmax(0,1.05fr)_minmax(0,1.15fr)_118px] gap-3 border-b border-[var(--line)] bg-[var(--panel)] px-3.5 py-3 text-[12px] font-bold tracking-[0.06em] text-[var(--muted)] uppercase sm:grid">
                     <span>What the job asked for</span>
                     <span>What you have (your proof)</span>
                     <span>Status</span>
@@ -301,7 +301,7 @@ export function MatchReportDialog({ job, onClose, onFixResume }: { job: Job; onC
                     rows.map((r) => (
                       <div
                         key={r.id}
-                        className="grid grid-cols-1 items-start gap-2 border-b border-[var(--line)] px-3.5 py-3 text-[13.5px] leading-[1.48] last:border-b-0 sm:grid-cols-[minmax(0,1.05fr)_minmax(0,1.15fr)_118px] sm:gap-3"
+                        className="grid grid-cols-1 items-start gap-2 border-b border-[var(--line)] px-3.5 py-3 text-[14px] leading-[1.48] last:border-b-0 sm:grid-cols-[minmax(0,1.05fr)_minmax(0,1.15fr)_118px] sm:gap-3"
                       >
                         <div>
                           <div className="font-bold text-[var(--ink)]">{r.text}</div>
@@ -362,7 +362,7 @@ export function MatchReportDialog({ job, onClose, onFixResume }: { job: Job; onC
 function Kpi({ label, value, sub }: { label: string; value: string; sub: string }) {
   return (
     <div className="rounded-[16px] border border-[var(--line)] bg-[var(--panel)] px-3.5 py-3">
-      <p className="text-[11.5px] font-bold tracking-[0.05em] text-[var(--muted)] uppercase">{label}</p>
+      <p className="text-[12px] font-bold tracking-[0.05em] text-[var(--muted)] uppercase">{label}</p>
       <p className="mt-1 text-[16px] font-bold text-[var(--ink)]">{value}</p>
       <p className="mt-0.5 text-[12px] text-[var(--muted)]">{sub}</p>
     </div>

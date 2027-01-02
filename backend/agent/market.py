@@ -295,7 +295,7 @@ def score(resume: str, years: float | None, mkt: dict) -> dict:
         for d in weighted:
             if d["skill"] not in have and d["pct"] >= 25 and len([a for a in actions if a["kind"] == "skill"]) < 5:
                 actions.append({
-                    "kind": "skill", "gain": round(WEIGHTS["skills"] * d["pct"] / total_w, 1),
+                    "kind": "skill", "key": d["skill"], "gain": round(WEIGHTS["skills"] * d["pct"] / total_w, 1),
                     "title": f"{d['skill']}: {d['pct']}% of these jobs ask for it",
                     "detail": f"If you've used {d['skill']}, add it to your skills and show where (a project or job point). "
                               f"If not, it's one of the most useful things to learn next for these roles.",
@@ -308,7 +308,7 @@ def score(resume: str, years: float | None, mkt: dict) -> dict:
     level_pts = _pts(len(found) / len(signals), WEIGHTS["level"])
     for sig in signals:
         if sig not in found:
-            actions.append({"kind": "level", "gain": round(WEIGHTS["level"] / len(signals), 1),
+            actions.append({"kind": "level", "key": sig[0], "gain": round(WEIGHTS["level"] / len(signals), 1),
                             "title": f"{sig[2]}: expected at your level, not visible", "detail": sig[3]})
 
     # impact (15)
@@ -317,11 +317,11 @@ def score(resume: str, years: float | None, mkt: dict) -> dict:
     weak = 0 if items["weak_starts"]["ok"] else 1
     impact_pts = _pts(min(share / 0.5, 1) - 0.2 * weak, WEIGHTS["impact"])
     if share < 0.5:
-        actions.append({"kind": "impact", "gain": round(WEIGHTS["impact"] * (0.5 - share) / 0.5, 1),
+        actions.append({"kind": "impact", "key": "numbers", "gain": round(WEIGHTS["impact"] * (0.5 - share) / 0.5, 1),
                         "title": f"Only {round(share * 100)}% of your points show a result with a number",
                         "detail": items["numbers"]["fix"]})
     if weak:
-        actions.append({"kind": "impact", "gain": round(WEIGHTS["impact"] * 0.2, 1), "title": items["weak_starts"]["text"],
+        actions.append({"kind": "impact", "key": "weak_starts", "gain": round(WEIGHTS["impact"] * 0.2, 1), "title": items["weak_starts"]["text"],
                         "detail": items["weak_starts"]["fix"]})
 
     # ats (10)
@@ -330,7 +330,7 @@ def score(resume: str, years: float | None, mkt: dict) -> dict:
     ats_pts = _pts(len(ats_ok) / len(ats_ids), WEIGHTS["ats"])
     for i in ats_ids:
         if not items[i]["ok"]:
-            actions.append({"kind": "ats", "gain": round(WEIGHTS["ats"] / len(ats_ids), 1), "title": items[i]["text"],
+            actions.append({"kind": "ats", "key": i, "gain": round(WEIGHTS["ats"] / len(ats_ids), 1), "title": items[i]["text"],
                             "detail": items[i]["fix"]})
 
     # profile (15)
@@ -349,7 +349,7 @@ def score(resume: str, years: float | None, mkt: dict) -> dict:
     profile_pts = _pts(len(prof_ok) / len(prof), WEIGHTS["profile"])
     for p in prof:
         if not p[1]:
-            actions.append({"kind": "profile", "gain": round(WEIGHTS["profile"] / len(prof), 1),
+            actions.append({"kind": "profile", "key": p[0], "gain": round(WEIGHTS["profile"] / len(prof), 1),
                             "title": f"{p[2]}: missing", "detail": p[3]})
 
     parts = {"skills": skills_pts, "level": level_pts, "impact": impact_pts, "ats": ats_pts, "profile": profile_pts}

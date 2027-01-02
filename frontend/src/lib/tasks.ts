@@ -10,7 +10,7 @@
      - the page that started it shows progress as before and gets the result (useTask)
      - leave the page while it runs: a toast says it continues in the background, and a small "working" card stays
        in the corner (components/Toast BackgroundTasks)
-     - when it finishes and nobody is watching: a toast "Cover letter is ready" with an Open link back to it
+     - when it finishes and nobody is watching: a toast "Cover letter is ready" with a "See cover letter" link back to it
      - come back while it runs: the page shows it running again (no second click, no second charge)
      - come back after it finished: the page gets the result it missed
      - the same task (same key) is never started twice at once
@@ -136,7 +136,7 @@ function settle(entry: Entry) {
     toast({
       message: entry.meta.doneMessage,
       tone: "success",
-      action: samePage(href) ? undefined : { label: "Open", href },
+      action: samePage(href) ? undefined : { label: `See ${entry.meta.label}`, href },
       durationMs: 10_000,
     });
     setTimeout(() => {

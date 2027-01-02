@@ -377,6 +377,8 @@ export interface CoinSummary {
   daily?: DailyCoins | null;
   /** Sparks owed: an AI action cost more than the whole balance; paid back from the next daily sparks. */
   owed?: number;
+  /** Invites are switched on (the account menu shows "Invite a friend"). */
+  invites?: boolean;
 }
 
 export interface DailyCoins {
@@ -518,8 +520,6 @@ export interface User {
   coin_rates?: Partial<Record<CoinKind, number>>;
   /** Admin only: using the user app like a normal user (coins charged). False = admin mode. */
   act_as_user?: boolean;
-  /** Auto apply is open for this person (Admin -> Settings switch; admins always). */
-  apply_ready?: boolean;
   interview_prep_enabled?: boolean;
   mfa_enabled?: boolean;
   /** What the user has set up (backend api._setup): drives the "finish setting up" checklist. */
@@ -648,6 +648,7 @@ export interface PlatformSettings {
   default_people_limit: number;
   billing_enabled: boolean;
   interview_prep_enabled: boolean;
+  linkedin_tools: boolean;
   pro_price_inr: number;
   pro_days: number;
   pro_run_limit: number;
@@ -693,7 +694,6 @@ export interface PlatformSettings {
   auto_run_enabled: boolean;
   auto_run_hour: number;
   auto_run_parallel: number;
-  apply_ready_enabled: boolean;
   autofix_enabled: boolean;
   autofix_repo: string;
   autofix_agent: "claude" | "gemini" | "codex";
@@ -1247,10 +1247,27 @@ export interface AlertImportResult {
   found: number;
   added: number;
   duplicates: number;
-  with_details: number;
+  left_out?: number;
+}
+export type AlertSite = "linkedin" | "naukri" | "indeed";
+export interface AlertSiteState {
+  state: "" | "on" | "skip" | "later" | "off";
+  at: string | null;
+  last: string | null;
+  /** Jobs it added in the last 7 days. */
+  week: number;
+  /** Nothing came for 7 days although it is on. */
+  quiet: boolean;
+  /** Most of its last jobs were for another role, city or level. */
+  wrong: { out: number; of: number } | null;
 }
 export interface AlertSettings {
+  /** Null = this site doesn't take in alert emails (or the account isn't verified yet). */
   address: string | null;
+  plan: { roles: string[]; places: string[]; remote: boolean; years: number | null; alerts: Record<AlertSite, { role: string; place: string; remote: boolean }[]> };
+  sites: Record<AlertSite, AlertSiteState>;
+  /** "working" only once an alert really came through. */
+  gmail: { state: "" | "on" | "working" | "skip" | "later" | "off"; at: string | null; last: string | null; confirm: string | null; asked_at: string | null };
   recent: { received_at: string; subject: string; found: number; added: number; confirmation: string | null }[];
 }
 
@@ -1314,7 +1331,7 @@ export interface MarketScore {
   };
   fit: { jobs: number; of: number };
   level_found?: string[];
-  actions: { kind: string; gain: number; title: string; detail: string }[];
+  actions: { kind: string; key?: string; gain: number; title: string; detail: string }[];
   more_actions?: number;
   history?: { at: string; total: number; role: string; years: number | null }[];
 }
@@ -1469,8 +1486,10 @@ export interface ApplyProfile {
   current_company: string;
   current_title: string;
   experience_years: number | "";
+  relevant_experience_years: number | "";
   notice_period_days: number | "";
   current_ctc_lpa: number | "";
+  current_fixed_lpa: number | "";
   expected_ctc_lpa: number | "";
   relocate: YesNo;
   degree: string;
@@ -2209,6 +2228,26 @@ export interface DailyStatus {
     started_at: string | null;
     finished_at: string | null;
   } | null;
+}
+
+/** What "Start" goes through, best match first (GET /api/jobs/start-list): only jobs that can still be applied to. */
+export interface StartJob {
+  id: number;
+  title: string;
+  company: string;
+  location: string | null;
+  url: string;
+  score: number | null;
+  skills: string[];
+  skill_count: number;
+  /** Which of the user's roles it is; null = none of them by its title. */
+  role: string | null;
+  /** The site whose alert email brought it ("LinkedIn"), else "". */
+  from?: string;
+}
+export interface StartList {
+  jobs: StartJob[];
+  roles: { role: string; count: number }[];
 }
 
 export interface DailyJob {

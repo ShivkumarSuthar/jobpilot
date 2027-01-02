@@ -1,14 +1,14 @@
 "use client";
 
-import { X } from "lucide-react";
+import { X, Zap } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { BUY_COINS_EVENT, UPGRADE_EVENT } from "@/lib/api";
 import { duration } from "@/lib/coinValidity";
 import { useDialogFocus } from "@/lib/useDialogFocus";
-import { CustomBuy, PackGrid, SoonNote, useCheckout } from "./Coins";
+import { CustomBuy, PackGrid, useCheckout } from "./Coins";
 import { Portal } from "./Portal";
-import { ErrorBox, Skeleton } from "./ui";
+import { buttonClass, EmptyState, ErrorBox, Skeleton } from "./ui";
 
 /* The one place coins are bought. Opens two ways:
    - "need": the backend answered 402 (not enough coins for an AI action). Says why, then the packs.
@@ -19,14 +19,25 @@ type Mode = { kind: "need"; message: string } | { kind: "buy" };
 
 function Packs({ mode, onDone }: { mode: Mode; onDone: () => void }) {
   const { b, busy, error, buy } = useCheckout();
-  if (!b) return <Skeleton className="h-64 !rounded-2xl" />;
+  if (!b) return <Skeleton className="h-64 !rounded-[16px]" />;
+  // Nothing can be bought: three prices with dead buttons under them help nobody.
+  if (!b.enabled)
+    return (
+      <EmptyState
+        bare
+        icon={<Zap className="h-6 w-6" />}
+        title="You can't buy sparks yet"
+        action={
+          <Link href="/contact" onClick={onDone} className={buttonClass("primary", "lg")}>
+            Ask us for more
+          </Link>
+        }
+      >
+        Payments aren&apos;t open right now. Your free daily sparks keep coming.
+      </EmptyState>
+    );
   return (
     <>
-      {!b.enabled && (
-        <div className="mb-3">
-          <SoonNote />
-        </div>
-      )}
       <PackGrid b={b} busy={busy} buy={buy} showFree={false} />
       {/* Nothing preset, even after a 402: the user picks how many (user 2026-12-19: nobody buys only the 1 missing) */}
       <CustomBuy b={b} busy={busy} buy={buy} initial={null} />
@@ -102,7 +113,7 @@ export function UpgradeModal() {
         {/* phones: a sheet from the bottom; larger screens: a centred window */}
         <div
           ref={panel}
-          className="modal-panel-in flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-[22px] border border-border bg-surface shadow-[var(--shadow-lg)] sm:rounded-[22px]"
+          className="modal-panel-in flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-[20px] border border-border bg-surface shadow-[var(--shadow-lg)] sm:rounded-[20px]"
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-5 py-4 sm:px-6">
@@ -117,7 +128,7 @@ export function UpgradeModal() {
             <button
               type="button"
               onClick={close}
-              className="focus-ring -mr-1.5 rounded-[10px] p-1.5 text-muted hover:bg-surface-2 hover:text-foreground"
+              className="focus-ring -mr-1.5 rounded-[12px] p-1.5 text-muted hover:bg-surface-2 hover:text-foreground"
               aria-label="Close"
             >
               <X className="h-5 w-5" />

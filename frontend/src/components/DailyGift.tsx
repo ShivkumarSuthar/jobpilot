@@ -204,14 +204,14 @@ export function DailyGift() {
       >
         <div
           ref={panel}
-          className="modal-panel-in relative w-full max-w-sm overflow-hidden rounded-[24px] border border-border bg-surface px-6 pt-7 pb-6 text-center shadow-[var(--shadow-lg)]"
+          className="modal-panel-in relative w-full max-w-sm overflow-hidden rounded-[20px] border border-border bg-surface px-6 pt-7 pb-6 text-center shadow-[var(--shadow-lg)]"
           style={{ background: "linear-gradient(170deg, var(--mint) 0%, var(--surface) 55%)" }}
           onClick={(e) => e.stopPropagation()}
         >
           <button
             type="button"
             onClick={close}
-            className="focus-ring absolute top-3 right-3 rounded-[10px] p-1.5 text-muted hover:bg-surface-2 hover:text-foreground"
+            className="focus-ring absolute top-3 right-3 rounded-[12px] p-1.5 text-muted hover:bg-surface-2 hover:text-foreground"
             aria-label="Close"
           >
             <X className="h-5 w-5" />
@@ -221,7 +221,7 @@ export function DailyGift() {
             type="button"
             onClick={() => !got && !busy && void open()}
             disabled={busy || !!got}
-            className="focus-ring block w-full rounded-[18px] disabled:cursor-default"
+            className="focus-ring block w-full rounded-[16px] disabled:cursor-default"
             aria-label={got ? "Gift opened" : "Open your gift"}
             tabIndex={-1}
           >
@@ -230,7 +230,7 @@ export function DailyGift() {
 
           {!got ? (
             <>
-              <h2 id="gift-title" className="mt-3 text-[22px] font-semibold tracking-tight">
+              <h2 id="gift-title" className="mt-3 text-[24px] font-semibold tracking-tight">
                 Your daily gift is here
               </h2>
               <p className="mt-1.5 text-sm text-muted">
@@ -261,10 +261,10 @@ export function DailyGift() {
             </>
           ) : (
             <>
-              <p className="mt-3 text-[44px] leading-none font-light tracking-[-0.04em] tabular-nums" aria-hidden="true">
+              <p className="mt-3 text-[40px] leading-none font-semibold tracking-[-0.04em] tabular-nums" aria-hidden="true">
                 +{counted}
               </p>
-              <h2 id="gift-title" className="mt-2 text-[18px] font-semibold">
+              <h2 id="gift-title" className="mt-2 text-[20px] font-semibold">
                 {got.bonus ? `${sparks(got.coins)} + ${got.bonus} streak bonus!` : `${sparks(got.coins)} added`}
               </h2>
               <p className="mt-1 text-sm text-muted" aria-live="polite">
@@ -272,7 +272,7 @@ export function DailyGift() {
                 {daily.days_valid > 0 && <> Today&apos;s gift lasts {daily.days_valid} days.</>}
               </p>
               {!!got.repaid && (
-                <p className="mt-3 rounded-xl bg-warning-soft px-3 py-2 text-left text-xs leading-relaxed">
+                <p className="mt-3 rounded-[12px] bg-warning-soft px-3 py-2 text-left text-xs leading-relaxed">
                   {sparks(got.repaid)} of this paid back what you owed: an earlier AI action cost more than you had left,
                   and we finished it anyway.{" "}
                   {got.owed ? `${sparks(got.owed)} still owed, taken from your next daily sparks.` : "All paid back now."}

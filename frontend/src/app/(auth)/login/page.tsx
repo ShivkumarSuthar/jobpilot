@@ -8,8 +8,8 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata(): Promise<Metadata> {
   return buildRouteMetadata("/login", {
-    title: "Log in",
-    description: "Log in to ApplyAlter.",
+    title: "Join ApplyAlter",
+    description: "Log in to ApplyAlter or make a free account.",
     noindex: true,
   });
 }

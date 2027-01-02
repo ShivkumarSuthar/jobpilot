@@ -13,7 +13,7 @@ import {
   Puzzle,
   UserRound,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { AccountDataCard } from "@/components/AccountDataCard";
 import { InviteCard } from "@/components/InviteCard";
 import { MfaCard } from "@/components/MfaCard";
@@ -23,61 +23,33 @@ import { inputCls } from "@/components/AuthForm";
 import { CoinsSection, fmtDay, useCheckout } from "@/components/Coins";
 import { LegalLinks, ModeSwitch, displayName, primeUserCache, resetUserCache, useUser } from "@/components/Nav";
 import { useToast } from "@/components/Toast";
-import { Button, ErrorBox, Skeleton } from "@/components/ui";
+import { SettingsSkeleton } from "@/components/PageSkeletons";
+import { Button, ErrorBox } from "@/components/ui";
+import { useAccountPart, useOpened } from "@/lib/settingsNav";
 import { api } from "@/lib/api";
 import { CHROME_STORE_URL } from "@/lib/site";
 import { EXTENSION_ONLY } from "@/lib/siteMode";
 import type { User } from "@/lib/types";
 import { SafeSection } from "@/components/SafeSection";
 
-/* Account / My Profile:
-   - Admin mode (not acting as user): clean 2 tabs — Profile & Security | Data & Account (zero user-app clutter).
-   - User mode: clean 3 tabs — Profile | Sparks & Billing | More (no 10-accordion scrolling dump).
-   Existing hash anchors (#coins, #buy, #payments, #phone, #mfa, #profile, #password) auto-select the right tab. */
-type UserTab = "profile" | "billing" | "more";
+/* Account. For a user it is part of Settings: the title and the menu on the left come from SettingsFrame, this page is
+   the right side (Account | Sparks & billing | Invite & your data, by the address's hash). An admin has the admin menu on
+   the left, so here they get a title and two tabs: Profile & Security | Data & Account. */
 type AdminProfTab = "security" | "data";
-
-function tabForHash(hash: string, isAdminMode: boolean): UserTab | AdminProfTab | null {
-  const h = hash.replace(/^#/, "").toLowerCase();
-  if (!h) return null;
-  if (isAdminMode) {
-    if (h === "data") return "data";
-    return "security";
-  }
-  if (h === "coins" || h === "buy" || h === "payments" || h === "billing") return "billing";
-  if (h === "more" || h === "invite" || h === "feedback" || h === "data") return "more";
-  return "profile";
-}
 
 export default function AccountPage() {
   // The user AccessGate already knows draws the page at once (no /me wait); a save here shows its answer at once.
   const sharedUser = useUser();
   const [savedUser, setUser] = useState<User | null>(null);
   const user = savedUser ?? sharedUser;
-  const hashApplied = useRef(false);
-  const [userTab, setUserTab] = useState<UserTab>("profile");
-  const [adminTab, setAdminTab] = useState<AdminProfTab>("security");
-
-  useEffect(() => {
-    if (!user) return;
-    const onHash = () => {
-      const adminMode = user.role === "admin" && !user.act_as_user;
-      // ?buy=... (the low-sparks bell, "Add sparks" links) opens Sparks & Billing like #buy does
-      const buyLink = new URLSearchParams(window.location.search).has("buy");
-      const fromHash = tabForHash(window.location.hash || (buyLink ? "#buy" : ""), adminMode);
-      if (fromHash) {
-        if (adminMode) setAdminTab(fromHash as AdminProfTab);
-        else setUserTab(fromHash as UserTab);
-      }
-    };
-    // The link's #coins / #buy / ... picks the tab once, as soon as we know whether this is admin mode.
-    if (!hashApplied.current) {
-      hashApplied.current = true;
-      onHash();
-    }
-    window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
-  }, [user]);
+  const part = useAccountPart();
+  const opened = useOpened(part);
+  const adminTab: AdminProfTab = part === "more" ? "data" : "security";
+  const setAdminTab = (t: AdminProfTab) => {
+    // not `location.hash =`: the browser would scroll the page to the card of that name
+    window.history.replaceState(window.history.state, "", t === "data" ? "#data" : "#security");
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  };
 
   function updated(u: User) {
     resetUserCache();
@@ -95,50 +67,44 @@ export default function AccountPage() {
     : "";
 
   const tabBtn = (active: boolean) =>
-    `focus-ring shrink-0 rounded-[9px] px-4 py-1.5 text-[13px] font-semibold whitespace-nowrap transition ${
+    `focus-ring shrink-0 rounded-[8px] px-4 py-1.5 text-[13px] font-semibold whitespace-nowrap transition ${
       active
         ? "bg-[var(--surface)] text-[var(--ink)] shadow-[0_1px_3px_rgba(0,0,0,0.07)]"
         : "text-[var(--grey)] hover:text-[var(--ink)]"
     }`;
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--line)] pb-4">
+    <div className={adminMode ? "space-y-5" : "space-y-[14px]"}>
+      {adminMode && <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--line)] pb-4">
         <div className="flex min-w-0 items-center gap-3.5">
           <span
-            className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] text-[17px] font-bold text-white ${
-              adminMode ? "bg-[var(--green)]" : "bg-[var(--deep)]"
-            }`}
+            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[16px] bg-[var(--green)] text-[16px] font-bold text-white"
           >
             {initials || "A"}
           </span>
           <div className="min-w-0">
-            <h1 className="truncate text-[22px] font-bold tracking-[-0.025em] text-[var(--ink)] sm:text-[25px]">
-              {adminMode ? "My Profile" : "My Profile & Account"}
+            <h1 className="truncate text-[24px] font-bold tracking-[-0.025em] text-[var(--ink)] sm:text-[24px]">
+              My Profile
             </h1>
-            <p className="truncate text-[13.5px] text-[var(--grey)]">
-              {user
-                ? `${displayName(user.name, user.email)} · ${user.email}`
-                : adminMode
-                  ? "Admin personal details & security."
-                  : "Your profile, sparks, payments and data."}
+            <p className="truncate text-[14px] text-[var(--grey)]">
+              {user ? `${displayName(user.name, user.email)} · ${user.email}` : "Admin personal details & security."}
             </p>
           </div>
         </div>
-        {adminMode && <ModeSwitch compact />}
-      </div>
+        <ModeSwitch compact />
+      </div>}
 
       {EXTENSION_ONLY && (!user || !adminMode) && (
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-[22px] bg-[var(--deep)] p-5 text-white sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-[20px] bg-[var(--deep)] p-5 text-white sm:p-6">
           <div className="max-w-xl">
             <p className="inline-flex items-center gap-1.5 text-[12px] font-bold tracking-[0.08em] text-[var(--on-deep-muted)] uppercase">
               <Puzzle className="h-3.5 w-3.5" aria-hidden="true" />
               Chrome Extension Ready
             </p>
-            <h2 className="mt-1.5 text-[19px] font-bold tracking-[-0.02em] sm:text-[21px]">
+            <h2 className="mt-1.5 text-[20px] font-bold tracking-[-0.02em] sm:text-[20px]">
               You&apos;re signed in — open ApplyAlter from your Chrome toolbar
             </h2>
-            <p className="mt-1 text-[13.5px] leading-[1.55] text-[var(--on-deep-muted)]">
+            <p className="mt-1 text-[14px] leading-[1.55] text-[var(--on-deep-muted)]">
               Open any job post on LinkedIn, Naukri, Indeed or a career site and click the ApplyAlter icon to score, tailor your resume and autofill forms.
             </p>
           </div>
@@ -146,7 +112,7 @@ export default function AccountPage() {
             href={CHROME_STORE_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="focus-ring inline-flex shrink-0 items-center justify-center gap-2 rounded-[12px] bg-[var(--green)] px-5 py-3 text-[14.5px] font-semibold text-white transition hover:bg-[var(--green-hover)]"
+            className="focus-ring inline-flex shrink-0 items-center justify-center gap-2 rounded-[12px] bg-[var(--green)] px-5 py-3 text-[15px] font-semibold text-white transition hover:bg-[var(--green-hover)]"
           >
             <Puzzle className="h-4 w-4" aria-hidden="true" />
             Add to Chrome
@@ -155,7 +121,7 @@ export default function AccountPage() {
       )}
 
       {!user ? (
-        <Skeleton className="h-48 !rounded-2xl" />
+        <SettingsSkeleton />
       ) : adminMode ? (
         <>
           <div className="inline-flex max-w-full gap-1 overflow-x-auto rounded-[12px] bg-[var(--surface-2)] p-1" role="tablist" aria-label="Admin profile sections">
@@ -194,20 +160,8 @@ export default function AccountPage() {
         </>
       ) : (
         <>
-          <div className="inline-flex max-w-full gap-1 overflow-x-auto rounded-[12px] bg-[var(--surface-2)] p-1" role="tablist" aria-label="Account sections">
-            <button type="button" role="tab" aria-selected={userTab === "profile"} onClick={() => setUserTab("profile")} className={tabBtn(userTab === "profile")}>
-              Profile
-            </button>
-            <button type="button" role="tab" aria-selected={userTab === "billing"} onClick={() => setUserTab("billing")} className={tabBtn(userTab === "billing")}>
-              Sparks &amp; Billing
-            </button>
-            <button type="button" role="tab" aria-selected={userTab === "more"} onClick={() => setUserTab("more")} className={tabBtn(userTab === "more")}>
-              More
-            </button>
-          </div>
-
-          {userTab === "profile" && (
-            <div className="space-y-3">
+          {opened("profile") && (
+            <div hidden={part !== "profile"} className="space-y-[14px]">
               <ProfileCompletion user={user} />
               <SafeSection name="Profile">
                 <ProfileCard user={user} onSaved={updated} />
@@ -226,8 +180,8 @@ export default function AccountPage() {
             </div>
           )}
 
-          {userTab === "billing" && (
-            <div className="space-y-4">
+          {opened("billing") && (
+            <div hidden={part !== "billing"} className="space-y-[14px]">
               <div id="coins" className="scroll-mt-24">
                 <SafeSection name="Sparks">
                   <CoinsSection />
@@ -239,8 +193,8 @@ export default function AccountPage() {
             </div>
           )}
 
-          {userTab === "more" && (
-            <div className="space-y-3">
+          {opened("more") && (
+            <div hidden={part !== "more"} className="space-y-[14px]">
               <SafeSection name="Invite friends">
                 <InviteCard />
               </SafeSection>
@@ -299,7 +253,7 @@ function ProfileCard({
   }
 
   return (
-    <Accordion id="profile" defaultOpen icon={<UserRound />} title="Profile" desc="Your name and email">
+    <Accordion id="profile" defaultOpen icon={<UserRound />} title="Name and email" desc="Your name in the app and the address you log in with">
       <div className="space-y-4">
         <label className="block text-sm">
           <span className="font-medium">Name</span>
@@ -441,7 +395,7 @@ function PasswordCard({ onSaved }: { onSaved: (u: User) => void }) {
             />
           </div>
         ) : !sentTo ? (
-          <div className="rounded-xl bg-surface-2 p-4">
+          <div className="rounded-[12px] bg-surface-2 p-4">
             <p className="text-sm font-medium">Verify with an email code instead</p>
             <p className="mt-1 text-[13px] text-muted">
               We&apos;ll email a 6-digit code to your account&apos;s address. Use it to set a new password, no current password
@@ -506,7 +460,7 @@ function PasswordCard({ onSaved }: { onSaved: (u: User) => void }) {
                 type="button"
                 onClick={() => setShow((v) => !v)}
                 aria-label={show ? "Hide password" : "Show password"}
-                className="absolute top-1/2 right-1.5 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-muted hover:text-foreground"
+                className="absolute top-1/2 right-1.5 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-[8px] text-muted hover:text-foreground"
               >
                 {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>

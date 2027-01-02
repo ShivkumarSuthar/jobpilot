@@ -58,7 +58,7 @@ function LiveProgressInner({
       <div
         role="status"
         aria-live="polite"
-        className={`rounded-xl border border-accent/25 bg-accent-soft/25 px-3 py-2.5 text-xs ${className}`}
+        className={`rounded-[12px] border border-accent/25 bg-accent-soft/25 px-3 py-2.5 text-xs ${className}`}
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2 font-medium text-foreground">
@@ -87,11 +87,11 @@ function LiveProgressInner({
     <div
       role="status"
       aria-live="polite"
-      className={`rounded-xl border border-accent/25 bg-accent-soft/25 p-3.5 ${className}`}
+      className={`rounded-[12px] border border-accent/25 bg-accent-soft/25 p-3.5 ${className}`}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent">
+          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-[8px] bg-accent-soft text-accent">
             <Loader2 className="h-4 w-4 animate-spin" />
           </span>
           <div className="min-w-0">

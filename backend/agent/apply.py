@@ -40,8 +40,10 @@ FIELDS: dict[str, tuple[str, str, int]] = {
     "current_company": ("Current company", "text", 100),
     "current_title": ("Current job title", "text", 100),
     "experience_years": ("Total experience (years)", "number", 5),
+    "relevant_experience_years": ("Relevant experience (years)", "number", 5),
     "notice_period_days": ("Notice period (days)", "number", 4),
     "current_ctc_lpa": ("Current CTC (LPA)", "number", 6),
+    "current_fixed_lpa": ("Current fixed salary (LPA)", "number", 6),
     "expected_ctc_lpa": ("Expected CTC (LPA)", "number", 6),
     "relocate": ("Willing to relocate", "choice", 3),
     "degree": ("Highest degree", "text", 100),
@@ -61,11 +63,12 @@ CHOICES = {k: ("", "yes", "no") for k, (_, kind, _) in FIELDS.items() if kind ==
 SKILL_YEARS_MAX, SKILL_NAME_MAX = 30, 40
 # What most application forms ask for: the panel nudges the user to fill these first.
 ESSENTIAL = ("first_name", "last_name", "email", "phone", "city", "experience_years", "notice_period_days")
-NUMBER_RANGES = {"experience_years": (0, 60), "notice_period_days": (0, 365), "current_ctc_lpa": (0, 1000),
+NUMBER_RANGES = {"experience_years": (0, 60), "relevant_experience_years": (0, 60), "current_fixed_lpa": (0, 1000), "notice_period_days": (0, 365), "current_ctc_lpa": (0, 1000),
                  "expected_ctc_lpa": (0, 1000), "graduation_year": (1950, 2100),
                  "graduation_month": (1, 12)}
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+RESUME_EMAIL_RE = re.compile(r"[A-Za-z0-9][\w.+-]*@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 PHONE_RE = re.compile(r"(?<![\w+])(\+?\d[\d\s().-]{8,16}\d)(?!\w)")
 LINK_RE = re.compile(r"(?:https?://)?(?:www\.)?((?:linkedin\.com/in|github\.com)/[A-Za-z0-9_.%-]+)", re.I)
 
@@ -113,6 +116,10 @@ def clean(data: dict) -> dict:
         if kind == "choice" and value not in CHOICES[key]:
             raise ApplyError(f"{label}: choose yes or no.")
         out[key] = value
+    # A part can't be more than its whole: a swapped pair would put a wrong salary on every form.
+    for part, whole in (("current_fixed_lpa", "current_ctc_lpa"), ("relevant_experience_years", "experience_years")):
+        if out[part] != "" and out[whole] != "" and out[part] > out[whole]:
+            raise ApplyError(f"{FIELDS[part][0]} can't be more than {FIELDS[whole][0]}.")
     out["skill_years"] = _clean_skill_years(data.get("skill_years"))
     return out
 
@@ -168,6 +175,13 @@ def missing(profile: dict) -> list[str]:
     return [k for k in ESSENTIAL if profile.get(k) in ("", None)]
 
 
+INDIAN_STATE_RE = re.compile(
+    r"andhra pradesh|arunachal pradesh|assam|bihar|chhattisgarh|goa|gujarat|haryana|himachal pradesh|jharkhand|karnataka|"
+    r"kerala|madhya pradesh|maharashtra|manipur|meghalaya|mizoram|nagaland|odisha|orissa|punjab|rajasthan|sikkim|"
+    r"tamil ?nadu|telangana|tripura|uttar pradesh|uttarakhand|west bengal|(new )?delhi|delhi ncr|chandigarh|puducherry|"
+    r"jammu (and|&) kashmir|ladakh", re.I)
+
+
 def suggest(name: str, email: str, cfg: dict, resume: str, structured: dict | None = None) -> dict:
     """Starting values from what ApplyAlter already knows. Only fills; the user confirms before it's saved."""
     out: dict = {k: "" for k in FIELDS}
@@ -177,9 +191,11 @@ def suggest(name: str, email: str, cfg: dict, resume: str, structured: dict | No
     if parts:
         out["first_name"] = parts[0]
         out["last_name"] = " ".join(parts[1:])
-    out["email"] = (email or "").strip()
     text = resume or ""
     head = text[:1500]  # contact details sit at the top of a resume
+    # The resume's address before the login's: companies already have the resume, and people log in with a spare one.
+    m = RESUME_EMAIL_RE.search(head)
+    out["email"] = m.group(0) if m else (email or "").strip()
     m = PHONE_RE.search(head)
     if m and len(re.sub(r"\D", "", m.group(1))) >= 10:
         out["phone"] = re.sub(r"\s+", " ", m.group(1)).strip()
@@ -209,17 +225,17 @@ def suggest(name: str, email: str, cfg: dict, resume: str, structured: dict | No
         out["experience_years"] = profile["experience_years"]
 
     cities = [c for c in ((cfg or {}).get("search") or {}).get("locations") or [] if c and c.lower() != "remote"]
+    loc_parts = [p.strip() for p in str(s_contact.get("location") or "").split(",") if p.strip()]
     if cities:
         out["city"] = cities[0]
-    elif s_contact.get("location"):
-        loc_parts = [p.strip() for p in str(s_contact["location"]).split(",") if p.strip()]
-        if loc_parts:
-            out["city"] = loc_parts[0]
+    elif loc_parts:
+        out["city"] = loc_parts[0]
+    if loc_parts and loc_parts[0].lower() == out["city"].lower():  # else it is the state of some other city
         if len(loc_parts) >= 3:
             out["state"] = loc_parts[1]
             out["country"] = loc_parts[2]
-        elif len(loc_parts) == 2:
-            out["country"] = loc_parts[1]
+        elif len(loc_parts) == 2:  # "Pune, Maharashtra" or "Dubai, UAE"
+            out["state" if INDIAN_STATE_RE.fullmatch(loc_parts[1]) else "country"] = loc_parts[1]
     if not out["country"]:
         out["country"] = "India"
 
@@ -294,7 +310,7 @@ def work_history(structured: dict | None) -> dict:
     """Jobs and education from a structured resume, in the shape form sections ask for (Workday's "Add work
     experience" and "Add education"): month and year apart, "currently work here", the degree's level."""
     if not isinstance(structured, dict):
-        return {"experience": [], "education": []}
+        return {"experience": [], "education": [], "skills": []}
     exp = []
     for e in (structured.get("experience") or [])[:6]:
         if not isinstance(e, dict) or not (e.get("title") or e.get("company")):
@@ -320,7 +336,13 @@ def work_history(structured: dict | None) -> dict:
         level = next((name for pat, name in _LEVELS if re.search(pat, degree, re.I)), "")
         edu.append({"school": str(e.get("school") or "").strip(), "degree": degree, "level": level, "field": field,
                     "start_year": years[0] if len(years) > 1 else None, "end_year": years[-1] if years else None})
-    return {"experience": exp, "education": edu}
+    skills = []  # Workday's "Type to add skills" box, one at a time
+    for g in structured.get("skills") or []:
+        for x in (g.get("items") or []) if isinstance(g, dict) else []:
+            name = str(x).strip()
+            if name and len(name) <= 60 and name.lower() not in {k.lower() for k in skills}:
+                skills.append(name)
+    return {"experience": exp, "education": edu, "skills": skills[:15]}
 
 
 # ------------------------------------------------------------------ years per skill, from the resume's jobs
@@ -561,7 +583,7 @@ def cover_letter_name(resume_file_name: str) -> str:
 # Questions never saved or answered: personal and protected details, consent and legal declarations.
 SENSITIVE = re.compile(r"\b(gender|sex|race|ethnic\w*|veteran|disab\w*|caste|(?<!job )(?<!role )(?<!position )(?<!product )(?<!skill )(?<!functional )category|religio\w*|birth|dob|age|marital|"
                        r"pronoun\w*|sexual\w*|nationality|passport|aadhaa?r|pan( card| number)?|ssn|social security|"
-                       r"password|signature|i (hereby )?(certify|confirm|agree|declare|consent)|terms|privacy policy|"
+                       r"password|signature|i (hereby )?(certify|confirm|agree|declare|consent|acknowledge)|by typing|terms|privacy policy|"
                        r"criminal|convict\w*|medical|health condition)\b", re.I)
 # Answers that are identity numbers or contact details: never kept as a "saved answer".
 _IDENTIFIER = re.compile(r"\b\d{4}\s?\d{4}\s?\d{4}\b|\b[A-Z]{5}\d{4}[A-Z]\b|[^@\s]+@[^@\s]+\.\w+|\+?\d[\d\s-]{9,}\d")
@@ -573,7 +595,8 @@ KINDS = ("text", "textarea", "select", "radio", "checkbox")
 
 def question_key(q: str) -> str:
     """A question as matching sees it: lower case, no punctuation, "required" marks or extra spaces."""
-    q = unicodedata.normalize("NFKC", q or "").lower()
+    q = unicodedata.normalize("NFKC", q or "")
+    q = re.sub(r"\bU\.S\.(A\.)?|\bUSA?\b", "usa", q).lower()  # the country, not the word "us" (which matching skips)
     q = re.sub(r"\((required|optional)\)|\brequired\b|[*✱]", " ", q)
     q = re.sub(r"[^\w\s]", " ", q)
     return re.sub(r"\s+", " ", q).strip()[:QUESTION_MAX]
@@ -591,6 +614,17 @@ _FILLER = {"kindly", "mention", "enter", "provide", "specify", "state", "share",
            "my", "it", "there", "which", "that", "these", "those", "has", "had", "does", "did", "was", "were", "been",
            "able", "willing", "ok", "okay", "fine", "comfortable", "days", "months", "lpa", "inr",
            "lakhs", "lakh", "rupees", "per", "annum"}
+
+
+# Work permission, visa or "do you live near this office": right for one job's place only. Without the place in the
+# question ("the country where this job is located") the answer for a job in Germany would go to one in the US.
+_PLACE_BOUND = re.compile(r"\b(authori[sz](ed|ation)|eligib\w+|permitted|right|permit)\b.{0,30}\bwork\b|\bwork (authori[sz]ation|permit|visa)\b|"
+                          r"\bspons[eo]r|\bvisa\b|\b(this|the|our|job'?s?) (location|office|city|country)\b|\blocation (specified|listed)\b", re.I)
+_NAMED_PLACE = re.compile(r"\b(US|USA|UK|UAE|EU)\b|\bU\.[SK]\.|\b(?:in|within|to)\s+(?:the\s+)?(?!Country|Location|Office|City|Job|Work|Company)[A-Z][a-z]+")
+
+
+def one_place_only(question: str) -> bool:
+    return bool(_PLACE_BOUND.search(question) and not _NAMED_PLACE.search(question))
 
 
 def similar(a_key: str, b_key: str) -> float:
@@ -624,7 +658,7 @@ def remember(conn, user_id: int, items: list[dict], company: str) -> int:
         a = str(it.get("answer") or "").strip()[:ANSWER_MAX]
         kind = it.get("kind") if it.get("kind") in KINDS else "text"
         key = question_key(q)
-        if len(key) < 4 or not a or SENSITIVE.search(q) or _IDENTIFIER.search(a):
+        if len(key) < 4 or not a or SENSITIVE.search(q) or _IDENTIFIER.search(a) or one_place_only(q):
             continue
         # An answer that names the company only fits that company ("Why do you want to join Acme?").
         scoped = company_l and len(company_l) >= 3 and (company_l in q.lower() or company_l in a.lower())
@@ -676,7 +710,7 @@ def match(conn, user_id: int, questions: list[dict], company: str) -> list[dict]
     out, used = [], []
     for q in questions[:80]:
         text = str(q.get("question") or "")
-        if SENSITIVE.search(text):
+        if SENSITIVE.search(text) or one_place_only(text):  # the second also for answers saved before this rule
             continue
         key = question_key(text)
         if len(key) < 4:

@@ -162,10 +162,10 @@ export function FixSteps({
 
   if (!autos.length && !steps.length)
     return (
-      <section className="rounded-[18px] border border-[var(--line)] bg-[var(--surface)] p-5 text-center">
+      <section className="rounded-[16px] border border-[var(--line)] bg-[var(--surface)] p-5 text-center">
         <p className="text-[24px]">✓</p>
         <p className="text-[15px] font-semibold">Nothing a recruiter would question</p>
-        <p className="mt-0.5 text-[12.5px] text-[var(--muted)]">Every job has its own lines, every skill has proof, the years add up.</p>
+        <p className="mt-0.5 text-[13px] text-[var(--muted)]">Every job has its own lines, every skill has proof, the years add up.</p>
       </section>
     );
 
@@ -229,10 +229,10 @@ export function FixSteps({
   }
 
   return (
-    <section className="rounded-[18px] border border-[var(--line)] bg-[var(--surface)] px-4 py-3.5">
+    <section className="rounded-[16px] border border-[var(--line)] bg-[var(--surface)] px-4 py-3.5">
       <div className="flex items-center gap-2">
-        <b className="text-[14.5px]">{finished ? "✓ Ready to apply" : `${left} question${left !== 1 ? "s" : ""} · about ${Math.max(1, Math.ceil(left / 4))} min`}</b>
-        {score !== null && <span className="ml-auto text-[18px] font-semibold tabular-nums">{score}%</span>}
+        <b className="text-[15px]">{finished ? "✓ Ready to apply" : `${left} question${left !== 1 ? "s" : ""} · about ${Math.max(1, Math.ceil(left / 4))} min`}</b>
+        {score !== null && <span className="ml-auto text-[20px] font-semibold tabular-nums">{score}%</span>}
       </div>
 
       {autos.length > 0 && (
@@ -241,7 +241,7 @@ export function FixSteps({
             type="button"
             onClick={() => setShowAuto((v) => !v)}
             aria-expanded={showAuto}
-            className="mt-2.5 block w-full truncate rounded-[10px] bg-success-soft px-2.5 py-1.5 text-left text-[12.5px] font-semibold text-success"
+            className="mt-2.5 block w-full truncate rounded-[12px] bg-success-soft px-2.5 py-1.5 text-left text-[13px] font-semibold text-success"
           >
             ✓ {autoOn.length} fixed for you <span className="font-normal">· {autos.map((x) => x.title).join(", ")}</span> ▾
           </button>
@@ -282,14 +282,14 @@ export function FixSteps({
       {finished || !s ? (
         <div className="mt-3">
           <p className="text-[14px] font-semibold">{changes ? `${changes} change${changes > 1 ? "s" : ""} ready` : "Nothing picked yet"}</p>
-          <p className="text-[12.5px] text-[var(--muted)]">You&apos;ll land on your resume with each change marked.</p>
+          <p className="text-[13px] text-[var(--muted)]">You&apos;ll land on your resume with each change marked.</p>
           <input
             type="text"
             value={extra}
             maxLength={600}
             onChange={(e) => setExtra(e.target.value)}
             placeholder="Anything else to add? (optional) e.g. mentored 2 junior devs"
-            className="focus-ring mt-2.5 h-9 w-full rounded-[10px] border-[1.5px] border-[var(--line)] bg-[var(--background)] px-3 text-[13px]"
+            className="focus-ring mt-2.5 h-9 w-full rounded-[12px] border-[1.5px] border-[var(--line)] bg-[var(--background)] px-3 text-[13px]"
           />
           <div className="mt-3 flex items-center gap-3">
             {steps.length > 0 && (
@@ -304,12 +304,12 @@ export function FixSteps({
         </div>
       ) : (
         <div className="mt-3">
-          <p className="flex items-center gap-1.5 text-[11.5px] font-bold text-[var(--muted)]">
+          <p className="flex items-center gap-1.5 text-[12px] font-bold text-[var(--muted)]">
             <span className={`h-[7px] w-[7px] rounded-full ${DOT[s.kind]}`} />
             {KIND[s.kind]} · {i + 1} of {steps.length}
           </p>
           <p className="mt-1 text-[16px] leading-[1.35] font-semibold">{s.q}</p>
-          <p className="mb-2.5 text-[12.5px] text-[var(--muted)]">
+          <p className="mb-2.5 text-[13px] text-[var(--muted)]">
             {s.why}
             {s.multi && s.chips.length > 1 ? " Pick all that fit." : ""}
           </p>
@@ -337,7 +337,7 @@ export function FixSteps({
               onChange={(e) => setOwn((o) => ({ ...o, [s.key]: e.target.value }))}
               onKeyDown={(e) => e.key === "Enter" && canNext && go(1)}
               placeholder="Say it your way, e.g. made the booking flow for a travel client"
-              className="focus-ring mt-2 h-9 w-full rounded-[10px] border-[1.5px] border-[var(--line)] bg-[var(--background)] px-3 text-[13px]"
+              className="focus-ring mt-2 h-9 w-full rounded-[12px] border-[1.5px] border-[var(--line)] bg-[var(--background)] px-3 text-[13px]"
             />
           )}
           {/* One forward button: "Skip →" until something is picked, then "Next →". Back only after step 1. */}
@@ -371,7 +371,7 @@ function Chip({ on, dashed = false, onClick, children }: { on: boolean; dashed?:
       type="button"
       aria-pressed={on}
       onClick={onClick}
-      className={`rounded-[10px] border-[1.5px] px-2.5 py-1.5 text-[13px] transition ${
+      className={`rounded-[12px] border-[1.5px] px-2.5 py-1.5 text-[13px] transition ${
         on
           ? "border-[var(--ink)] bg-[var(--ink)] font-semibold text-white"
           : `${dashed ? "border-dashed text-[var(--muted)]" : ""} border-[var(--line)] bg-[var(--background)] hover:border-[var(--ink)]`

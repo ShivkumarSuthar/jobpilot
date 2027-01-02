@@ -8,8 +8,8 @@ import { SiteFooter } from "@/components/SiteFooter";
 import { buttonClass } from "@/components/ui";
 import { buildRouteMetadata, fetchPublicBlogPage } from "@/lib/seo";
 
-// Cached and rebuilt in the background (ISR); see PUBLIC_REVALIDATE in lib/seo.ts.
-export const revalidate = 60;
+// Cached and rebuilt in the background (ISR); see lib/siteFetch.ts.
+export const revalidate = 86400;
 
 export async function generateMetadata(): Promise<Metadata> {
   return buildRouteMetadata("/guides", {
@@ -72,7 +72,7 @@ const PLAYBOOKS = [
     href: "/chrome-extension",
     icon: <Puzzle className="h-5 w-5" aria-hidden />,
     title: "Applying faster with the Chrome extension",
-    body: "Save jobs on LinkedIn, Naukri, Indeed, Greenhouse, Lever, and Workday and fill forms without auto-submit risk.",
+    body: "Save jobs on LinkedIn, Naukri, Indeed and company sites, and fill application forms without auto-submit risk.",
   },
   {
     href: "/resume-builder",
@@ -100,7 +100,7 @@ export default async function GuidesPage() {
         <section className="mx-auto max-w-6xl px-5 pt-12 pb-14 sm:pt-16 sm:pb-20">
           <div className="mx-auto max-w-3xl text-center">
             <p className="text-xs font-semibold tracking-[0.18em] text-muted uppercase">Job search guides</p>
-            <h1 className="mt-3 text-[26px] leading-[1.1] font-semibold tracking-tight text-balance sm:text-5xl">
+            <h1 className="mt-3 text-[24px] leading-[1.1] font-semibold tracking-tight text-balance sm:text-5xl">
               Practical playbooks for getting shortlisted
             </h1>
             <p className="mt-4 text-base leading-relaxed text-muted sm:text-lg">
@@ -121,7 +121,7 @@ export default async function GuidesPage() {
             {PLAYBOOKS.map((item) => (
               <Link key={item.href} href={item.href} className="card flex flex-col justify-between p-6 transition hover:border-foreground">
                 <div>
-                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent-soft">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-[12px] bg-accent-soft">
                     {item.icon}
                   </span>
                   <h2 className="mt-4 text-base font-semibold">{item.title}</h2>

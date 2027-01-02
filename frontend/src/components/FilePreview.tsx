@@ -74,7 +74,7 @@ export function FilePreview({ src, name, onClose }: { src: string; name: string;
 
           const card = document.createElement("div");
           card.className =
-            "w-full overflow-hidden rounded-[6px] border border-border/80 bg-white shadow-[0_2px_8px_rgba(28,43,34,0.06),0_12px_28px_rgba(28,43,34,0.05)]";
+            "w-full overflow-hidden rounded-[8px] border border-border/80 bg-white shadow-[0_2px_8px_rgba(28,43,34,0.06),0_12px_28px_rgba(28,43,34,0.05)]";
 
           const canvas = document.createElement("canvas");
           canvas.width = Math.floor(viewport.width);
@@ -129,10 +129,10 @@ export function FilePreview({ src, name, onClose }: { src: string; name: string;
         <div
           ref={panel}
           tabIndex={-1}
-          className="relative isolate flex h-full w-full max-w-[820px] flex-col overflow-hidden bg-surface shadow-[var(--shadow-lg)] outline-none sm:h-[92vh] sm:rounded-[22px] sm:border sm:border-border"
+          className="relative isolate flex h-full w-full max-w-[820px] flex-col overflow-hidden bg-surface shadow-[var(--shadow-lg)] outline-none sm:h-[92vh] sm:rounded-[20px] sm:border sm:border-border"
         >
           <header className="flex shrink-0 items-center gap-2.5 border-b border-border bg-surface px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-5">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--success-soft)] text-[var(--green)]">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-[var(--success-soft)] text-[var(--green)]">
               <FileText className="h-4 w-4" aria-hidden="true" />
             </span>
             <div className="min-w-0 flex-1">
@@ -143,7 +143,7 @@ export function FilePreview({ src, name, onClose }: { src: string; name: string;
               type="button"
               onClick={onClose}
               aria-label="Close preview"
-              className="focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:outline-none flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-muted transition hover:text-foreground"
+              className="focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:outline-none flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-surface-2 text-muted transition hover:text-foreground"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>

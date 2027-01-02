@@ -53,14 +53,14 @@ export function KeyRow({
   const complete = fields.every((f) => values[f.name]?.trim());
 
   return (
-    <div className={`rounded-xl border p-4 transition ${state.set ? "border-border bg-surface-2" : "border-border"}`}>
+    <div className={`rounded-[12px] border p-4 transition ${state.set ? "border-border bg-surface-2" : "border-border"}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="flex items-center gap-2 text-sm font-semibold">
             {title}
             {tag && (
               <span
-                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                className={`rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase ${
                   tag.tone === "good"
                     ? "bg-surface-2 text-foreground"
                     : "bg-surface-2 text-muted"
@@ -178,7 +178,7 @@ function SecretInput({
         placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
         style={masked ? ({ WebkitTextSecurity: "disc" } as React.CSSProperties) : undefined}
-        className="focus-ring h-10 w-full rounded-xl border border-border bg-background px-3.5 pr-10 font-mono text-sm placeholder:font-sans placeholder:text-muted focus:border-accent"
+        className="focus-ring h-10 w-full rounded-[12px] border border-border bg-background px-3.5 pr-10 font-mono text-sm placeholder:font-sans placeholder:text-muted focus:border-accent"
       />
       {secret && (
         <button

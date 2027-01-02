@@ -8,12 +8,10 @@ export function TagInput({
   value,
   onChange,
   placeholder = "Add...",
-  tone = "accent",
 }: {
   value: string[];
   onChange: (v: string[]) => void;
   placeholder?: string;
-  tone?: "accent" | "bad";
 }) {
   const [text, setText] = useState("");
 
@@ -34,15 +32,12 @@ export function TagInput({
     }
   }
 
-  const chip =
-    tone === "bad"
-      ? "bg-surface-2 text-foreground"
-      : "bg-accent-soft text-accent";
+  const chip = "bg-surface-2 text-foreground";
 
   return (
-    <div className="flex min-h-10 flex-wrap items-center gap-1.5 rounded-xl border border-border bg-background px-2 py-1.5 transition focus-within:border-accent focus-within:shadow-[0_0_0_3px_var(--ring)]">
+    <div className="flex min-h-10 flex-wrap items-center gap-1.5 rounded-[12px] border border-[var(--border-strong)] bg-surface px-2 py-1.5 transition focus-within:border-accent focus-within:shadow-[0_0_0_3px_var(--ring)]">
       {value.map((v) => (
-        <span key={v} className={`inline-flex items-center gap-1 rounded-lg py-0.5 pr-1 pl-2.5 text-xs font-medium ${chip}`}>
+        <span key={v} className={`inline-flex items-center gap-1 rounded-[8px] py-0.5 pr-1 pl-2.5 text-xs font-medium ${chip}`}>
           {v}
           <button
             type="button"

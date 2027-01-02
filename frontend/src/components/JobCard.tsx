@@ -38,7 +38,7 @@ function IconBtn({
       title={label}
       aria-label={label}
       aria-pressed={active}
-      className={`focus-ring flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition disabled:opacity-50 sm:h-9 sm:w-9 ${
+      className={`focus-ring flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px] transition disabled:opacity-50 sm:h-9 sm:w-9 ${
         quiet
           ? active
             ? "text-foreground hover:bg-surface-2"
@@ -93,7 +93,7 @@ function GetScore({ job, onChange, small = false }: { job: Job; onChange?: (job:
 /** "New today": found by today's search. */
 function NewToday({ job }: { job: Job }) {
   if (!isNewToday(job)) return null;
-  return <span className="rounded-md bg-foreground px-1.5 py-px text-[10px] leading-4 font-semibold tracking-wide text-background uppercase">New</span>;
+  return <span className="rounded-[8px] bg-foreground px-1.5 py-px text-[11px] leading-4 font-semibold tracking-wide text-background uppercase">New</span>;
 }
 
 export function JobCard({
@@ -159,7 +159,7 @@ export function JobCard({
               <div className="flex min-w-0 items-center gap-2">
                 <Link
                   href={`/jobs/${job.id}`}
-                  className="line-clamp-2 text-[14.5px] font-semibold tracking-tight after:absolute after:inset-0 after:content-[''] sm:line-clamp-1"
+                  className="line-clamp-2 text-[15px] font-semibold tracking-tight after:absolute after:inset-0 after:content-[''] sm:line-clamp-1"
                   title={job.title}
                 >
                   {job.title}

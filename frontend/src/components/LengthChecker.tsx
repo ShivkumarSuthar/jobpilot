@@ -167,7 +167,7 @@ export function LengthChecker() {
                 </div>
               )}
               {result.long_bullets.length > 0 && (
-                <div className="mt-5 rounded-xl bg-surface-2 p-4 text-sm">
+                <div className="mt-5 rounded-[12px] bg-surface-2 p-4 text-sm">
                   <p className="font-medium">Bullets to shorten</p>
                   <ul className="mt-1 list-disc pl-5 text-muted">
                     {result.long_bullets.map((b) => (

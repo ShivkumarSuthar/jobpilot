@@ -440,9 +440,16 @@ not read). It uses the same Google OAuth client as "Continue with Google". In Go
 
 Users can always paste or upload alert emails. Automatic forwarding gives each user a private address
 (`alerts+<token>@your-domain`) that their Gmail forwards Naukri/LinkedIn/Indeed alerts to. You need an email
-service that receives mail for your domain and POSTs it to ApplyAlter. With **Cloudflare Email Routing** (free):
+service that receives mail for your domain and POSTs it to ApplyAlter. The guided setup ("Set up your job sites") shows
+its job-alert part only once this works. With **Cloudflare Email Routing** (free):
 
-1. Add your domain to Cloudflare and enable **Email Routing** (it sets the MX records).
+**Use a subdomain (`in.your-domain`), never the root, when the root already has a mailbox somewhere else** (applyalter.in:
+Hostinger). Turning Email Routing on for the root wants that provider's MX records deleted, and its mail stops. If Cloudflare
+asks to delete or replace existing MX records: stop. Write down the root's MX records first and compare them afterwards
+(`nslookup -type=MX your-domain`). When in doubt use a separate cheap domain only for this.
+
+1. Cloudflare → Compute → Email Service → **Email Routing** → your domain → **Settings** → **Subdomains**: add `in.your-domain`.
+   In the same Settings switch on **Subaddressing** (the `+token` part).
 2. Create an **Email Worker** with this code, and set its variables `URL` = `https://your-domain/api/alerts/inbound`,
    `SECRET` = a long random string (type: Secret), and `FALLBACK` = an inbox of yours (e.g. your Gmail; add it under
    Email Routing → Destination addresses and confirm it first):
@@ -458,7 +465,8 @@ service that receives mail for your domain and POSTs it to ApplyAlter. With **Cl
          try {
            const res = await fetch(env.URL, {
              method: "POST",
-             headers: { "content-type": "message/rfc822", "x-inbound-secret": env.SECRET },
+             // x-recipient: mail that Gmail forwards keeps its old "To", only message.to says whose address it is
+             headers: { "content-type": "message/rfc822", "x-inbound-secret": env.SECRET, "x-recipient": message.to },
              body,
            });
            if (res.ok) return;                         // delivered (an unknown address also answers 200)
@@ -472,14 +480,19 @@ service that receives mail for your domain and POSTs it to ApplyAlter. With **Cl
    };
    ```
    Don't reject (bounce) failed emails: Gmail switches forwarding off for an address that bounces repeatedly.
-3. Route the **catch-all** address (or a rule matching `alerts+...`) to that worker.
-4. Admin → Email & site: **Job-alert forwarding domain** = your domain, and **Job-alert forwarding secret** = the
+3. Routing rules: `alerts@in.your-domain` → **Send to a Worker** → that worker. (A subdomain has no catch-all; with subaddressing
+   on, `alerts+token@` goes by this rule.)
+4. Admin → Email & site: **Job-alert forwarding domain** = `in.your-domain`, and **Job-alert forwarding secret** = the
    same string. No restart needed.
+5. Try it with one account: Job sources → Jobs from your email → Connect Gmail. Google's email has to arrive within a minute.
+
+Only mail signed (DKIM) by LinkedIn, Naukri, Indeed or Google is accepted; anything else answers 200 and is dropped. 503 = the
+signature couldn't be checked just now, try again (the worker does). What doesn't fit the user's roles, cities and years is left out.
 
 Mailgun (form posts) and Postmark (JSON) inbound webhooks work too: point them at
 `https://inbound:SECRET@your-domain/api/alerts/inbound` (HTTP Basic auth, the password is the secret).
 A `?secret=...` in the URL is **not** accepted: URLs are written to access logs. Gmail's forwarding-confirmation
-email arrives like any other, and its confirm link is shown to the user on the Job portals page.
+email arrives like any other; the extension opens its confirm link, and the user presses Confirm.
 
 ## Cloudflare (speed and AI crawlers)
 
@@ -529,6 +542,7 @@ When the site is behind Cloudflare:
 | Backend | `APP_URL=https://your-domain` (or Admin → site address) | Email links, Google login, canonical URLs. The backend won't start in production with a non-https address. |
 | Backend | `DATABASE_URL`, `ADMIN_EMAILS`, `APP_SECRET` | Database; the owner's address; a fixed secret (losing it logs everyone out and makes saved keys unreadable). |
 | Frontend (Vercel / CI) | `BACKEND_URL`, `NEXT_PUBLIC_SITE_URL` | Without them every `/api` call, the sitemap, canonical and OpenGraph tags point at localhost. A Vercel/CI build now fails if they're missing. |
+| Frontend **and** backend, recommended | `SITE_REFRESH_SECRET` (the same long random text on both) | Public pages are kept for a day and refreshed right after an admin's save. Without it they are rebuilt every hour, and a save shows after up to an hour. Rebuilding every minute used up Vercel's free server time and paused the site (2027-01-01). Test: `curl -X POST -H "X-Refresh-Secret: <secret>" https://your-domain/site-refresh` answers `{"ok":true}`. |
 | Backend, optional | `AI_TIMEOUT_SECONDS` (default 180), `DB_POOL_MAX` (code default 20; both compose files set 40, with `DB_POOL_TIMEOUT` 10 s) | One AI call never holds a database connection longer than this. |
 
 **Before opening signups:** set up the account email (Resend). On a public site, new accounts must confirm their
@@ -615,6 +629,7 @@ Oracle if you have an ARM `A1.Flex` (4+ GB RAM) instance. Your GitHub repository
 2. Set Environment Variables (Production):
    - `BACKEND_URL` = `https://api.applyalter.in`
    - `NEXT_PUBLIC_SITE_URL` = `https://applyalter.in`
+   - `SITE_REFRESH_SECRET` = the same value as in `backend/.env` on the server (see the go-live checklist)
    - `NEXT_PUBLIC_CHROME_STORE_URL` = optional Chrome Web Store URL
 3. Vercel automatically deploys the frontend on every `git push` to `main`.
 

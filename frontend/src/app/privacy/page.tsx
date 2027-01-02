@@ -16,7 +16,7 @@ export default function PrivacyPage() {
   return (
     <>
       <BreadcrumbJsonLd items={[{ name: "Privacy Policy", path: "/privacy" }]} />
-      <LegalPage title="Privacy Policy" updated="27 December 2026">
+      <LegalPage title="Privacy Policy" updated="1 January 2027">
       <p>
         ApplyAlter is run by <Operator />. This page explains what we store about you, what the ApplyAlter Chrome
         extension reads and does, who else receives your data, how long we keep it, and how you can see, correct or
@@ -54,6 +54,13 @@ export default function PrivacyPage() {
           interview prep packs, and your mock-interview answers with their feedback. Also your resume market scores.
         </li>
         <li>
+          <b>People you contact on LinkedIn with our extension:</b> their name, headline and public profile link, the job
+          it was for, the dates, and how far it is (request sent, accepted, answered). When you ask us to check, the
+          extension reads this on the LinkedIn page open in your browser. We don&apos;t keep what they write to you; if
+          you ask the AI to write an answer, their message is used for that one answer only. You can remove a person
+          at any time, and they go when you delete the job or your account.
+        </li>
+        <li>
           <b>Apply profile:</b> what you enter for filling application forms (Settings → Apply profile): name, email,
           phone, address, city, state, PIN code, country, current company and title, experience, notice period, current
           and expected salary (CTC), willingness to relocate, profile links, degree, college and graduation year.
@@ -64,19 +71,16 @@ export default function PrivacyPage() {
           many answers came from your profile, your saved answers or AI, and when you submitted it.
         </li>
         <li>
-          <b>Auto apply:</b> the roles, skill levels and cities you choose, the jobs you open there, and for each
-          application you send, the answers that went into the form and when. Personal questions such as gender, caste
-          or date of birth are never filled or kept. Also the follow-up emails you plan.
-        </li>
-        <li>
           <b>Saved answers:</b> if you allow it (on by default, Settings → Apply profile), the answers you typed
           yourself to other questions on forms you submitted, for example &quot;Are you open to night shifts?&quot;, so
           they can be filled next time. An answer that names a company is used for that company only.
         </li>
         <li>
           <b>Job-alert emails</b> you forward or upload: we read them to find the jobs in them, and keep the subject,
-          how many jobs were found and added, and the email provider&apos;s forwarding-confirmation link. Not the rest
-          of the email.
+          which site sent it, how many jobs were found, added and left out, and the email provider&apos;s
+          forwarding-confirmation link. Not the rest of the email. With the Gmail filter from our setup, only emails from
+          LinkedIn&apos;s, Naukri&apos;s and Indeed&apos;s job alerts are forwarded. Job sources → &quot;Stop these
+          emails&quot; ends it on our side; you delete the filter in Gmail.
         </li>
         <li>
           <b>Sparks and payments:</b> your spark balance and history (what each spark was spent on), and for purchases
@@ -152,7 +156,7 @@ export default function PrivacyPage() {
       <H>Chrome extension</H>
       <p>
         The ApplyAlter Chrome extension opens as a box on the page when you click it, and works only on the pages where
-        you opened it, the pages you go on to from there, and the job forms it opens for you.
+        you opened it and the pages you go on to from there.
       </p>
       <List>
         <li>
@@ -175,6 +179,12 @@ export default function PrivacyPage() {
           your saved answers and, if you press <b>Write with AI</b>, AI answers, and attaches the resume and cover
           letter you chose. It never submits a form, never presses Next, never creates accounts or touches passwords,
           and never answers personal questions.
+        </li>
+        <li>
+          <b>Setting up your job sites:</b> only after you press Start, it opens your LinkedIn and Naukri profile, the
+          job-alert pages of LinkedIn, Naukri and Indeed, and Gmail&apos;s forwarding and filter settings, reads what
+          stands in those boxes and fills in the new text. You press every Save, Delete, Create and Confirm yourself. In
+          Gmail it looks at these settings only, never at your inbox.
         </li>
         <li>
           <b>After filling:</b> on that page, until you leave it (at most 30 minutes), it notices when a new step of

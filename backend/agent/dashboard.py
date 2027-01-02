@@ -18,10 +18,11 @@ New people with jobs but no AI score get `keyword`: their jobs ranked by how man
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
-from . import db
+from . import alerts, db
 from .trust import _parse
 
 CANDIDATES = 24     # rows each list asks for: enough that a few scams among them still leave a full list
@@ -220,6 +221,49 @@ def applications(conn, uid: int) -> dict:
         (*[d.isoformat() for s in starts for d in (s, s + timedelta(weeks=1))], uid)).fetchone()
     return {**{k: int(c[k] or 0) for k in ("applied", "replied", "interview", "offer")},
             "weeks": [{"start": s.isoformat(), "count": int(c[f"w{i}"] or 0)} for i, s in enumerate(starts)]}
+
+
+START_MAX = 100     # jobs in the "Start" list: more than anybody goes through at once
+_ROLE_FILLER = {"developer", "engineer", "manager", "executive", "specialist", "associate", "senior", "junior", "sr", "jr",
+                "lead", "staff", "intern", "trainee", "the", "and", "of", "for", "in"}
+
+
+def role_of(title: str, roles: list[str]) -> str:
+    """Which of the user's roles a job's title is about, "" when none. The words that tell roles apart ("ui", "react")
+    count, "developer" only decides between equals: "React Developer" is not a "UI Developer"."""
+    has = set(re.findall(r"[a-z0-9+#.]+", re.sub(r"front[ -]?end", "frontend", re.sub(r"back[ -]?end", "backend", title.lower()))))
+    best, top = "", (0.0, 0.0)
+    for role in roles:
+        words = re.findall(r"[a-z0-9+#.]+", re.sub(r"front[ -]?end", "frontend", re.sub(r"back[ -]?end", "backend", role.lower())))
+        telling = [w for w in words if w not in _ROLE_FILLER] or words
+        if not words:
+            continue
+        got = (sum(w in has for w in telling) / len(telling), sum(w in has for w in words) / len(words))
+        if got[0] > 0 and got > top:
+            best, top = role, got
+    return best
+
+
+def start_list(conn, uid: int, threshold: int, roles: list[str],
+               jobs_out: Callable[[object, int, list], list[dict]]) -> dict:
+    """The jobs "Start" goes through, best first, the same on the website and in the extension: good AI scores, then jobs
+    not scored yet by the skills they share, then weak scores. Only jobs that can be opened and applied to: no scams,
+    none that closed, none without a link."""
+    order = "CASE WHEN score >= ? THEN 0 WHEN score IS NULL THEN 1 ELSE 2 END, score DESC, " \
+            "COALESCE(json_array_length(skill_matches), 0) DESC, id DESC"
+    rows = conn.execute(
+        f"""SELECT {db._job_list_select(conn)} FROM jobs WHERE user_id = ? AND {REVIEWABLE} AND applied_at IS NULL
+            AND url LIKE 'http%' AND COALESCE(live_state, '') <> 'closed' ORDER BY {order} LIMIT ?""",
+        (uid, threshold, START_MAX + CANDIDATES)).fetchall()
+    jobs = [{"id": j["id"], "title": j.get("title") or "", "company": j.get("company") or "",
+             "location": j.get("location") or "", "url": j["url"], "score": j.get("score"),
+             "skills": (j.get("matching") or j.get("skill_matches") or [])[:3], "skill_count": _skills(j),
+             "role": role_of(j.get("title") or "", roles),
+             # came with an alert email: its text isn't read yet, so there is no match to show
+             "from": alerts.site_of(j["url"]) if j.get("source") == "alert" else ""}
+            for j in jobs_out(conn, uid, list(rows)) if j.get("trust", {}).get("level") != "scam"][:START_MAX]
+    counts = {r: sum(1 for j in jobs if j["role"] == r) for r in roles}
+    return {"jobs": jobs, "roles": [{"role": r, "count": n} for r, n in counts.items() if n]}
 
 
 def summary(conn, uid: int, threshold: int, since: str | None,

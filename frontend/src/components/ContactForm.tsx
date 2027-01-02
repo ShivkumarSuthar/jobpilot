@@ -19,7 +19,7 @@ const DEFAULT_TOPICS = [
   { id: "other", label: "Something else" },
 ];
 
-const INPUT = "focus-ring h-10 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-accent";
+const INPUT = "focus-ring h-10 w-full rounded-[12px] border border-border bg-background px-3 text-sm focus:border-accent";
 
 /* The Contact page form. It reaches the support inbox by email (the backend sends it through Brevo, with
    Reply-To set to the visitor), so answers come back as a normal email. Shown only when enabled & mail is configured. */
@@ -56,7 +56,7 @@ export function ContactForm() {
 
   if (sent) {
     return (
-      <div className="mt-6 flex items-start gap-3 rounded-[22px] border border-border p-5 text-sm">
+      <div className="mt-6 flex items-start gap-3 rounded-[20px] border border-border p-5 text-sm">
         <CheckCircle2 className="h-5 w-5 shrink-0 text-accent" />
         <span>
           Thanks, your message is on its way. We reply to <b><Url text={form.email} /></b> ({responseTime.toLowerCase()} Check spam too).
@@ -66,7 +66,7 @@ export function ContactForm() {
   }
 
   return (
-    <form onSubmit={submit} className="mt-6 grid gap-4 rounded-[22px] border border-border p-5 sm:grid-cols-2" noValidate>
+    <form onSubmit={submit} className="mt-6 grid gap-4 rounded-[20px] border border-border p-5 sm:grid-cols-2" noValidate>
       <p className="text-[15px] font-semibold sm:col-span-2">{contact_form_title || "Send us a message"}</p>
       <label className="flex flex-col gap-1.5 text-sm font-medium">
         Your name

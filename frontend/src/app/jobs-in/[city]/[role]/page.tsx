@@ -12,8 +12,8 @@ import type { JobMarketPage } from "@/lib/types";
 
 /* /jobs-in/<city>/<role>: what recent job posts for one role in one city ask for, from ApplyAlter's job pool
    (agent/seo_jobs.py). Counts and links only; no job description is republished. Thin pages are noindex. */
-// Cached and rebuilt in the background (ISR); see PUBLIC_REVALIDATE in lib/seo.ts.
-export const revalidate = 60;
+// Cached and rebuilt in the background (ISR); see lib/siteFetch.ts.
+export const revalidate = 86400;
 // No pages at build time: each one is rendered on its first visit, then cached like the others.
 export async function generateStaticParams() {
   return [];
@@ -180,7 +180,7 @@ export default async function JobMarketRolePage({ params }: Params) {
           <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">{title}</h1>
           <p className="mt-4 max-w-3xl text-base leading-relaxed sm:text-lg">{summary(p, title)}</p>
           {!p.indexable && (
-            <p className="mt-3 max-w-3xl rounded-xl bg-surface-2 px-4 py-2.5 text-sm text-muted">
+            <p className="mt-3 max-w-3xl rounded-[12px] bg-surface-2 px-4 py-2.5 text-sm text-muted">
               Only a few recent posts so far, so treat these numbers as an early signal.
             </p>
           )}
@@ -190,7 +190,7 @@ export default async function JobMarketRolePage({ params }: Params) {
               { icon: Building2, label: "Companies", value: p.companies },
               { icon: GraduationCap, label: "For freshers", value: p.levels.fresher },
             ].map(({ icon: Icon, label, value }) => (
-              <div key={label} className="rounded-2xl border border-border bg-surface p-4">
+              <div key={label} className="rounded-[16px] border border-border bg-surface p-4">
                 <Icon className="h-4 w-4 text-muted" aria-hidden />
                 <p className="mt-2 text-2xl font-bold tabular-nums">{value}</p>
                 <p className="text-xs text-muted">{label}</p>
@@ -249,7 +249,7 @@ export default async function JobMarketRolePage({ params }: Params) {
               <section>
                 <h2 className="text-xl font-bold tracking-tight">Latest openings</h2>
                 <p className="mt-1 text-sm text-muted">Links open the original post on the employer&apos;s or job board&apos;s site.</p>
-                <ul className="mt-4 divide-y divide-border rounded-2xl border border-border">
+                <ul className="mt-4 divide-y divide-border rounded-[16px] border border-border">
                   {p.latest.map((j) => (
                     <li key={j.url} className="flex items-start justify-between gap-4 p-4">
                       <div className="min-w-0">
@@ -274,7 +274,7 @@ export default async function JobMarketRolePage({ params }: Params) {
               </section>
             )}
 
-            <section className="rounded-2xl border border-border bg-surface p-6">
+            <section className="rounded-[16px] border border-border bg-surface p-6">
               <h2 className="text-xl font-bold tracking-tight">Frequently asked questions</h2>
               <div className="mt-4 divide-y divide-border">
                 {qa.map((f) => (
@@ -288,7 +288,7 @@ export default async function JobMarketRolePage({ params }: Params) {
           </div>
 
           <aside className="space-y-6">
-            <div className="rounded-2xl bg-[var(--deep)] p-6 text-white">
+            <div className="rounded-[16px] bg-[var(--deep)] p-6 text-white">
               <h2 className="text-lg font-bold">Does your resume match these jobs?</h2>
               <p className="mt-1.5 text-sm text-[var(--on-deep-faint)]">
                 Score your resume against real {p.role.name} posts: the skills you show, the ones you&apos;re missing, and what to
@@ -300,7 +300,7 @@ export default async function JobMarketRolePage({ params }: Params) {
             </div>
 
             {p.top_companies.length > 0 && (
-              <div className="rounded-2xl border border-border p-5">
+              <div className="rounded-[16px] border border-border p-5">
                 <h2 className="text-sm font-semibold uppercase tracking-wider text-muted">Hiring now</h2>
                 <ul className="mt-3 space-y-1.5 text-sm">
                   {p.top_companies.map((c) => (
@@ -314,7 +314,7 @@ export default async function JobMarketRolePage({ params }: Params) {
             )}
 
             {p.same_role_other_cities.length > 0 && (
-              <div className="rounded-2xl border border-border p-5">
+              <div className="rounded-[16px] border border-border p-5">
                 <h2 className="text-sm font-semibold uppercase tracking-wider text-muted">{p.role.name} in other cities</h2>
                 <ul className="mt-3 space-y-1.5 text-sm">
                   {p.same_role_other_cities.map((s) => (
@@ -330,7 +330,7 @@ export default async function JobMarketRolePage({ params }: Params) {
             )}
 
             {p.same_city_other_roles.length > 0 && (
-              <div className="rounded-2xl border border-border p-5">
+              <div className="rounded-[16px] border border-border p-5">
                 <h2 className="text-sm font-semibold uppercase tracking-wider text-muted">
                   {p.city.slug === "remote" ? "Other remote roles" : `Other roles in ${p.city.name}`}
                 </h2>

@@ -93,7 +93,7 @@ export default function PrintResumePage({ params }: { params: Promise<{ id: stri
             <div className="flex flex-wrap items-center gap-3">
               <Link
                 href={`/jobs/${jobId}?tab=resume`}
-                className="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium text-muted hover:text-foreground"
+                className="focus-ring inline-flex items-center gap-1.5 rounded-[8px] border border-border px-2.5 py-1.5 text-xs font-medium text-muted hover:text-foreground"
               >
                 <ArrowLeft className="h-3.5 w-3.5" /> Back to job
               </Link>
@@ -127,13 +127,13 @@ export default function PrintResumePage({ params }: { params: Promise<{ id: stri
 
             {resume && (
               <div className="flex flex-wrap items-center gap-2">
-                <div className="flex flex-wrap gap-1 rounded-xl border border-border bg-surface-2/60 p-1">
+                <div className="flex flex-wrap gap-1 rounded-[12px] border border-border bg-surface-2/60 p-1">
                   {RESUME_TEMPLATES.map((t) => (
                     <button
                       key={t.id}
                       type="button"
                       onClick={() => setTemplate(t.id)}
-                      className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                      className={`rounded-[8px] px-2.5 py-1 text-xs font-medium transition ${
                         template === t.id
                           ? "bg-foreground text-background"
                           : "text-muted hover:text-foreground"
@@ -146,7 +146,7 @@ export default function PrintResumePage({ params }: { params: Promise<{ id: stri
                 <button
                   type="button"
                   onClick={handlePrint}
-                  className="focus-ring inline-flex items-center gap-1.5 rounded-xl bg-foreground px-3.5 py-2 text-xs font-semibold text-background transition hover:opacity-90"
+                  className="focus-ring inline-flex items-center gap-1.5 rounded-[12px] bg-foreground px-3.5 py-2 text-xs font-semibold text-background transition hover:opacity-90"
                 >
                   <Printer className="h-3.5 w-3.5" /> Print / Save PDF
                 </button>
@@ -163,7 +163,7 @@ export default function PrintResumePage({ params }: { params: Promise<{ id: stri
                 value={template}
                 onChange={(e) => setTemplate(e.target.value as ResumeTemplate)}
                 aria-label="Resume layout"
-                className="rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-medium"
+                className="rounded-[8px] border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-medium"
               >
                 {RESUME_TEMPLATES.map((t) => (
                   <option key={t.id} value={t.id}>
@@ -174,14 +174,14 @@ export default function PrintResumePage({ params }: { params: Promise<{ id: stri
               <button
                 type="button"
                 onClick={() => setEditMode(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 font-medium text-neutral-800 hover:bg-neutral-50"
+                className="inline-flex items-center gap-1.5 rounded-[8px] border border-neutral-300 bg-white px-3 py-1.5 font-medium text-neutral-800 hover:bg-neutral-50"
               >
                 <Pencil className="h-3.5 w-3.5" /> Edit / Add
               </button>
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-neutral-800 px-3 py-1.5 font-medium text-white hover:bg-neutral-900"
+                className="inline-flex items-center gap-1.5 rounded-[8px] bg-neutral-800 px-3 py-1.5 font-medium text-white hover:bg-neutral-900"
               >
                 <Download className="h-4 w-4" /> Save as PDF
               </button>

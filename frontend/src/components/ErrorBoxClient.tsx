@@ -30,7 +30,7 @@ export function ErrorBoxClient({
   return (
     <div
       role="alert"
-      className="fade-up flex items-start gap-3 rounded-xl border border-danger/25 bg-danger-soft/60 px-4 py-3 text-sm text-foreground"
+      className="fade-up flex items-start gap-3 rounded-[12px] border border-danger/25 bg-danger-soft/60 px-4 py-3 text-sm text-foreground"
     >
       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
       <div className="min-w-0 flex-1">
@@ -40,7 +40,7 @@ export function ErrorBoxClient({
             <summary className="cursor-pointer text-xs font-semibold text-muted underline underline-offset-2 hover:text-foreground">
               Technical traceback (Admin)
             </summary>
-            <pre className="mt-2 max-h-56 select-all overflow-auto rounded-lg border border-border bg-surface p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap">
+            <pre className="mt-2 max-h-56 select-all overflow-auto rounded-[8px] border border-border bg-surface p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap">
               {adminDebug}
             </pre>
           </details>
@@ -55,7 +55,7 @@ export function ErrorBoxClient({
         }}
         aria-label="Dismiss error"
         title="Dismiss"
-        className="focus-ring -mt-0.5 -mr-1 shrink-0 rounded-lg p-1 text-muted transition hover:bg-surface hover:text-foreground"
+        className="focus-ring -mt-0.5 -mr-1 shrink-0 rounded-[8px] p-1 text-muted transition hover:bg-surface hover:text-foreground"
       >
         <X className="h-4 w-4" />
       </button>

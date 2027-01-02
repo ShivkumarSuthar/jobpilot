@@ -1,0 +1,112 @@
+<!doctype html><html><body>
+<!-- Workday as it really behaves (markup and behaviour as published by open-source Workday tools that ran on live
+     sites, 2026): every question is a div "formField-..."; the list of a "Select One" button is drawn at the end of the
+     page only while it is open, and has "Select One" as an option; search boxes have no role, open on a click with
+     categories only and search when Enter is pressed; what is chosen becomes a "pill" and the box is empty again;
+     the bot trap ("beecatcher") must stay empty; questionnaire labels sit in a legend far above the button. -->
+<div data-automation-id="applyFlowPage"><div id="page"></div></div>
+<script>
+  const page = document.getElementById("page");
+  const add = (html) => { const d = document.createElement("div"); d.innerHTML = html; const el = d.firstElementChild; page.append(el); return el; };
+  let popup = null;
+  const close = () => { popup?.remove(); popup = null; };
+  const list = (rows, onPick, promptRows) => {
+    close();
+    popup = document.createElement("div");
+    popup.setAttribute("data-automation-widget", "wd-popup");
+    popup.innerHTML = `<div role="listbox" id="open-list" ${promptRows ? 'data-automation-id="activeListContainer"' : ""}>${rows.map((r) => promptRows
+      ? `<div role="option" aria-label="${r} not checked"><div><input type="radio" name="pick"></div><div data-automation-id="promptOption" data-automation-label="${r}">${r}</div></div>`
+      : `<div role="option"><div>${r}</div></div>`).join("")}</div>`;
+    popup.addEventListener("click", (e) => {
+      const o = promptRows ? e.target.closest('[data-automation-id="promptOption"]') : e.target.closest("[role=option]");
+      if (o) onPick(o.textContent.trim());
+    });
+    document.body.append(popup);
+    if (rows.length <= 12) return;
+    // a long list: only the rows in view exist, others are drawn on scroll
+    const box = popup.firstElementChild, every = [...box.children];
+    let top = 0;
+    const draw = () => box.replaceChildren(...every.slice(Math.floor(top / 20), Math.floor(top / 20) + 10));
+    Object.defineProperty(box, "clientHeight", { value: 200 });
+    Object.defineProperty(box, "scrollHeight", { value: every.length * 20 });
+    Object.defineProperty(box, "scrollTop", { get: () => top, set: (v) => { top = Math.max(0, Math.min(v, every.length * 20 - 200)); draw(); } });
+    draw();
+  };
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+
+  const text = (id, label, expect, extra = "") => add(`<div data-automation-id="formField-${id.split("--")[1]}"><label for="${id}"><span>${label}</span></label><div><div><input type="text" id="${id}" name="${id.split("--")[1]}" aria-required="true" ${extra} data-expect="${expect}"></div></div></div>`);
+  // where: "label" = My Information page, "legend" = the questionnaire
+  const dropdown = (id, label, options, expect, where = "label") => {
+    const btn = `<div><div><div><div><button type="button" aria-haspopup="listbox" aria-expanded="false" id="${id}" data-name="${label}" aria-label="${where === "label" ? label : ""} Select One Required" data-expect="${expect}">Select One</button><input type="text" hidden tabindex="-1"></div></div></div></div>`;
+    const f = add(where === "label"
+      ? `<div data-automation-id="formField-${id}"><label for="${id}"><span>${label}<abbr title="required">*</abbr></span></label>${btn}</div>`
+      : `<div data-automation-id="formField-${id}"><fieldset><legend><div id="rich-${id}"><div data-automation-id="richText"><p><b>${label}</b><abbr title="required">*</abbr></p></div></div></legend>${btn}</fieldset></div>`);
+    const b = f.querySelector("button");
+    b.addEventListener("click", () => {
+      if (popup) return close();
+      b.setAttribute("aria-controls", "open-list");
+      list(["Select One", ...options], (t) => { b.textContent = t; b.setAttribute("aria-label", `${label} ${t} Required`); b.removeAttribute("aria-controls"); close(); });
+    });
+  };
+  const prompt = (id, label, first, all, expect, { chosen = [], many = false } = {}) => {
+    const f = add(`<div data-automation-id="formField-${id.split("--")[1]}"><label for="${id}"><span>${label}</span></label><div><div data-automation-id="multiSelectContainer" id="${id}-box"><div data-automation-id="multiselectInputContainer"><ul role="listbox" data-automation-id="selectedItemList" data-name="${label}" data-expect="${expect}"></ul><div><input type="text" id="${id}" data-automation-id="searchBox" placeholder="Search" enterkeyhint="search"></div></div></div></div></div>`);
+    const ul = f.querySelector("ul"), input = f.querySelector("input");
+    const pill = (t) => { ul.insertAdjacentHTML("beforeend", `<li role="presentation"><div data-automation-id="selectedItem" title="${t}">${t}</div></li> `); };
+    chosen.forEach(pill);
+    const pick = (t) => { if (t === "No Items.") return; if (!many) ul.innerHTML = ""; pill(t); input.value = ""; if (!many) close(); };
+    input.addEventListener("click", () => list(first, () => {}, true));
+    input.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter") return;
+      const q = input.value.toLowerCase();
+      setTimeout(() => { const hits = all.filter((x) => x.toLowerCase().includes(q)); list(hits.length ? hits : ["No Items."], pick, true); }, 60);
+    });
+  };
+  const radio = (name, label, options, expect) => {
+    add(`<div data-automation-id="formField-${name}"><fieldset data-name="${label}" data-expect="${expect}"><legend><div><span>${label}</span><abbr title="required">*</abbr></div></legend><div>${options.map((o, i) => `<div><div><input type="radio" id="${name}-${i}" name="${name}" value="${i}"></div><label for="${name}-${i}">${o}</label></div>`).join("")}</div></fieldset></div>`);
+  };
+
+  // My Information
+  prompt("source--source", "How Did You Hear About Us?*", ["Job Board", "Social Media"], ["LinkedIn", "Naukri"], "");
+  radio("candidateIsPreviousWorker", "Have you previously worked for Acme Corp as an employee or contractor?", ["Yes", "No"], "");
+  dropdown("country--country", "Country", ["Albania", "Algeria", "Argentina", "Austria", "Belgium", "Brazil", "British Indian Ocean Territory", "Canada", "Chile", "China", "Denmark", "Egypt", "Finland", "France", "Germany", "Hungary", "India", "Indonesia", "Italy", "Japan", "Kenya", "United States of America"], "India");
+  text("name--legalName--firstName", "Given Name(s)*", "Asha");
+  text("name--legalName--middleName", "Middle Name", "");
+  text("name--legalName--lastName", "Family Name*", "Verma");
+  text("name--legalNameLocal--firstNameLocal", "Local Given Name(s)", "");
+  text("address--addressLine1", "Address Line 1*", "Flat 12, MG Road");
+  text("address--addressLine2", "Address Line 2", "");
+  text("address--city", "City*", "Pune");
+  dropdown("address--countryRegion", "State", ["Karnataka", "Maharashtra"], "Maharashtra");
+  text("address--postalCode", "Postal Code*", "411038");
+  text("emailAddress--emailAddress", "Email Address*", "asha@example.com");
+  dropdown("phoneNumber--phoneType", "Phone Device Type", ["Fax", "Landline", "Mobile"], "Mobile");
+  prompt("phoneNumber--countryPhoneCode", "Country Phone Code*", ["India (+91)"], ["India (+91)"], "India (+91)", { chosen: ["India (+91)"] });
+  text("phoneNumber--phoneNumber", "Phone Number*", "9876543210");
+  text("phoneNumber--extension", "Phone Extension", "");
+  add(`<div><label for="bee">Enter website. This input is for robots only, do not enter if you're human.</label><input type="text" id="bee" name="website" data-automation-id="beecatcher" data-expect=""></div>`);
+
+  // My Experience
+  prompt("skills--skills", "Type to Add Skills", ["No Items."], ["React", "React Native", "TypeScript", "Node.js", "Java"], "React TypeScript Node.js", { many: true });
+  text("socialNetworkAccounts--linkedInAccount", "LinkedIn", "https://linkedin.com/in/asha");
+
+  // Application Questions
+  dropdown("q1", "Are you legally authorized to work in India?", ["Yes", "No"], "Yes", "legend");
+  dropdown("q2", "Will you now or in the future require sponsorship for an employment visa?", ["Yes", "No"], "No", "legend");
+  dropdown("q3", "Are you willing to relocate?", ["Yes", "No"], "Yes", "legend");
+  dropdown("q4", "What is your notice period?", ["Immediate", "15 days", "30 days", "60 days", "90 days+ (3+ Months)"], "30 days", "legend");
+  dropdown("q5", "How many years of total experience do you have?", ["0-2 years", "3-5 years", "6-9 years", "10+ years"], "3-5 years", "legend");
+  dropdown("q6", "Do you have any relatives working at Acme Corp?", ["Yes", "No"], "", "legend");
+  dropdown("q7", "What is your highest level of education?", ["High School", "Bachelor's Degree", "Master's Degree"], "Bachelor's Degree", "legend");
+  dropdown("q8", "Are you legally authorized to work in the United States?", ["Yes", "No"], "", "legend");
+  dropdown("q9", "Please select your gender", ["Female", "Male", "I do not wish to answer"], "", "legend");
+  const dateQ = (id, label, expect) => {
+    const f = add(`<div data-automation-id="formField-${id}"><fieldset><legend>${label}</legend><div data-automation-id="dateInputWrapper">${["Month", "Day", "Year"].map((p, i) => `<input type="text" role="spinbutton" aria-label="${p}" id="${id}-dateSection${p}-input" data-automation-id="dateSection${p}-input" data-name="${label} ${p}" data-expect="${expect[i]}">`).join("")}</div></fieldset></div>`);
+    const boxes = [...f.querySelectorAll("input")];
+    // left before the date is whole, Workday empties it
+    boxes.forEach((b) => b.addEventListener("blur", () => setTimeout(() => { if (!boxes.includes(document.activeElement) && boxes.some((x) => !x.value)) boxes.forEach((x) => (x.value = "")); }, 0)));
+  };
+  dateQ("q11", "What is your earliest start date?*", ["{join:mm}", "{join:dd}", "{join:yyyy}"]);
+  dateQ("q12", "Date of birth", ["", "", ""]);
+  add(`<div data-automation-id="formField-q10"><div id="rich-q10"><div data-automation-id="richText"><p>What is your expected annual CTC in INR?</p></div></div><div><div><div><textarea id="q10" aria-labelledby="rich-q10" data-expect="1600000"></textarea></div></div></div></div>`);
+</script>
+</body></html>

@@ -1,50 +1,46 @@
 "use client";
 
+import { createPortal } from "react-dom";
 import { Portal } from "./Portal";
 import {
   ArrowDown,
-  ArrowLeft,
   ArrowRight,
   ArrowUp,
   Check,
   ChevronDown,
-  ClipboardList,
   Download,
   Eraser,
   ExternalLink,
   FileText,
   Eye,
   FolderGit2,
-  Gauge,
-  Layers,
   Loader2,
   Lock,
   Pencil,
   Plus,
-  RefreshCw,
   RotateCcw,
   Save,
   Sparkles,
   Trash2,
   X,
-  ZoomIn,
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { RESUME_TEMPLATES, ScaledA4Preview } from "@/components/ResumeDocument";
 import { LiveProgress } from "@/components/LiveProgress";
 import { swalConfirm, useToast } from "@/components/Toast";
-import { Button, buttonClass, Card, ErrorBox, Skeleton } from "@/components/ui";
+import { Button, buttonClass, ErrorBox, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
-import { MY_DESIGN, myDesignDesc, useResumeFileKind } from "@/lib/myDesign";
+import { MY_DESIGN, useResumeFileKind } from "@/lib/myDesign";
 import { confirmCoinAction } from "@/lib/coinConfirm";
+import { useLeaveGuard } from "@/lib/useLeaveGuard";
 import { saveResumePreview } from "@/lib/resumePreview";
 import type { ResumeTemplateId, TailoredResume } from "@/lib/types";
 
-type SectionKey = "contact" | "summary" | "skills" | "experience" | "projects" | "education" | "extra";
+export type BuilderSection = "contact" | "summary" | "skills" | "experience" | "projects" | "education" | "extra";
 
 const BUILDER_STEPS: {
-  id: SectionKey;
+  id: BuilderSection;
   label: string;
   heading: string;
   subtitle: string;
@@ -53,50 +49,50 @@ const BUILDER_STEPS: {
     {
       id: "contact",
       label: "Header",
-      heading: "Let’s start with your header",
-      subtitle: "Include your full name, target role, and multiple ways for employers to reach you.",
+      heading: "Your name and contact",
+      subtitle: "This is the top of your resume.",
       done: (r) => Boolean(r.name.trim() && r.contact.email.trim()),
     },
     {
       id: "summary",
       label: "Summary",
-      heading: "Write a crisp professional summary",
-      subtitle: "2–3 lines covering your years of experience, core stack, and biggest measurable win.",
+      heading: "A short summary",
+      subtitle: "2 or 3 lines: your years, main skills and best result.",
       done: (r) => Boolean(r.summary.trim()),
     },
     {
       id: "skills",
       label: "Skills",
-      heading: "Highlight your technical skills",
-      subtitle: "Group your skills by category (Frontend, Backend, Cloud) so recruiters and ATS scan them fast.",
+      heading: "Your skills",
+      subtitle: "In groups, so they are quick to read.",
       done: (r) => r.skills.some((g) => g.items.some((s) => s.trim())),
     },
     {
       id: "experience",
       label: "Experience",
-      heading: "Add your work experience",
-      subtitle: "Start with your most recent role. Click the sparkle icon on any bullet to strengthen it with AI.",
+      heading: "Where you worked",
+      subtitle: "Your latest job first.",
       done: (r) => r.experience.some((e) => Boolean(e.title.trim() || e.company.trim())),
     },
     {
       id: "projects",
       label: "Projects",
-      heading: "Showcase key projects",
-      subtitle: "Optional — add live links, tech stack, and user or performance outcomes.",
+      heading: "Projects",
+      subtitle: "You can leave this empty if your jobs say enough.",
       done: (r) => r.projects.some((p) => Boolean(p.name.trim())),
     },
     {
       id: "education",
       label: "Education",
-      heading: "Add your education",
-      subtitle: "Include your degree, college or university, graduation year, and optional honors.",
+      heading: "Education",
+      subtitle: "Your latest degree first.",
       done: (r) => r.education.some((e) => Boolean(e.degree.trim() || e.school.trim())),
     },
     {
       id: "extra",
       label: "Finish",
-      heading: "Certifications, template & download",
-      subtitle: "Add optional extras, choose your layout, review ATS checks, and save or export PDF.",
+      heading: "Last check",
+      subtitle: "What is still missing, and anything else you want on it.",
       done: (r) => Boolean(r.name.trim() && r.experience.some((e) => e.title.trim() || e.company.trim())),
     },
   ];
@@ -123,7 +119,7 @@ const PUBLIC_DRAFT_KEY = "applyalter:public_resume_draft";
 const RESTORE_NEXT = encodeURIComponent("/score?tab=builder&restore=1");
 
 const INPUT =
-  "focus-ring w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted";
+  "focus-ring w-full rounded-[12px] border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted";
 const WEAK_START = /^(responsible for|worked on|helped|involved in|assisted|tasked with|duties included)\b/i;
 const HAS_NUMBER = /\d+\s?%|\d+\s?[xX]\b|₹\s?\d|\$\s?\d|(?<![\w.])(?!(?:19|20)\d\d\b)\d+[kKmMlL+]?\b(?!\.\d)/;
 
@@ -227,22 +223,26 @@ function computeAtsHealth(r: TailoredResume) {
   ].filter(Boolean).length;
 
   const items = [
-    { id: "email", ok: /[\w.+-]+@[\w-]+\.[\w.]+/.test(r.contact.email), label: "Email address" },
-    { id: "phone", ok: /\d{10}/.test(r.contact.phone.replace(/\D/g, "")), label: "10+ digit phone" },
-    { id: "linkedin", ok: linksLow.includes("linkedin.com/in/"), label: "LinkedIn link" },
+    { id: "email", to: "contact" as BuilderSection, fix: "Add your email", ok: /[\w.+-]+@[\w-]+\.[\w.]+/.test(r.contact.email), label: "email" },
+    { id: "phone", to: "contact" as BuilderSection, fix: "Add a phone number with 10 digits", ok: /\d{10}/.test(r.contact.phone.replace(/\D/g, "")), label: "phone" },
+    { id: "linkedin", to: "contact" as BuilderSection, fix: "Add your LinkedIn link", ok: linksLow.includes("linkedin.com/in/"), label: "LinkedIn link" },
     {
       id: "portfolio",
+      to: "contact" as BuilderSection,
+      fix: "Add a GitHub or portfolio link",
       ok: ["github.com/", "gitlab.com/", "portfolio", "behance.net", "dribbble.com"].some((s) => linksLow.includes(s)),
-      label: "GitHub / portfolio link",
+      label: "portfolio link",
     },
-    { id: "sections", ok: sectionsPresent >= 3, label: "3+ core sections" },
+    { id: "sections", to: "experience" as BuilderSection, fix: "Fill in skills, experience and education", ok: sectionsPresent >= 3, label: "main sections" },
     {
       id: "numbers",
+      to: "experience" as BuilderSection,
+      fix: "Put a number in more of your points",
       ok: allBullets.length > 0 && withNumbers / allBullets.length >= 0.4,
-      label: `${allBullets.length ? Math.round((100 * withNumbers) / allBullets.length) : 0}% bullets have numbers`,
+      label: "results with numbers",
     },
-    { id: "verbs", ok: weakCount <= 1, label: "Strong action verbs" },
-    { id: "length", ok: words >= 200 && words <= 1400, label: `${words} words (~${estPages} pg)` },
+    { id: "verbs", to: "experience" as BuilderSection, fix: "Start your points with a strong word", ok: weakCount <= 1, label: "strong first words" },
+    { id: "length", to: "experience" as BuilderSection, fix: words < 200 ? "Write a little more" : "Make it shorter", ok: words >= 200 && words <= 1400, label: "length" },
   ];
   return {
     items,
@@ -288,12 +288,17 @@ export function ResumeBuilder({
   mode = "app",
   refreshKey = 0,
   onSaved,
-  onOpenScore,
+  actions = null,
+  goTo = null,
 }: {
   mode?: "app" | "public";
+  /** The uploaded file (or a line in it) changed: read the resume again, unless there are unsaved changes here. */
   refreshKey?: number;
   onSaved?: () => void;
-  onOpenScore?: () => void;
+  /** Where Save, Fill in for me and Download stand: the page's own title line. */
+  actions?: HTMLElement | null;
+  /** Open at this part ("Fix" on Market score); a new object each time, so the same part opens again. */
+  goTo?: { section: BuilderSection } | null;
 }) {
   const isPublic = mode === "public";
   const [resume, setResume] = useState<TailoredResume | null>(null);
@@ -321,7 +326,6 @@ export function ResumeBuilder({
   const [savedSnapshot, setSavedSnapshot] = useState<{ resume: TailoredResume; template: ResumeTemplateId } | null>(null);
   const [hasUploaded, setHasUploaded] = useState(false);
   const [fromImport, setFromImport] = useState(false);
-  const [restoredFromGuest, setRestoredFromGuest] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -332,9 +336,8 @@ export function ResumeBuilder({
   const [aiSummaryBusy, setAiSummaryBusy] = useState(false);
   const [aiBulletKey, setAiBulletKey] = useState<string | null>(null);
   const [bulletMetricHint, setBulletMetricHint] = useState<Record<string, string>>({});
-  const [showHealthDetails, setShowHealthDetails] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [openSection, setOpenSection] = useState<SectionKey>("contact");
+  const [openSection, setOpenSection] = useState<BuilderSection>(goTo?.section ?? "contact");
   const [mobilePane, setMobilePane] = useState<"edit" | "preview">("edit");
   const [zoomOpen, setZoomOpen] = useState(false);
   const [importMenuOpen, setImportMenuOpen] = useState(false);
@@ -343,6 +346,16 @@ export function ResumeBuilder({
   const toast = useToast();
   const toastRef = useRef(toast);
   toastRef.current = toast;
+
+  useEffect(() => {
+    if (!goTo) return;
+    setOpenSection(goTo.section);
+    setMobilePane("edit");
+  }, [goTo]);
+
+  useLeaveGuard(dirty && !isPublic, "your resume", (p) => p === "/score", () => setDirty(false));
+  const dirtyRef = useRef(false);
+  dirtyRef.current = dirty;
 
   useEffect(() => {
     if (!importMenuOpen) return;
@@ -366,8 +379,9 @@ export function ResumeBuilder({
       return;
     }
 
+    // What was typed here and not saved yet is never thrown away by a change elsewhere.
+    if (dirtyRef.current) return;
     let active = true;
-    setLoading(true);
     const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
     const wantsRestore = params?.get("restore") === "1";
 
@@ -381,13 +395,12 @@ export function ResumeBuilder({
           setResume(guest.resume);
           setTemplate(guest.template);
           setDirty(true);
-          setRestoredFromGuest(true);
           try {
             localStorage.removeItem(PUBLIC_DRAFT_KEY);
           } catch {
             /* ignore */
           }
-          toastRef.current("Your resume draft was restored. Press Save Resume to sync & download PDF.");
+          toastRef.current("Your draft is back. Press Save to keep it.");
         } else {
           setResume(res.resume);
           setTemplate(res.template);
@@ -449,12 +462,11 @@ export function ResumeBuilder({
       setSavedSnapshot({ resume: res.resume, template: res.template });
       setDirty(false);
       setFromImport(false);
-      setRestoredFromGuest(false);
       setHasUploaded(true);
       toast(
         res.personalized
-          ? `Resume saved and job search updated (${res.personalized.keywords.join(", ")})`
-          : "Resume saved & synced with Resume Score",
+          ? `Resume saved. We now look for: ${res.personalized.keywords.join(", ")}`
+          : "Resume saved",
       );
       onSaved?.();
     } catch (e) {
@@ -487,7 +499,6 @@ export function ResumeBuilder({
     setTemplate(savedSnapshot.template);
     setDirty(false);
     setFromImport(false);
-    setRestoredFromGuest(false);
     setError(null);
     toast("Changes discarded");
   }
@@ -531,7 +542,7 @@ export function ResumeBuilder({
       setResume(res.resume);
       setDirty(true);
       setFromImport(true);
-      toast(useAi ? "Smart AI import complete — review and press Save." : "Imported your uploaded resume. Review and press Save.");
+      toast(useAi ? "Read from your file. Check it, then press Save." : "Read from your file. Check it, then press Save.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not import uploaded resume");
     } finally {
@@ -548,7 +559,7 @@ export function ResumeBuilder({
       const res = await api.fillBuilderFromProfile(resume);
       setResume(res.resume);
       setDirty(true);
-      toast("Filled empty contact/education fields from your Apply profile.");
+      toast("Empty boxes filled in from your Apply profile.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load Apply profile");
     } finally {
@@ -616,11 +627,11 @@ export function ResumeBuilder({
 
   if (loading) {
     return (
-      <div className="space-y-4">
-        <Skeleton className="h-24 !rounded-2xl" />
-        <div className="grid gap-6 lg:grid-cols-12">
-          <Skeleton className="h-[520px] !rounded-2xl lg:col-span-6" />
-          <Skeleton className="h-[520px] !rounded-2xl lg:col-span-6" />
+      <div className="@container" aria-busy="true" aria-label="Loading your resume">
+        <div className="grid gap-5 @5xl:grid-cols-[170px_minmax(0,1fr)_minmax(0,0.95fr)]">
+          <Skeleton className="hidden h-[300px] !rounded-[16px] @5xl:block" />
+          <Skeleton className="h-[460px] !rounded-[20px]" />
+          <Skeleton className="hidden h-[640px] !rounded-[20px] @5xl:block" />
         </div>
       </div>
     );
@@ -636,39 +647,54 @@ export function ResumeBuilder({
   }
 
   return (
-    // @container: the three-pane layout (steps | form | A4 preview) depends on the room the builder really has,
+    // user, 2027-01-02, dist/redesign/layout-resume-builder.png: parts | form | the resume itself, big enough to read.
+    // @container: the three-pane layout depends on the room the builder really has,
     // not the screen: next to the app sidebar a 1024-1340px screen left the form ~200-380px wide.
     <div className="@container space-y-5">
       <ErrorBox message={error} />
-
-      {restoredFromGuest && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-accent/30 bg-accent-soft/50 px-4 py-3 text-sm">
-          <p>
-            <b>Draft restored!</b> Press <b>Save Resume</b> to save it to your account, download your PDF, and check your
-            Market Score.
-          </p>
-        </div>
-      )}
-
-      {!isPublic && fromImport && !restoredFromGuest && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-accent/30 bg-accent-soft/50 px-4 py-3 text-sm">
-          <p>
-            <b>Pre-filled from your uploaded resume.</b> Review the sections below and press <b>Save Resume</b> to lock in
-            this formatted version.
-          </p>
-        </div>
-      )}
 
       {(() => {
         const stepIdx = Math.max(0, BUILDER_STEPS.findIndex((s) => s.id === openSection));
         const activeStep = BUILDER_STEPS[stepIdx] ?? BUILDER_STEPS[0];
         const previewHasContent = hasResumeContent(resume);
+        const unsaved = dirty || fromImport;
         const previewResume = previewHasContent ? resume : SAMPLE_PUBLIC_RESUME;
 
         return (
           <>
+            {!isPublic && actions && createPortal(
+              <>
+                <span className="text-[13px] text-muted max-sm:basis-full" role="status">
+                  {dirty ? "Not saved yet" : fromImport ? "Read from your file" : <span className="inline-flex items-center gap-1"><Check className="h-3.5 w-3.5" aria-hidden="true" /> Saved</span>}
+                </span>
+                {dirty && (
+                  <button type="button" onClick={discard} disabled={saving} className="focus-ring min-h-[34px] rounded-[12px] px-2 text-[13px] text-muted hover:text-foreground hover:underline">
+                    Undo changes
+                  </button>
+                )}
+                <DropMenu label="Fill in for me" busy={fillingProfile || importing || aiImporting}>
+                  {(close) => (
+                    <>
+                      <MenuRow title="From my Apply profile" text="Only the boxes that are still empty" onClick={() => (close(), fillFromProfile())} />
+                      {hasUploaded && (
+                        <>
+                          <MenuRow title="From my uploaded file" text="Reads the file again" onClick={() => (close(), importFromUploaded(false))} />
+                          <MenuRow title="From my file, read by AI" text="For files with columns or tables" onClick={() => (close(), importFromUploaded(true))} />
+                        </>
+                      )}
+                    </>
+                  )}
+                </DropMenu>
+                {unsaved && <Button variant="primary" loading={saving} onClick={save}>Save</Button>}
+                <Button variant={unsaved ? "secondary" : "primary"} loading={downloading} onClick={downloadPdf} aria-label="Download PDF">
+                  <span className="max-sm:hidden">Download</span> PDF
+                </Button>
+              </>,
+              actions,
+            )}
+
             {/* Top toolbar: mobile uses a clean 1-line bar (Save status + PDF + Tools menu); desktop shows full inline controls */}
-            <div className="rounded-xl border border-border bg-surface px-3 py-2.5 sm:rounded-2xl sm:px-4 sm:py-3">
+            {isPublic && <div className="rounded-[12px] border border-border bg-surface px-3 py-2.5 sm:rounded-[16px] sm:px-4 sm:py-3">
               {/* Mobile single-row bar (< sm): guaranteed no wrapping even at 320px */}
               <div className="flex items-center justify-between gap-2 sm:hidden">
                 <div className="flex min-w-0 items-center gap-2">
@@ -676,31 +702,7 @@ export function ResumeBuilder({
                     <Button variant="primary" size="sm" onClick={save} className="!h-9 !px-3 !text-xs">
                       <Save className="h-3.5 w-3.5" /> Save &amp; Export
                     </Button>
-                  ) : dirty ? (
-                    <Button variant="primary" size="sm" loading={saving} onClick={save} className="!h-9 !px-3 !text-xs">
-                      {!saving && <Save className="h-3.5 w-3.5" />} Save
-                    </Button>
-                  ) : (
-                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted">
-                      <Check className="h-3.5 w-3.5 text-success" />
-                      <span>Saved</span>
-                      {health && (
-                        <>
-                          <span aria-hidden className="text-border">·</span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setOpenSection("extra");
-                              setMobilePane("edit");
-                            }}
-                            className="font-medium text-body underline-offset-2 hover:underline"
-                          >
-                            ATS {health.passed}/{health.total}
-                          </button>
-                        </>
-                      )}
-                    </span>
-                  )}
+                  ) : null}
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1.5">
@@ -742,7 +744,7 @@ export function ResumeBuilder({
                                 setImportMenuOpen(false);
                                 requireAccount("Sign up free or log in to unlock AI-powered resume review & market score.");
                               }}
-                              className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-surface-2"
+                              className="flex w-full items-center justify-between gap-2 rounded-[8px] px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-surface-2"
                             >
                               <span className="flex items-center gap-2">
                                 <Sparkles className="h-3.5 w-3.5 text-muted" /> AI Review
@@ -758,7 +760,7 @@ export function ResumeBuilder({
                                 setImportMenuOpen(false);
                                 toast("Cleared — start typing your own resume");
                               }}
-                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-surface-2"
+                              className="flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-surface-2"
                             >
                               <Eraser className="h-3.5 w-3.5 text-muted" /> Start blank
                             </button>
@@ -769,7 +771,7 @@ export function ResumeBuilder({
                                 setImportMenuOpen(false);
                                 toast("Sample resume loaded");
                               }}
-                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-surface-2"
+                              className="flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-surface-2"
                             >
                               <Sparkles className="h-3.5 w-3.5 text-muted" /> Load sample
                             </button>
@@ -780,78 +782,13 @@ export function ResumeBuilder({
                                   setImportMenuOpen(false);
                                   discard();
                                 }}
-                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-danger hover:bg-danger-soft/50"
+                                className="flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-xs font-medium text-danger hover:bg-danger-soft/50"
                               >
                                 <RotateCcw className="h-3.5 w-3.5" /> Discard changes
                               </button>
                             )}
                           </>
-                        ) : (
-                          <>
-                            {onOpenScore && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setImportMenuOpen(false);
-                                  onOpenScore();
-                                }}
-                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-surface-2"
-                              >
-                                <Gauge className="h-3.5 w-3.5 text-muted" /> Check Resume Score
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              disabled={fillingProfile}
-                              onClick={() => {
-                                setImportMenuOpen(false);
-                                fillFromProfile();
-                              }}
-                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-surface-2 disabled:opacity-50"
-                            >
-                              <ClipboardList className="h-3.5 w-3.5 text-muted" /> Fill from profile
-                            </button>
-                            {hasUploaded && (
-                              <>
-                                <button
-                                  type="button"
-                                  disabled={importing}
-                                  onClick={() => {
-                                    setImportMenuOpen(false);
-                                    importFromUploaded(false);
-                                  }}
-                                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-surface-2 disabled:opacity-50"
-                                >
-                                  <RefreshCw className="h-3.5 w-3.5 text-muted" /> Re-import uploaded resume
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={aiImporting}
-                                  onClick={() => {
-                                    setImportMenuOpen(false);
-                                    importFromUploaded(true);
-                                  }}
-                                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-surface-2 disabled:opacity-50"
-                                >
-                                  <Sparkles className="h-3.5 w-3.5 text-muted" /> AI Import
-                                </button>
-                              </>
-                            )}
-                            {dirty && (
-                              <button
-                                type="button"
-                                disabled={saving}
-                                onClick={() => {
-                                  setImportMenuOpen(false);
-                                  discard();
-                                }}
-                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-danger hover:bg-danger-soft/50 disabled:opacity-50"
-                              >
-                                <RotateCcw className="h-3.5 w-3.5" /> Discard changes
-                              </button>
-                            )}
-                          </>
-                        )}
+                        ) : null}
                       </div>
                     )}
                   </div>
@@ -886,29 +823,7 @@ export function ResumeBuilder({
                         <Sparkles className="h-3.5 w-3.5" /> Load sample
                       </Button>
                     </>
-                  ) : (
-                    <>
-                      <Button variant="ghost" size="sm" loading={fillingProfile} onClick={fillFromProfile}>
-                        {!fillingProfile && <ClipboardList className="h-3.5 w-3.5" />} Fill from profile
-                      </Button>
-                      {hasUploaded && (
-                        <>
-                          <Button variant="ghost" size="sm" loading={importing} onClick={() => importFromUploaded(false)}>
-                            {!importing && <RefreshCw className="h-3.5 w-3.5" />} Re-import
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            loading={aiImporting}
-                            title="Use AI to parse messy multi-column PDFs cleanly (1 spark)"
-                            onClick={() => importFromUploaded(true)}
-                          >
-                            {!aiImporting && <Sparkles className="h-3.5 w-3.5" />} AI Import (1c)
-                          </Button>
-                        </>
-                      )}
-                    </>
-                  )}
+                  ) : null}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -916,7 +831,7 @@ export function ResumeBuilder({
                     <button
                       type="button"
                       onClick={() => setOpenSection("extra")}
-                      className="focus-ring inline-flex items-center gap-2 rounded-xl border border-border bg-surface-2/60 px-3 py-1.5 text-xs font-medium text-foreground transition hover:bg-surface-2"
+                      className="focus-ring inline-flex items-center gap-2 rounded-[12px] border border-border bg-surface-2/60 px-3 py-1.5 text-xs font-medium text-foreground transition hover:bg-surface-2"
                       title="View ATS readiness checklist"
                     >
                       <span>
@@ -946,30 +861,10 @@ export function ResumeBuilder({
                         <Save className="h-3.5 w-3.5" /> Save &amp; Export
                       </Button>
                     </>
-                  ) : (
-                    <>
-                      {onOpenScore && (
-                        <Button variant="secondary" size="sm" onClick={onOpenScore}>
-                          <Gauge className="h-3.5 w-3.5" /> Check Score
-                        </Button>
-                      )}
-                      <Button variant="secondary" size="sm" loading={downloading} onClick={downloadPdf}>
-                        {!downloading && <Download className="h-3.5 w-3.5" />} Download PDF
-                      </Button>
-                      {dirty && (
-                        <Button variant="ghost" size="sm" onClick={discard} disabled={saving}>
-                          <RotateCcw className="h-3.5 w-3.5" /> Discard
-                        </Button>
-                      )}
-                      <Button variant={dirty ? "primary" : "soft"} size="sm" loading={saving} onClick={save}>
-                        {!saving && (dirty ? <Save className="h-3.5 w-3.5" /> : <Check className="h-3.5 w-3.5 text-success" />)}
-                        <span>{dirty ? "Save Resume" : "Saved"}</span>
-                      </Button>
-                    </>
-                  )}
+                  ) : null}
                 </div>
               </div>
-            </div>
+            </div>}
 
             <LiveProgress
               active={aiImporting || importing || fillingProfile}
@@ -984,7 +879,7 @@ export function ResumeBuilder({
             />
 
             {/* Mobile multi-step wizard stepper + Preview toggle */}
-            <div className="rounded-xl border border-border bg-surface p-3 @5xl:hidden">
+            <div className="rounded-[12px] border border-border bg-surface p-3 @5xl:hidden">
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <p className="text-[11px] font-medium text-muted">
@@ -1052,82 +947,50 @@ export function ResumeBuilder({
             </div>
 
             {/* 3-Column Guided Wizard: Stepper Rail (Left) + Active Step Form (Center) + Scaled A4 Preview (Right) */}
-            <div className="grid items-start gap-4 @5xl:grid-cols-[172px_minmax(0,1fr)_300px] @6xl:gap-5 @6xl:grid-cols-[188px_minmax(0,1fr)_350px] @7xl:grid-cols-[205px_minmax(0,1fr)_390px]">
-              {/* Left Stepper Rail */}
-              <aside className="hidden rounded-2xl border border-border bg-surface p-4 @5xl:sticky @5xl:top-6 @5xl:flex @5xl:flex-col">
-                <p className="mb-3 text-[11px] font-semibold tracking-wider text-muted uppercase">
-                  Step {stepIdx + 1} of {BUILDER_STEPS.length}
-                </p>
-                <ol className="space-y-1">
-                  {BUILDER_STEPS.map((st, idx) => {
+            <div className="grid items-start gap-5 @5xl:grid-cols-[160px_minmax(0,1fr)_minmax(0,0.85fr)] @6xl:grid-cols-[172px_minmax(0,1fr)_minmax(0,0.97fr)]">
+              {/* The parts of a resume: which are filled in */}
+              <nav aria-label="Parts of your resume" className="hidden @5xl:sticky @5xl:top-6 @5xl:block">
+                <ul className="space-y-0.5">
+                  {BUILDER_STEPS.map((st) => {
                     const active = st.id === openSection;
-                    const done = st.done(resume);
-                    const last = idx === BUILDER_STEPS.length - 1;
                     return (
-                      <li key={st.id} className="relative">
-                        {!last && (
-                          <span
-                            aria-hidden
-                            className={`absolute top-8 left-[15px] h-4 w-px ${done ? "bg-accent/50" : "bg-border"}`}
-                          />
-                        )}
+                      <li key={st.id}>
                         <button
                           type="button"
                           onClick={() => setOpenSection(st.id)}
-                          className={`focus-ring flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left text-sm transition ${active
-                            ? "bg-accent-soft/55 font-semibold text-foreground"
-                            : "text-muted hover:bg-surface-2/60 hover:text-foreground"
-                            }`}
+                          aria-current={active ? "step" : undefined}
+                          className={`focus-ring flex min-h-[40px] w-full items-center justify-between gap-2 rounded-[12px] px-3 text-left text-[14px] transition ${
+                            active ? "bg-surface-2 font-semibold text-foreground" : "text-muted hover:bg-surface-2/60 hover:text-foreground"
+                          }`}
                         >
-                          <span
-                            className={`grid h-6 w-6 shrink-0 place-items-center rounded-full border text-xs font-semibold tabular-nums transition ${active
-                              ? "border-accent bg-accent text-[var(--accent-fg)]"
-                              : done
-                                ? "border-accent/50 bg-accent-soft text-accent"
-                                : "border-border bg-surface text-muted"
-                              }`}
-                          >
-                            {done && !active ? <Check className="h-3.5 w-3.5" /> : idx + 1}
-                          </span>
-                          <span className="truncate">{st.label}</span>
+                          {st.label}
+                          {st.done(resume) ? <Check className="h-4 w-4 shrink-0" aria-label="Filled in" /> : <span className="text-[13px] font-normal text-muted">Empty</span>}
                         </button>
                       </li>
                     );
                   })}
-                </ol>
+                </ul>
                 {health && (
-                  <div className="mt-4 border-t border-border pt-3 text-xs">
-                    <div className="flex items-center justify-between font-medium">
-                      <span className="text-muted">ATS readiness</span>
-                      <span className="tabular-nums">
-                        {health.passed}/{health.total}
-                      </span>
-                    </div>
-                    <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-2">
-                      <div
-                        className="h-full rounded-full bg-accent transition-all"
-                        style={{ width: `${Math.round((100 * health.passed) / health.total)}%` }}
-                      />
-                    </div>
+                  <div className="mx-3 mt-4 border-t border-border pt-4 text-[13px]">
+                    <p className="text-muted">{health.passed} of {health.total} checks are fine</p>
+                    {health.passed < health.total && (
+                      <button type="button" onClick={() => setOpenSection("extra")} className="focus-ring rounded text-left font-semibold hover:underline">
+                        See what is missing
+                      </button>
+                    )}
                   </div>
                 )}
-              </aside>
+              </nav>
 
               {/* Center Active Step Form */}
               <div className={`min-w-0 flex-col gap-3.5 @5xl:flex ${mobilePane === "preview" ? "hidden @5xl:flex" : "flex"}`}>
-                <div className="shrink-0">
-                  <p className="hidden text-xs font-semibold tracking-wide text-accent uppercase @5xl:block">
-                    Step {stepIdx + 1} · {activeStep.label}
-                  </p>
-                  <h2 className="text-lg font-semibold tracking-tight sm:text-2xl @5xl:mt-1">{activeStep.heading}</h2>
-                  <p className="mt-0.5 text-xs text-muted sm:text-sm">{activeStep.subtitle}</p>
-                </div>
-
-                <Card className="space-y-4">
+                <div className="card p-4 sm:p-6">
+                  <h2 className="text-[16px] font-semibold sm:text-[20px] sm:tracking-[-0.02em]">{activeStep.heading}</h2>
+                  <p className="mt-0.5 mb-5 text-[13px] text-muted">{activeStep.subtitle}</p>
                   {openSection === "contact" && (
                     <div className="space-y-4">
                       <div className="grid gap-3 sm:grid-cols-2">
-                        <Field label="Full name *">
+                        <Field label="Full name">
                           <input
                             className={INPUT}
                             value={resume.name}
@@ -1135,7 +998,7 @@ export function ResumeBuilder({
                             onChange={(e) => update({ name: e.target.value })}
                           />
                         </Field>
-                        <Field label="Target headline / role">
+                        <Field label="Role">
                           <input
                             className={INPUT}
                             value={resume.headline}
@@ -1143,7 +1006,7 @@ export function ResumeBuilder({
                             onChange={(e) => update({ headline: e.target.value })}
                           />
                         </Field>
-                        <Field label="Email *">
+                        <Field label="Email">
                           <input
                             type="email"
                             className={INPUT}
@@ -1160,7 +1023,7 @@ export function ResumeBuilder({
                             onChange={(e) => update({ contact: { ...resume.contact, phone: e.target.value } })}
                           />
                         </Field>
-                        <Field label="City / Location" className="sm:col-span-2">
+                        <Field label="City" className="sm:col-span-2">
                           <input
                             className={INPUT}
                             value={resume.contact.location}
@@ -1169,16 +1032,15 @@ export function ResumeBuilder({
                           />
                         </Field>
                       </div>
-                      <div className="space-y-2 border-t border-border pt-3">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-medium text-muted">Profile links (LinkedIn, GitHub, Portfolio)</span>
-                          <button
-                            type="button"
-                            className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
-                            onClick={() => update({ contact: { ...resume.contact, links: [...resume.contact.links, ""] } })}
-                          >
-                            <Plus className="h-3.5 w-3.5" /> Add link
-                          </button>
+                      <div className="space-y-2.5 border-t border-border pt-4">
+                        <div className="flex items-center justify-between gap-3">
+                          <div>
+                            <p className="text-[14px] font-semibold">LinkedIn, GitHub, portfolio</p>
+                            {!resume.contact.links.some((l) => l.trim()) && <p className="text-[13px] text-muted">None added. Recruiters look for them first.</p>}
+                          </div>
+                          <Button size="sm" className="shrink-0 whitespace-nowrap" onClick={() => update({ contact: { ...resume.contact, links: [...resume.contact.links, ""] } })}>
+                            Add a link
+                          </Button>
                         </div>
                         {resume.contact.links.map((link, idx) => (
                           <div key={idx} className="flex gap-2">
@@ -1215,8 +1077,8 @@ export function ResumeBuilder({
                     <div className="space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs text-muted">
-                          {resume.summary ? `${resume.summary.split(/\s+/).filter(Boolean).length} words · ` : ""}
-                          Avoid first-person (&ldquo;I&rdquo;, &ldquo;my&rdquo;) for higher ATS clarity.
+                          {resume.summary ? `${resume.summary.split(/\s+/).filter(Boolean).length} words. ` : ""}
+                          Leave out &ldquo;I&rdquo; and &ldquo;my&rdquo;.
                         </span>
                         <Button variant="secondary" size="sm" loading={aiSummaryBusy} onClick={writeAiSummary}>
                           {!aiSummaryBusy && <Sparkles className="h-3.5 w-3.5" />}
@@ -1225,7 +1087,7 @@ export function ResumeBuilder({
                               Write with AI <Lock className="h-3 w-3 opacity-60" />
                             </>
                           ) : (
-                            "Write with AI (1c)"
+                            "Write with AI"
                           )}
                         </Button>
                       </div>
@@ -1248,9 +1110,9 @@ export function ResumeBuilder({
                   {openSection === "skills" && (
                     <div className="space-y-3">
                       {resume.skills.map((grp, i) => (
-                        <div key={i} className="space-y-2 rounded-xl border border-border bg-surface-2/40 p-3.5">
+                        <div key={i} className="space-y-2.5 border-b border-border pb-5">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-semibold text-muted uppercase">Group {i + 1}</span>
+                            <span className="text-[14px] font-semibold">Group {i + 1}</span>
                             <ItemActions
                               index={i}
                               total={resume.skills.length}
@@ -1264,18 +1126,11 @@ export function ResumeBuilder({
                             placeholder="Category (e.g. Frontend, Backend, Tools)"
                             onChange={(e) => update({ skills: replaceAt(resume.skills, i, { ...grp, group: e.target.value }) })}
                           />
-                          <input
-                            className={INPUT}
-                            value={grp.items.join(", ")}
+                          <ListInput
+                            items={grp.items}
                             placeholder="React, TypeScript, Next.js, Tailwind CSS"
-                            onChange={(e) =>
-                              update({
-                                skills: replaceAt(resume.skills, i, {
-                                  ...grp,
-                                  items: e.target.value.split(",").map((s) => s.trim()).filter(Boolean),
-                                }),
-                              })
-                            }
+                            label="Skills in this group"
+                            onChange={(items) => update({ skills: replaceAt(resume.skills, i, { ...grp, items }) })}
                           />
                         </div>
                       ))}
@@ -1302,9 +1157,9 @@ export function ResumeBuilder({
                         const setExp = (patch: Partial<typeof exp>) =>
                           update({ experience: replaceAt(resume.experience, i, { ...exp, ...patch }) });
                         return (
-                          <div key={i} className="space-y-2.5 rounded-xl border border-border bg-surface-2/40 p-3.5">
+                          <div key={i} className="space-y-2.5 border-b border-border pb-5">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-semibold text-muted uppercase">
+                              <span className="text-[14px] font-semibold">
                                 Role {i + 1}
                                 {exp.title ? ` · ${exp.title}` : ""}
                               </span>
@@ -1371,7 +1226,7 @@ export function ResumeBuilder({
                         intervalMs={1600}
                       />
                       {resume.projects.length === 0 ? (
-                        <div className="rounded-xl border border-dashed border-border px-5 py-8 text-center">
+                        <div className="rounded-[12px] border border-dashed border-border px-5 py-8 text-center">
                           <FolderGit2 className="mx-auto mb-2 h-6 w-6 text-muted" />
                           <p className="text-sm font-medium">No projects added yet</p>
                           <p className="mt-1 text-xs text-muted">
@@ -1394,9 +1249,9 @@ export function ResumeBuilder({
                             const setProj = (patch: Partial<typeof proj>) =>
                               update({ projects: replaceAt(resume.projects, i, { ...proj, ...patch }) });
                             return (
-                              <div key={i} className="space-y-2.5 rounded-xl border border-border bg-surface-2/40 p-3.5">
+                              <div key={i} className="space-y-2.5 border-b border-border pb-5">
                                 <div className="flex items-center justify-between gap-2">
-                                  <span className="text-xs font-semibold text-muted uppercase">
+                                  <span className="text-[14px] font-semibold">
                                     Project {i + 1}
                                     {proj.name ? ` · ${proj.name}` : ""}
                                   </span>
@@ -1411,14 +1266,7 @@ export function ResumeBuilder({
                                   <input className={INPUT} value={proj.name} placeholder="Project name" onChange={(e) => setProj({ name: e.target.value })} />
                                   <input className={INPUT} value={proj.link} placeholder="GitHub / Live URL" onChange={(e) => setProj({ link: e.target.value })} />
                                 </div>
-                                <input
-                                  className={INPUT}
-                                  value={proj.tech.join(", ")}
-                                  placeholder="Tech stack (comma separated: React, FastAPI, PostgreSQL)"
-                                  onChange={(e) =>
-                                    setProj({ tech: e.target.value.split(",").map((s) => s.trim()).filter(Boolean) })
-                                  }
-                                />
+                                <ListInput items={proj.tech} placeholder="React, FastAPI, PostgreSQL" label="Tech used" onChange={(tech) => setProj({ tech })} />
                                 <BulletList
                                   keyPrefix={`proj-${i}`}
                                   bullets={proj.bullets}
@@ -1459,9 +1307,9 @@ export function ResumeBuilder({
                         const setEdu = (patch: Partial<typeof edu>) =>
                           update({ education: replaceAt(resume.education, i, { ...edu, ...patch }) });
                         return (
-                          <div key={i} className="space-y-2.5 rounded-xl border border-border bg-surface-2/40 p-3.5">
+                          <div key={i} className="space-y-2.5 border-b border-border pb-5">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-semibold text-muted uppercase">Education {i + 1}</span>
+                              <span className="text-[14px] font-semibold">Education {i + 1}</span>
                               <ItemActions
                                 index={i}
                                 total={resume.education.length}
@@ -1492,121 +1340,23 @@ export function ResumeBuilder({
 
                   {openSection === "extra" && (
                     <div className="space-y-5">
-                      <div>
-                        <p className="mb-2.5 text-xs font-semibold tracking-wide text-muted uppercase">Template style</p>
-                        <div className="grid gap-2.5">
-                          {fileKind && (
-                            <button
-                              type="button"
-                              onClick={() => pickOwnDesign(true)}
-                              className={`focus-ring flex w-full cursor-pointer items-center gap-3.5 rounded-xl border px-3.5 py-3 text-left transition ${ownDesign
-                                ? "border-accent bg-accent-soft/40 ring-1 ring-accent"
-                                : "border-border bg-surface hover:border-foreground/40"
-                                }`}
-                            >
-                              <span className="grid h-12 w-10 shrink-0 place-items-center rounded border border-neutral-300 bg-white text-neutral-500">
-                                <FileText className="h-5 w-5" />
-                              </span>
-                              <div className="min-w-0 flex-1">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="text-sm font-semibold text-foreground">{MY_DESIGN.name}</span>
-                                  <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[10.5px] font-medium text-muted">
-                                    {MY_DESIGN.tag}
-                                  </span>
-                                </div>
-                                <p className="mt-1 text-xs leading-snug text-muted">
-                                  {myDesignDesc(fileKind)} The preview here shows the words; the PDF has your design.
-                                </p>
-                              </div>
-                              <span
-                                className={`grid h-6 w-6 shrink-0 place-items-center rounded-full border transition ${ownDesign
-                                  ? "border-accent bg-accent text-[var(--accent-fg)]"
-                                  : "border-border bg-surface text-transparent"
-                                  }`}
-                              >
-                                <Check className="h-3.5 w-3.5" />
-                              </span>
-                            </button>
-                          )}
-                          {RESUME_TEMPLATES.map((t) => {
-                            const active = template === t.id && !ownDesign;
-                            return (
-                              <button
-                                key={t.id}
-                                type="button"
-                                onClick={() => selectTemplate(t.id)}
-                                className={`focus-ring flex w-full cursor-pointer items-center gap-3.5 rounded-xl border px-3.5 py-3 text-left transition ${active
-                                  ? "border-accent bg-accent-soft/40 ring-1 ring-accent"
-                                  : "border-border bg-surface hover:border-foreground/40"
-                                  }`}
-                              >
-                                <TemplateThumbnail id={t.id} />
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <span className="text-sm font-semibold text-foreground">{t.name}</span>
-                                    <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[10.5px] font-medium text-muted">
-                                      {t.tag}
-                                    </span>
-                                  </div>
-                                  <p className="mt-1 text-xs leading-snug text-muted">{t.desc}</p>
-                                </div>
-                                <span
-                                  className={`grid h-6 w-6 shrink-0 place-items-center rounded-full border transition ${active
-                                    ? "border-accent bg-accent text-[var(--accent-fg)]"
-                                    : "border-border bg-surface text-transparent"
-                                    }`}
-                                >
-                                  <Check className="h-3.5 w-3.5" />
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-
                       {health && (
-                        <div className="rounded-xl border border-border bg-surface-2/40 p-3.5">
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                            <span className="font-semibold">
-                              ATS Readiness: {health.passed}/{health.total} checks passed · {health.words} words (~{health.estPages}{" "}
-                              {health.estPages === 1 ? "page" : "pages"})
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => setShowHealthDetails((v) => !v)}
-                              className="inline-flex items-center gap-1 font-medium text-muted hover:text-foreground"
-                            >
-                              {showHealthDetails ? "Hide details" : "Show details"}
-                              <ChevronDown className={`h-3.5 w-3.5 transition ${showHealthDetails ? "rotate-180" : ""}`} />
-                            </button>
-                          </div>
-                          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-2">
-                            <div
-                              className="h-full rounded-full bg-accent transition-all"
-                              style={{ width: `${Math.round((100 * health.passed) / health.total)}%` }}
-                            />
-                          </div>
-                          {(!showHealthDetails || showHealthDetails) && (
-                            <div className="mt-3 flex flex-wrap gap-1.5">
-                              {health.items.map((item) => (
-                                <span
-                                  key={item.id}
-                                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium ${item.ok
-                                    ? "bg-success-soft text-success"
-                                    : "bg-danger-soft text-danger"
-                                    }`}
-                                >
-                                  {item.ok ? <Check className="h-3 w-3" /> : <X className="h-3 w-3" />}
-                                  {item.label}
-                                </span>
-                              ))}
+                        <div>
+                          {health.items.filter((x) => !x.ok).map((x) => (
+                            <div key={x.id} className="flex items-center justify-between gap-3 border-b border-border py-2.5 text-[14px]">
+                              {x.fix}
+                              <Button size="sm" onClick={() => setOpenSection(x.to)} aria-label={`Fix: ${x.fix}`}>Fix</Button>
                             </div>
-                          )}
+                          ))}
+                          <p className="pt-3 text-[13px] text-muted">
+                            {health.passed < health.total ? "Fine already: " : "All fine: "}
+                            {health.items.filter((x) => x.ok).map((x) => x.label).join(", ")}.
+                          </p>
                         </div>
                       )}
 
                       <div className="border-t border-border pt-4">
-                        <p className="mb-2 text-xs font-medium text-muted">Certifications (optional)</p>
+                        <p className="mb-2 text-[14px] font-semibold">Certificates</p>
                         <BulletList
                           keyPrefix="cert"
                           bullets={resume.certifications}
@@ -1619,7 +1369,7 @@ export function ResumeBuilder({
 
                       <div className="space-y-3 border-t border-border pt-4">
                         <div className="flex items-center justify-between">
-                          <p className="text-xs font-medium text-muted">Custom sections (Awards, Languages, Publications...)</p>
+                          <p className="text-[14px] font-semibold">Awards, languages, anything else</p>
                           <Button
                             variant="secondary"
                             size="sm"
@@ -1627,11 +1377,11 @@ export function ResumeBuilder({
                               update({ other_sections: [...resume.other_sections, { title: "", items: [""] }] })
                             }
                           >
-                            <Layers className="h-3.5 w-3.5" /> Add section
+                            Add a section
                           </Button>
                         </div>
                         {resume.other_sections.map((sec, i) => (
-                          <div key={i} className="space-y-2 rounded-xl border border-border bg-surface-2/40 p-3">
+                          <div key={i} className="space-y-2 border-b border-border pb-4">
                             <div className="flex items-center gap-2">
                               <input
                                 className={INPUT}
@@ -1662,41 +1412,20 @@ export function ResumeBuilder({
                       </div>
                     </div>
                   )}
-                </Card>
-
-                {/* Step Footer: Back / Continue */}
-                <div className="flex shrink-0 items-center justify-between gap-3 pt-0.5">
-                  <Button
-                    variant="secondary"
-                    size="md"
-                    className="shrink-0"
-                    disabled={stepIdx === 0}
-                    onClick={() => setOpenSection(BUILDER_STEPS[Math.max(0, stepIdx - 1)].id)}
-                  >
-                    <ArrowLeft className="h-4 w-4" /> Back
-                  </Button>
-                  {stepIdx < BUILDER_STEPS.length - 1 ? (
-                    <Button
-                      variant="primary"
-                      size="md"
-                      className="min-w-0"
-                      title={`Continue to ${BUILDER_STEPS[stepIdx + 1].label}`}
-                      onClick={() => setOpenSection(BUILDER_STEPS[Math.min(BUILDER_STEPS.length - 1, stepIdx + 1)].id)}
-                    >
-                      {/* a long step name must shorten, not push the button off a narrow column */}
-                      <span className="truncate">
-                        <span className="hidden sm:inline">Continue to </span>
-                        <span className="sm:hidden">Next: </span>
-                        {BUILDER_STEPS[stepIdx + 1].label}
-                      </span>
-                      <ArrowRight className="h-4 w-4 shrink-0" />
-                    </Button>
-                  ) : (
-                    // last step: one action (Save and Download also sit in the toolbar above)
-                    <Button variant="primary" size="md" loading={downloading} onClick={downloadPdf}>
-                      {!downloading && <Download className="h-4 w-4" />} Download PDF
-                    </Button>
-                  )}
+                  <div className="mt-6 flex items-center justify-between gap-3 border-t border-border pt-4">
+                    {stepIdx > 0 ? (
+                      <button type="button" onClick={() => setOpenSection(BUILDER_STEPS[stepIdx - 1].id)} className="focus-ring min-h-[40px] rounded-[12px] text-[14px] text-muted hover:text-foreground hover:underline">
+                        Back
+                      </button>
+                    ) : (
+                      <span />
+                    )}
+                    {stepIdx < BUILDER_STEPS.length - 1 && (
+                      <Button className="!border-foreground !bg-foreground !text-background" onClick={() => setOpenSection(BUILDER_STEPS[stepIdx + 1].id)}>
+                        Next: {BUILDER_STEPS[stepIdx + 1].label} <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -1704,71 +1433,35 @@ export function ResumeBuilder({
               {/* min-w-0: the 794px A4 sheet inside is scaled down, but its unscaled width must not stretch this grid
                   column past a phone or tablet screen */}
               <div className={`min-h-0 min-w-0 @5xl:sticky @5xl:top-6 @5xl:h-[min(calc(100vh-3rem),900px)] ${mobilePane === "edit" ? "hidden @5xl:block" : ""}`}>
-                <div className="flex h-full min-w-0 flex-col rounded-2xl border border-border bg-surface-2/70 p-3">
-                  <div className="mb-2 flex shrink-0 items-center justify-between gap-2 text-[11px] text-muted">
-                    <span className="font-medium text-body">
-                      {previewHasContent ? "Live A4 preview" : "Sample A4 preview"}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <span>
-                        {health ? `~${health.estPages} ${health.estPages === 1 ? "page" : "pages"}` : "A4 ATS-safe"}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => openPreviewInNewTab(previewResume, template, !previewHasContent)}
-                        title="Open full-size A4 preview in a new tab"
-                        className="focus-ring inline-flex cursor-pointer items-center gap-1 rounded-md border border-border bg-surface px-2 py-0.5 text-[11px] font-medium text-foreground transition hover:border-foreground/50"
-                      >
-                        <ExternalLink className="h-3 w-3" /> New tab
+                <div className="flex h-full min-w-0 flex-col rounded-[20px] bg-surface-2 p-3.5">
+                  <div className="mb-2.5 flex shrink-0 items-center justify-between gap-2 px-1 text-[13px] text-muted">
+                    <span>{previewHasContent ? `${health?.estPages ?? 1} page${(health?.estPages ?? 1) === 1 ? "" : "s"}` : "Example"}</span>
+                    <div className="flex items-center gap-3">
+                      <DropMenu plain label={ownDesign ? MY_DESIGN.name : (RESUME_TEMPLATES.find((t) => t.id === template)?.name.split(" ")[0] ?? "Look")} title="Change the look">
+                        {(close) => (
+                          <>
+                            {fileKind && (
+                              <MenuRow
+                                on={ownDesign}
+                                title={MY_DESIGN.name}
+                                text="The look of your own file, in the PDF. Here you see the words."
+                                icon={<span className="grid h-12 w-10 shrink-0 place-items-center rounded border border-neutral-300 bg-white text-neutral-500"><FileText className="h-5 w-5" /></span>}
+                                onClick={() => (close(), pickOwnDesign(true))}
+                              />
+                            )}
+                            {RESUME_TEMPLATES.map((t) => (
+                              <MenuRow key={t.id} on={template === t.id && !ownDesign} title={t.name} text={t.desc} icon={<TemplateThumbnail id={t.id} />} onClick={() => (close(), selectTemplate(t.id))} />
+                            ))}
+                          </>
+                        )}
+                      </DropMenu>
+                      <button type="button" onClick={() => setZoomOpen(true)} className="focus-ring rounded hover:text-foreground hover:underline">
+                        Full size
                       </button>
                     </div>
                   </div>
-
-                  <div className="relative min-h-0 flex-1 overflow-hidden">
+                  <div className="min-h-0 flex-1 overflow-hidden rounded-[8px]">
                     <ScaledA4Preview resume={previewResume} template={template} dimmed={!previewHasContent} />
-                    <div className="absolute right-3 bottom-3 flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => openPreviewInNewTab(previewResume, template, !previewHasContent)}
-                        title="Open preview in new tab"
-                        aria-label="Open preview in new tab"
-                        className="focus-ring flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-border bg-surface text-foreground shadow-lg transition hover:scale-105 hover:bg-surface-2"
-                      >
-                        <ExternalLink className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setZoomOpen(true)}
-                        title="Open full-size A4 preview"
-                        aria-label="Open full-size A4 preview"
-                        className="focus-ring flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-border bg-surface text-foreground shadow-lg transition hover:scale-105 hover:bg-surface-2"
-                      >
-                        <ZoomIn className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Quick Change Template Bar */}
-                  <div className="mt-2.5 shrink-0 space-y-1.5">
-                    <p className="text-center text-[11px] font-medium text-muted">Change template</p>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {RESUME_TEMPLATES.map((t) => {
-                        const active = template === t.id;
-                        return (
-                          <button
-                            key={t.id}
-                            type="button"
-                            onClick={() => selectTemplate(t.id)}
-                            className={`focus-ring cursor-pointer rounded-lg border px-2 py-1.5 text-[11px] font-medium transition ${active
-                              ? "border-accent bg-accent text-[var(--accent-fg)]"
-                              : "border-border bg-surface text-muted hover:text-foreground"
-                              }`}
-                          >
-                            {t.name.split(" ")[0]}
-                          </button>
-                        );
-                      })}
-                    </div>
                   </div>
                 </div>
               </div>
@@ -1785,13 +1478,13 @@ export function ResumeBuilder({
                 onClick={() => setZoomOpen(false)}
               >
                 <div
-                  className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-2xl"
+                  className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-[16px] border border-border bg-surface shadow-2xl"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <div className="shrink-0 space-y-2.5 border-b border-border px-3.5 py-3 sm:px-4">
                     <div className="flex items-center justify-between gap-2">
                       <span className="min-w-0 truncate text-sm font-semibold">
-                        {previewHasContent ? "Full-size A4 preview" : "Sample preview (edit Step 1 to replace)"}
+                        {previewHasContent ? "Your resume" : "An example. Fill in your name to see yours"}
                       </span>
                       <div className="flex shrink-0 items-center gap-1.5">
                         <Button
@@ -1806,13 +1499,13 @@ export function ResumeBuilder({
                         <Button size="sm" variant="primary" loading={downloading} onClick={downloadPdf}>
                           <Download className="h-3.5 w-3.5" />
                           <span className="sm:hidden">PDF</span>
-                          <span className="hidden sm:inline">{isPublic ? "Download PDF" : "Save & Download PDF"}</span>
+                          <span className="hidden sm:inline">Download PDF</span>
                         </Button>
                         <button
                           type="button"
                           onClick={() => setZoomOpen(false)}
                           aria-label="Close preview"
-                          className="focus-ring flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-foreground"
+                          className="focus-ring flex h-8 w-8 items-center justify-center rounded-[8px] text-muted hover:bg-surface-2 hover:text-foreground"
                         >
                           <X className="h-4 w-4" />
                         </button>
@@ -1824,7 +1517,7 @@ export function ResumeBuilder({
                           key={t.id}
                           type="button"
                           onClick={() => selectTemplate(t.id)}
-                          className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                          className={`rounded-[8px] px-2.5 py-1 text-xs font-medium transition ${
                             template === t.id
                               ? "bg-accent text-[var(--accent-fg)]"
                               : "bg-surface-2 text-muted hover:text-foreground"
@@ -1865,12 +1558,12 @@ export function ResumeBuilder({
               type="button"
               onClick={() => setGateReason(null)}
               aria-label="Close"
-              className="focus-ring absolute top-4 right-4 rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-foreground"
+              className="focus-ring absolute top-4 right-4 rounded-[8px] p-1.5 text-muted hover:bg-surface-2 hover:text-foreground"
             >
               <X className="h-4 w-4" />
             </button>
 
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-accent-soft text-accent">
+            <div className="flex h-11 w-11 items-center justify-center rounded-[16px] bg-accent-soft text-accent">
               <Lock className="h-5 w-5" />
             </div>
 
@@ -1881,7 +1574,7 @@ export function ResumeBuilder({
               <p className="mt-1 text-sm text-muted">{gateReason}</p>
             </div>
 
-            <ul className="space-y-2 rounded-xl bg-surface-2/70 p-3.5 text-xs">
+            <ul className="space-y-2 rounded-[12px] bg-surface-2/70 p-3.5 text-xs">
               {[
                 "Your current resume draft is saved in this browser and restores automatically.",
                 "Download clean, ATS-readable PDFs across all 3 templates.",
@@ -1931,10 +1624,77 @@ function TemplateThumbnail({ id }: { id: ResumeTemplateId }) {
   );
 }
 
+/** A list typed with commas. The text stays as typed until the box is left: cutting it up on each key ate the comma. */
+function ListInput({ items, placeholder, label, onChange }: { items: string[]; placeholder: string; label: string; onChange: (items: string[]) => void }) {
+  const [typing, setTyping] = useState<string | null>(null);
+  return (
+    <input
+      className={INPUT}
+      aria-label={label}
+      placeholder={placeholder}
+      value={typing ?? items.join(", ")}
+      onBlur={() => setTyping(null)}
+      onChange={(e) => {
+        setTyping(e.target.value);
+        onChange(e.target.value.split(",").map((x) => x.trim()).filter(Boolean));
+      }}
+    />
+  );
+}
+
+/** A button with a small list under it. Closes on a click elsewhere and on Escape. */
+function DropMenu({ label, title, plain = false, busy = false, children }: { label: string; title?: string; plain?: boolean; busy?: boolean; children: (close: () => void) => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  const arrow = <ChevronDown className={`h-4 w-4 transition ${open ? "rotate-180" : ""}`} aria-hidden="true" />;
+  return (
+    <div ref={box} className="relative">
+      {plain ? (
+        <button type="button" title={title} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="focus-ring inline-flex items-center gap-1 rounded font-semibold text-foreground">
+          {label} {arrow}
+        </button>
+      ) : (
+        <Button loading={busy} title={title} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+          {label} {arrow}
+        </Button>
+      )}
+      {open && (
+        <div role="menu" className={`card absolute top-full z-30 mt-1.5 w-[280px] max-w-[calc(100vw-48px)] p-1.5 shadow-xl ${plain ? "right-0" : "left-0 sm:right-0 sm:left-auto"}`}>
+          {children(() => setOpen(false))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MenuRow({ title, text, icon, on = false, onClick }: { title: string; text?: string; icon?: ReactNode; on?: boolean; onClick: () => void }) {
+  return (
+    <button type="button" role="menuitem" onClick={onClick} className="focus-ring flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left hover:bg-surface-2">
+      {icon}
+      <span className="min-w-0 flex-1">
+        <span className="block text-[14px] font-semibold text-foreground">{title}</span>
+        {text && <span className="block text-[13px] text-muted">{text}</span>}
+      </span>
+      {on && <Check className="h-4 w-4 shrink-0" aria-label="In use" />}
+    </button>
+  );
+}
+
 function Field({ label, className = "", children }: { label: string; className?: string; children: ReactNode }) {
   return (
     <label className={`block space-y-1 ${className}`}>
-      <span className="block text-xs font-medium text-muted">{label}</span>
+      <span className="block text-[13px] font-semibold">{label}</span>
       {children}
     </label>
   );
@@ -1990,7 +1750,7 @@ function BulletList({
                     title={isPublic ? "Sign in to rewrite bullet with AI" : "Improve bullet with AI (1 spark)"}
                     aria-label="Improve bullet with AI"
                     onClick={() => onImprove(idx, b)}
-                    className="focus-ring inline-flex items-center justify-center rounded-lg border border-border p-1.5 text-accent transition hover:bg-surface-2 disabled:opacity-50"
+                    className="focus-ring inline-flex items-center justify-center rounded-[8px] border border-border p-1.5 text-accent transition hover:bg-surface-2 disabled:opacity-50"
                   >
                     {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
                   </button>
@@ -2070,7 +1830,7 @@ function IconBtn({
       aria-label={title}
       disabled={disabled}
       onClick={onClick}
-      className="focus-ring rounded-lg p-1.5 text-muted transition hover:bg-surface-2 hover:text-foreground disabled:opacity-35"
+      className="focus-ring rounded-[8px] p-1.5 text-muted transition hover:bg-surface-2 hover:text-foreground disabled:opacity-35"
     >
       {children}
     </button>

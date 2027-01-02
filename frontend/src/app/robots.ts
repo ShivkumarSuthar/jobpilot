@@ -2,8 +2,8 @@ import type { MetadataRoute } from "next";
 import { fetchPublicBootstrap } from "@/lib/seo";
 import { SITE_URL } from "@/lib/site";
 
-// Cached and rebuilt in the background (ISR); see PUBLIC_REVALIDATE in lib/seo.ts.
-export const revalidate = 60;
+// Cached and rebuilt in the background (ISR); see lib/siteFetch.ts.
+export const revalidate = 86400;
 
 const AI_CRAWLERS = [
   "GPTBot",
@@ -77,7 +77,6 @@ const DEFAULT_DISALLOW = [
   "/settings",
   "/account",
   "/portals",
-  "/auto-apply",
   "/guide$", // the in-app guide only: a bare "/guide" would also block the public /guides pages
   "/guide/",
   "/score$",

@@ -2,10 +2,12 @@
 
 import {
   ArrowLeftRight,
+  ArrowRight,
   Briefcase,
   ChevronDown,
   Coins,
   FileText,
+  Gift,
   Globe,
   Home,
   KanbanSquare,
@@ -16,10 +18,9 @@ import {
   Search,
   Settings,
   ShieldCheck,
-  SunMoon,
+  Sparkle,
   UserRound,
   X,
-  Zap,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -36,8 +37,9 @@ import {
   type AdminTab,
 } from "@/lib/adminTabs";
 import { usePendingPath } from "@/lib/navTransition";
+import { isAccountPath } from "@/lib/settingsNav";
 import { api, COINS_EVENT, rememberMe } from "@/lib/api";
-import { statsNow } from "@/lib/statsCache";
+import { statsFresh, statsNow } from "@/lib/statsCache";
 import { CHROME_STORE_URL } from "@/lib/site";
 import { EXTENSION_ONLY, HOME_AFTER_LOGIN } from "@/lib/siteMode";
 import type { Stats, User } from "@/lib/types";
@@ -66,11 +68,6 @@ const PRIMARY_LINKS = [
 ];
 
 // Get found is a tab on the Resume page and the Daily guide is gone (dashboard "Do these today"): one job, one place.
-/** Only for people it is open for (User.apply_ready). */
-const AUTO_APPLY_LINK = { href: "/auto-apply", label: "Auto apply", icon: Zap };
-const withAutoApply = <T extends { href: string }>(links: T[], user: User | null) =>
-  user?.apply_ready ? links.flatMap((l) => (l.href === "/jobs" ? [l, AUTO_APPLY_LINK as unknown as T] : [l])) : links;
-
 const TOOL_LINKS = [{ href: "/portals", label: "Job sources", icon: Globe }];
 
 /** Admin mode: the admin's navigation is the Admin page's sections, plus their own Account. */
@@ -99,8 +96,7 @@ export function useAdminMode() {
 }
 
 function usePrimaryLinks() {
-  const user = useUser();
-  return useAdminMode() ? ADMIN_LINKS : withAutoApply(PRIMARY_LINKS, user);
+  return useAdminMode() ? ADMIN_LINKS : PRIMARY_LINKS;
 }
 
 function useIsActive() {
@@ -113,6 +109,8 @@ function useIsActive() {
       const onAdmin = effectivePath === "/admin" || effectivePath.startsWith("/admin/");
       return onAdmin && adminHref(tabFromLocation(effectivePath)) === href;
     }
+    // Account opens inside Settings (SettingsFrame); on phones Job sources has no tab of its own and belongs to Jobs
+    if (href === "/settings" && isAccountPath(effectivePath)) return true;
     return href === "/" ? effectivePath === "/" : effectivePath === href || effectivePath.startsWith(`${href}/`);
   };
 }
@@ -120,7 +118,7 @@ function useIsActive() {
 /* The balance, shared by every nav (top bar, phone tab bar). Moving between pages re-asks
    only after a minute; a spend or a purchase sends COINS_EVENT, which always re-asks. Each figure shows as soon
    as its own answer comes. */
-const navCounts: { coins: Stats["coins"] | null; at: number } = { coins: null, at: 0 };
+const navCounts: { coins: Stats["coins"] | null } = { coins: null };
 
 function useCoins() {
   const [coins, setCoins] = useState<Stats["coins"] | null>(navCounts.coins);
@@ -128,15 +126,16 @@ function useCoins() {
 
   useEffect(() => {
     let alive = true;
-    const load = () => {
-      navCounts.at = Date.now();
-      // Kept in statsCache too, so the email banner and daily gift reuse this answer.
-      statsNow().then((s) => {
+    const show = (answer: Promise<Stats>) =>
+      answer.then((s) => {
         navCounts.coins = s.coins;
         if (alive) setCoins(s.coins);
       }, () => {});
-    };
-    if (Date.now() - navCounts.at > 60_000) load();
+    // Kept in statsCache too, so the email banner and daily gift reuse this answer.
+    const load = () => show(statsNow());
+    // Asks again only after a minute; before that it takes the kept answer, also one still on its way (the bar
+    // drawn twice at the start used to miss it and showed no Sparks).
+    show(statsFresh());
     window.addEventListener(COINS_EVENT, load);
     return () => {
       alive = false;
@@ -176,9 +175,9 @@ export function ModeSwitch({
   }
   const cls =
     variant === "menu"
-      ? "focus-ring flex h-10 w-full items-center gap-3 rounded-[10px] px-3 text-left text-[13.5px] font-medium text-[var(--foreground)] transition hover:bg-surface-2 disabled:opacity-60"
+      ? "focus-ring flex h-10 w-full items-center gap-3 rounded-[12px] px-3 text-left text-[14px] font-medium text-[var(--foreground)] transition hover:bg-surface-2 disabled:opacity-60"
       : variant === "topbar"
-      ? "focus-ring inline-flex h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-[11px] border-[1.5px] border-[var(--deep-hover)] bg-[var(--on-deep-line)]/70 px-3 text-[13px] font-semibold whitespace-nowrap text-[var(--mint)] transition hover:bg-[var(--on-deep-line)] disabled:opacity-60"
+      ? "focus-ring inline-flex h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-[12px] border-[1.5px] border-[var(--deep-hover)] bg-[var(--on-deep-line)]/70 px-3 text-[13px] font-semibold whitespace-nowrap text-[var(--mint)] transition hover:bg-[var(--on-deep-line)] disabled:opacity-60"
       : `focus-ring flex items-center justify-center gap-2 rounded-[12px] border border-[var(--line)] bg-[var(--surface)] font-medium text-[var(--foreground)] transition hover:bg-[var(--mint)] disabled:opacity-60 ${
           compact ? "px-2.5 py-1.5 text-xs" : "w-full px-3 py-2.5 text-sm"
         }`;
@@ -292,7 +291,7 @@ function TopUserMenu({ coins, adminMode }: { coins: Stats["coins"] | null; admin
   const name = user ? displayName(user.name, user.email) : "";
   const initials = getInitials(name);
   const itemCls =
-    "focus-ring flex h-10 items-center gap-3 rounded-[10px] px-3 text-[13.5px] font-medium text-[var(--foreground)] transition hover:bg-surface-2";
+    "focus-ring flex h-10 items-center gap-3 rounded-[12px] px-3 text-[14px] font-medium text-[var(--foreground)] transition hover:bg-surface-2";
 
   useEffect(() => setOpen(false), [pathname]);
   useEffect(() => {
@@ -314,7 +313,7 @@ function TopUserMenu({ coins, adminMode }: { coins: Stats["coins"] | null; admin
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={open}
-        className="focus-ring flex items-center gap-2.5 rounded-xl px-1.5 py-1 text-left text-white transition hover:bg-[var(--on-deep-line)]"
+        className="focus-ring flex items-center gap-2.5 rounded-[12px] px-1.5 py-1 text-left text-white transition hover:bg-[var(--on-deep-line)]"
       >
         <span className="aa-av">{initials}</span>
         <span className="hidden min-w-0 leading-tight lg:block">
@@ -329,60 +328,62 @@ function TopUserMenu({ coins, adminMode }: { coins: Stats["coins"] | null; admin
       {open && (
         <div
           role="menu"
-          className="menu-pop absolute top-full right-0 z-[100] mt-2 w-[280px] origin-top-right rounded-[18px] border border-[var(--line)] bg-[var(--surface)] p-1.5 text-[var(--foreground)]"
+          className="menu-pop absolute top-full right-0 z-[100] mt-2 w-[288px] max-w-[calc(100vw-24px)] origin-top-right overflow-hidden rounded-[16px] border border-[var(--line)] bg-[var(--surface)] text-[var(--foreground)]"
           style={{ boxShadow: "var(--shadow-lg)" }}
         >
-          {/* who is signed in, and the spark balance in one place */}
-          <div className="rounded-[13px] bg-surface-2 p-3">
+          {/* who is signed in, and the Sparks left (user, 2027-01-01: dist/redesign/account-menu-samples.png, the third) */}
+          <div className="art-panel p-4 text-white">
             <div className="flex items-center gap-3">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--deep)] text-[14px] font-bold text-white ring-1 ring-[var(--line)]">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/15 text-[14px] font-bold">
                 {initials}
               </span>
               <div className="min-w-0">
-                <p className="truncate text-[14px] font-semibold leading-tight">{name}</p>
-                <p className="mt-0.5 truncate text-[12.5px] text-[var(--muted)]">{user?.email}</p>
+                <p className="truncate text-[14px] leading-tight font-semibold">{name}</p>
+                <p className="mt-0.5 truncate text-[12px] text-white/70">{user?.email}</p>
               </div>
             </div>
             {coins && !coins.admin && (
               <Link
                 href="/account#coins"
                 role="menuitem"
-                className="focus-ring mt-3 flex items-center justify-between rounded-[10px] bg-[var(--surface)] px-3 py-2 text-[13px] shadow-[0_0_0_1px_var(--line)] transition hover:shadow-[0_0_0_1px_var(--border-strong)]"
+                onClick={() => setOpen(false)}
+                className="focus-ring group -mx-2 mt-3 -mb-2 flex items-center gap-2 rounded-[12px] px-2 py-2.5 text-[13px] transition hover:bg-white/10"
               >
-                <span className="text-[var(--muted)]">Spark balance</span>
-                <span className="font-semibold tabular-nums">{sparks(coins.balance)}</span>
+                <Sparkle className="h-4 w-4 shrink-0" aria-hidden />
+                <span>
+                  <b className="font-semibold tabular-nums">{coins.balance.toLocaleString("en-IN")}</b>{" "}
+                  {coins.balance === 1 ? "Spark" : "Sparks"} left
+                </span>
+                <span className="ml-auto inline-flex items-center gap-1 font-semibold">
+                  Add Sparks
+                  <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden />
+                </span>
               </Link>
             )}
           </div>
 
-          <div className="py-1.5">
-            <Link href="/account" role="menuitem" className={itemCls}>
+          <div className="p-2">
+            <Link href="/account" role="menuitem" onClick={() => setOpen(false)} className={itemCls}>
               <UserRound className="h-4 w-4 text-[var(--muted)]" /> Account
             </Link>
             {(!EXTENSION_ONLY || adminMode) && (
-              <Link href="/settings" role="menuitem" className={itemCls}>
+              <Link href="/settings" role="menuitem" onClick={() => setOpen(false)} className={itemCls}>
                 <Settings className="h-4 w-4 text-[var(--muted)]" /> Settings
+              </Link>
+            )}
+            {coins?.invites && (
+              <Link href="/account#invite" role="menuitem" onClick={() => setOpen(false)} className={itemCls}>
+                <Gift className="h-4 w-4 text-[var(--muted)]" /> Invite a friend
               </Link>
             )}
             {user?.role === "admin" && <ModeSwitch variant="menu" />}
           </div>
 
-          <div className="flex items-center justify-between border-t border-[var(--line)] px-3 py-2.5">
-            <span className="flex items-center gap-2.5 text-[13.5px] font-medium">
-              <SunMoon className="h-4 w-4 text-[var(--muted)]" /> Theme
-            </span>
-            <ThemeSwitch />
-          </div>
-
-          <div className="border-t border-[var(--line)] pt-1.5">
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => (setOpen(false), logout())}
-              className="focus-ring flex h-10 w-full items-center gap-3 rounded-[10px] px-3 text-[13.5px] font-medium text-[var(--danger)] transition hover:bg-[var(--danger-soft)]"
-            >
-              <LogOut className="h-4 w-4" /> Log out
+          <div className="mx-2 flex items-center justify-between gap-2 border-t border-[var(--line)] py-2 pr-1">
+            <button type="button" role="menuitem" onClick={() => (setOpen(false), logout())} className={itemCls}>
+              <LogOut className="h-4 w-4 text-[var(--muted)]" /> Log out
             </button>
+            <ThemeSwitch />
           </div>
         </div>
       )}
@@ -399,19 +400,19 @@ export function Sidebar() {
   const isActive = useIsActive();
   const adminMode = useAdminMode();
   const { coins } = useCoins();
-  const topLinks = withAutoApply(TOP_USER_LINKS, useUser());
+  const topLinks = TOP_USER_LINKS;
 
   return (
     <header className="hidden sm:block">
       <div className="aa-top">
         <Link
           href={adminMode ? "/admin" : HOME_AFTER_LOGIN}
-          className="focus-ring flex shrink-0 items-center gap-2.5 rounded-lg transition hover:opacity-90"
+          className="focus-ring flex shrink-0 items-center gap-2.5 rounded-[8px] transition hover:opacity-90"
           aria-label="ApplyAlter home"
         >
-          <BrandLockup variant="dark" iconSize={26} textClassName="text-[18px]" />
+          <BrandLockup variant="dark" iconSize={26} textClassName="text-[20px]" />
           {adminMode && (
-            <span className="rounded-[7px] bg-[var(--green)] px-2 py-[3px] text-[12px] font-bold tracking-[0.04em] text-white">
+            <span className="rounded-[8px] bg-[var(--green)] px-2 py-[3px] text-[12px] font-bold tracking-[0.04em] text-white">
               Admin
             </span>
           )}
@@ -560,7 +561,7 @@ export function AppRail() {
             title={collapsed ? "My Profile" : undefined}
             aria-label={collapsed ? "My Profile" : undefined}
             aria-current={isActive("/account") ? "page" : undefined}
-            className={`focus-ring flex items-center gap-2.5 rounded-[11px] px-2 py-2 transition ${
+            className={`focus-ring flex items-center gap-2.5 rounded-[12px] px-2 py-2 transition ${
               isActive("/account")
                 ? "bg-[var(--surface)] text-[var(--ink)] shadow-[0_1px_3px_rgba(0,0,0,0.06),0_0_0_1.5px_var(--green)]"
                 : "text-[var(--anav-text)] hover:bg-[var(--anav-hover-bg)]"
@@ -630,9 +631,9 @@ export function MobileNav() {
   }, [menuOpen]);
 
   const row = (active: boolean) =>
-    `focus-ring flex h-11 items-center gap-3 rounded-xl px-3 text-[15px] transition-colors ${
+    `focus-ring flex h-11 items-center gap-3 rounded-[12px] px-3 text-[15px] transition-colors ${
       active
-        ? "bg-[var(--mint)] font-semibold text-[var(--foreground)]"
+        ? "bg-[var(--surface-2)] font-semibold text-[var(--foreground)]"
         : "font-medium text-body active:bg-[var(--panel)] [@media(hover:hover)]:hover:bg-[var(--panel)] [@media(hover:hover)]:hover:text-[var(--foreground)]"
     }`;
 
@@ -640,8 +641,8 @@ export function MobileNav() {
     <>
       {/* Phone top deep green bar (< 640px) matching 17_Dashboard_Phone_390 */}
       <header className="flex items-center gap-2.5 bg-[var(--deep)] px-4 pt-3.5 pb-4 text-white sm:hidden">
-        <Link href={adminMode ? "/admin" : HOME_AFTER_LOGIN} className="focus-ring flex flex-1 items-center rounded-md">
-          <BrandLockup variant="dark" iconSize={24} textClassName="text-[17px]" />
+        <Link href={adminMode ? "/admin" : HOME_AFTER_LOGIN} className="focus-ring flex flex-1 items-center rounded-[8px]">
+          <BrandLockup variant="dark" iconSize={24} textClassName="text-[16px]" />
         </Link>
         <NotificationBell adminMode={adminMode} small />
         <button
@@ -681,7 +682,7 @@ export function MobileNav() {
                 type="button"
                 onClick={close}
                 aria-label="Close menu"
-                className="focus-ring -mr-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[var(--muted)] hover:text-[var(--foreground)]"
+                className="focus-ring -mr-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px] text-[var(--muted)] hover:text-[var(--foreground)]"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -753,20 +754,23 @@ export function MobileNav() {
           className="fixed inset-x-0 bottom-0 z-20 grid border-t border-[var(--line)] bg-[var(--surface)]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden"
           style={{ gridTemplateColumns: `repeat(${links.length}, minmax(0, 1fr))` }}
         >
-          {links.map(({ href, label, icon: Icon }) => (
+          {links.map(({ href, label, icon: Icon }) => {
+            const on = isActive(href) || (href === "/jobs" && isActive("/portals"));
+            return (
             <Link
               key={href}
               href={href}
               onClick={onNavClick(href)}
-              aria-current={isActive(href) ? "page" : undefined}
+              aria-current={on ? "page" : undefined}
               className={`flex min-w-0 flex-col items-center gap-1 px-1 py-2.5 text-[11px] transition-colors ${
-                isActive(href) ? "font-bold text-[var(--foreground)]" : "font-medium text-[var(--muted)]"
+                on ? "font-bold text-[var(--foreground)]" : "font-medium text-[var(--muted)]"
               }`}
             >
-              <Icon className="h-5 w-5" strokeWidth={isActive(href) ? 2.5 : 1.75} />
+              <Icon className="h-5 w-5" strokeWidth={on ? 2.5 : 1.75} />
               <span className="w-full truncate text-center">{label.split(" & ")[0]}</span>
             </Link>
-          ))}
+            );
+          })}
         </nav>
       )}
     </>
@@ -811,7 +815,7 @@ function DrawerLogout() {
     <button
       type="button"
       onClick={logout}
-      className="focus-ring flex h-11 w-full items-center gap-3 rounded-xl px-3 text-[15px] font-medium text-body active:bg-[var(--panel)]"
+      className="focus-ring flex h-11 w-full items-center gap-3 rounded-[12px] px-3 text-[15px] font-medium text-body active:bg-[var(--panel)]"
     >
       <LogOut className="h-[18px] w-[18px]" /> Log out
     </button>
@@ -831,7 +835,7 @@ function DrawerCoins() {
   return (
     <Link
       href={low ? "/account#buy" : "/account#coins"}
-      className="focus-ring flex h-12 items-center gap-3 rounded-[14px] bg-[var(--mint)] px-4 text-sm text-[var(--foreground)]"
+      className="focus-ring flex h-12 items-center gap-3 rounded-[16px] bg-[var(--mint)] px-4 text-sm text-[var(--foreground)]"
     >
       <Coins className="h-[18px] w-[18px] shrink-0" />
       <span className="flex-1">

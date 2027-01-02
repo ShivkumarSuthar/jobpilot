@@ -19,7 +19,7 @@
     "dev:api": "node scripts/py.mjs -m uvicorn agent.api:app --port 8000",
     "dev:api:prod": "node scripts/py.mjs --env=production -m uvicorn agent.api:app --port 8000",
     "dev:api:watch": "node scripts/py.mjs -m uvicorn agent.api:app --reload --port 8000",
-    "dev:web": "npm --prefix frontend run dev",
+    "dev:web": "node scripts/dev-web.mjs",
     "test": "node scripts/py.mjs -m pytest -q && npm --prefix frontend run lint",
     "setup:api:deps": "node scripts/setup-api.mjs",
     "agent": "node scripts/py.mjs main.py",

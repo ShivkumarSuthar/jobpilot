@@ -1,10 +1,8 @@
 "use client";
 
-import { RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { useEffect } from "react";
-import { PublicHeader } from "@/components/PublicHeader";
-import { SiteFooter } from "@/components/SiteFooter";
+import { ResultCard, SmallPage } from "@/components/ResultCard";
 import { buttonClass } from "@/components/ui";
 import { reportError } from "@/lib/reportError";
 
@@ -19,25 +17,23 @@ export default function SiteError({
 }) {
   useEffect(() => reportError(error), [error]);
   return (
-    <div className="flex min-h-screen flex-col">
-      <PublicHeader />
-      <main className="mx-auto flex w-full max-w-6xl flex-1 items-center justify-center px-5 py-16">
-        <div className="mx-auto max-w-md text-center">
-          <h1 className="text-xl font-semibold">Something went wrong on this page</h1>
-          <p className="mt-2 text-sm text-muted">
-            It has been reported automatically. Try again, or continue to the app.
-          </p>
-          <div className="mt-6 flex justify-center gap-2">
-            <button onClick={reset} className={buttonClass("primary")}>
-              <RotateCcw className="h-4 w-4" /> Try again
+    <SmallPage>
+      <ResultCard
+        tone="stopped"
+        title="This page didn't open"
+        action={
+          <>
+            <button onClick={reset} className={buttonClass("primary", "lg", "w-full")}>
+              Try again
             </button>
-            <Link href="/login" className={buttonClass("secondary")}>
-              Log in
+            <Link href="/" className={buttonClass("secondary", "lg", "w-full")}>
+              Go to the home page
             </Link>
-          </div>
-        </div>
-      </main>
-      <SiteFooter />
-    </div>
+          </>
+        }
+      >
+        The problem is on our side and has been reported.
+      </ResultCard>
+    </SmallPage>
   );
 }

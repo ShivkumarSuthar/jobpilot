@@ -111,7 +111,7 @@ export function BulletChecker() {
           rows={8}
           maxLength={20000}
           placeholder={SAMPLE}
-          className="mt-2 w-full rounded-xl border border-border bg-background p-3 text-sm leading-relaxed outline-none focus:border-foreground"
+          className="mt-2 w-full rounded-[12px] border border-border bg-background p-3 text-sm leading-relaxed outline-none focus:border-foreground"
         />
         <ErrorBox message={error} />
         <div className="mt-4 flex flex-wrap items-center gap-3">

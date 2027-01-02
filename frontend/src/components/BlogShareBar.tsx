@@ -31,7 +31,7 @@ export function BlogShareBar({ title, url }: { title: string; url: string }) {
         target="_blank"
         rel="noopener noreferrer"
         onClick={() => trackEvent("share_blog_linkedin", { title })}
-        className="rounded-lg border border-border bg-surface px-2.5 py-1 font-medium transition hover:bg-surface-2"
+        className="rounded-[8px] border border-border bg-surface px-2.5 py-1 font-medium transition hover:bg-surface-2"
       >
         LinkedIn
       </a>
@@ -40,7 +40,7 @@ export function BlogShareBar({ title, url }: { title: string; url: string }) {
         target="_blank"
         rel="noopener noreferrer"
         onClick={() => trackEvent("share_blog_whatsapp", { title })}
-        className="rounded-lg border border-border bg-surface px-2.5 py-1 font-medium transition hover:bg-surface-2"
+        className="rounded-[8px] border border-border bg-surface px-2.5 py-1 font-medium transition hover:bg-surface-2"
       >
         WhatsApp
       </a>
@@ -49,14 +49,14 @@ export function BlogShareBar({ title, url }: { title: string; url: string }) {
         target="_blank"
         rel="noopener noreferrer"
         onClick={() => trackEvent("share_blog_x", { title })}
-        className="rounded-lg border border-border bg-surface px-2.5 py-1 font-medium transition hover:bg-surface-2"
+        className="rounded-[8px] border border-border bg-surface px-2.5 py-1 font-medium transition hover:bg-surface-2"
       >
         X
       </a>
       <button
         type="button"
         onClick={copyLink}
-        className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1 font-medium transition hover:bg-surface-2"
+        className="inline-flex cursor-pointer items-center gap-1 rounded-[8px] border border-border bg-surface px-2.5 py-1 font-medium transition hover:bg-surface-2"
       >
         {copied ? <Check className="h-3 w-3 text-success" /> : <Link2 className="h-3 w-3" />}
         {copied ? "Copied" : "Copy link"}

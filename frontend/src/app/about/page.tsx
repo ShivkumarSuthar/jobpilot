@@ -128,7 +128,7 @@ export default async function AboutPage() {
   ];
 
   const operatorCard = (
-    <div className="rounded-[22px] border border-[var(--line)] bg-[var(--background)] p-6 sm:p-7">
+    <div className="rounded-[20px] border border-[var(--line)] bg-[var(--background)] p-6 sm:p-7">
       <h2 className="text-[13px] font-semibold tracking-[0.14em] text-muted uppercase">Operator &amp; contact</h2>
       <dl className="mt-4 grid gap-x-6 gap-y-3 text-[15px] sm:grid-cols-[120px_1fr]">
         <dt className="text-muted">Operator</dt>
@@ -160,7 +160,7 @@ export default async function AboutPage() {
               href={u}
               target="_blank"
               rel="noopener noreferrer me"
-              className="focus-ring rounded-full border border-[var(--line)] bg-[var(--surface)] px-3.5 py-1.5 text-[13.5px] font-semibold transition hover:border-[var(--border-strong)]"
+              className="focus-ring rounded-full border border-[var(--line)] bg-[var(--surface)] px-3.5 py-1.5 text-[14px] font-semibold transition hover:border-[var(--border-strong)]"
             >
               {profileLabel(u)} ↗
             </a>
@@ -206,10 +206,10 @@ export default async function AboutPage() {
         {/* Intro */}
         <section className="mx-auto max-w-4xl px-5 pt-12 pb-12 sm:pt-16 sm:pb-16">
           <p className="text-[13px] font-semibold tracking-[0.16em] text-muted uppercase">About ApplyAlter</p>
-          <h1 className="mt-3 text-[34px] leading-[1.08] font-bold tracking-tight text-balance sm:text-[52px] sm:leading-[1.04]">
+          <h1 className="mt-3 text-[32px] leading-[1.08] font-bold tracking-tight text-balance sm:text-[52px] sm:leading-[1.04]">
             Built to help job seekers stand out when AI is reading first
           </h1>
-          <p className="mt-5 max-w-[680px] text-[17px] leading-[1.65] text-pretty text-body sm:text-[19px]">
+          <p className="mt-5 max-w-[680px] text-[16px] leading-[1.65] text-pretty text-body sm:text-[20px]">
             ApplyAlter is an AI-powered job assistant for people in India, on the web and as a Chrome extension. It
             helps you check if a job fits, improve your resume honestly for each role, fill forms fast, and see who to
             contact. You stay in charge of every application.
@@ -222,8 +222,8 @@ export default async function AboutPage() {
               ["Built in", "India"],
               ["Made for", "Job seekers"],
             ].map(([k, v]) => (
-              <div key={k} className="rounded-[18px] border border-[var(--line)] bg-[var(--surface)] px-4 py-3.5">
-                <dt className="text-[12.5px] text-[var(--muted)]">{k}</dt>
+              <div key={k} className="rounded-[16px] border border-[var(--line)] bg-[var(--surface)] px-4 py-3.5">
+                <dt className="text-[13px] text-[var(--muted)]">{k}</dt>
                 <dd className="mt-1 text-[15px] font-semibold">{v}</dd>
               </div>
             ))}
@@ -233,10 +233,10 @@ export default async function AboutPage() {
         {/* Story */}
         <section aria-labelledby="story" className="bg-[var(--surface)] px-5 py-14 sm:py-20">
           <div className="mx-auto max-w-4xl">
-            <h2 id="story" className="text-[30px] leading-[1.1] font-bold tracking-tight sm:text-[40px]">
+            <h2 id="story" className="text-[32px] leading-[1.1] font-bold tracking-tight sm:text-[40px]">
               How it started
             </h2>
-            <div className="mt-6 max-w-[680px] space-y-5 text-[16.5px] leading-[1.75] text-body">
+            <div className="mt-6 max-w-[680px] space-y-5 text-[16px] leading-[1.75] text-body">
               <p>
                 ApplyAlter didn&apos;t start as a company. {founder} built the first version in {year} for two friends who
                 were looking for jobs. They were doing everything they had been told to do: applying every day, to dozens
@@ -259,22 +259,22 @@ export default async function AboutPage() {
         {/* The market */}
         <section aria-labelledby="market" className="px-5 py-14 sm:py-20">
           <div className="mx-auto max-w-4xl">
-            <h2 id="market" className="text-[30px] leading-[1.1] font-bold tracking-tight text-balance sm:text-[40px]">
+            <h2 id="market" className="text-[32px] leading-[1.1] font-bold tracking-tight text-balance sm:text-[40px]">
               Why job searching feels harder now
             </h2>
-            <p className="mt-4 max-w-[680px] text-[16.5px] leading-[1.7] text-body">
+            <p className="mt-4 max-w-[680px] text-[16px] leading-[1.7] text-body">
               AI changed both sides of hiring. Companies use software to sort applications, and applicants use AI to send
               more of them. A good candidate can get lost in between.
             </p>
             <div className="mt-8 grid gap-4 sm:grid-cols-3">
               {PROBLEM.map((p) => (
-                <div key={p.title} className="rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-6">
-                  <h3 className="text-[17px] font-bold">{p.title}</h3>
+                <div key={p.title} className="rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-6">
+                  <h3 className="text-[16px] font-bold">{p.title}</h3>
                   <p className="mt-2 text-[15px] leading-[1.6] text-body">{p.body}</p>
                 </div>
               ))}
             </div>
-            <p className="mt-8 max-w-[680px] text-[16.5px] leading-[1.7] text-body">
+            <p className="mt-8 max-w-[680px] text-[16px] leading-[1.7] text-body">
               ApplyAlter&apos;s answer is the opposite of sending more: <b>fewer applications, each one better.</b> Find the
               jobs that really fit, make the resume match the job honestly, skip the posts that waste your time, and get your
               name in front of a real person.
@@ -285,12 +285,12 @@ export default async function AboutPage() {
         {/* What it does / never does */}
         <section aria-labelledby="principles" className="bg-[var(--surface)] px-5 py-14 sm:py-20">
           <div className="mx-auto max-w-4xl">
-            <h2 id="principles" className="text-[30px] leading-[1.1] font-bold tracking-tight sm:text-[40px]">
+            <h2 id="principles" className="text-[32px] leading-[1.1] font-bold tracking-tight sm:text-[40px]">
               What ApplyAlter does, and what it never does
             </h2>
             <div className="mt-8 grid gap-4 lg:grid-cols-2">
-              <div className="rounded-[22px] border border-[var(--line)] bg-[var(--background)] p-6 sm:p-7">
-                <h3 className="text-[17px] font-bold">What it does for you</h3>
+              <div className="rounded-[20px] border border-[var(--line)] bg-[var(--background)] p-6 sm:p-7">
+                <h3 className="text-[16px] font-bold">What it does for you</h3>
                 <ul className="mt-4 space-y-3 text-[15px] leading-[1.6] text-body">
                   {DOES.map((d) => (
                     <li key={d} className="flex gap-2.5">
@@ -300,8 +300,8 @@ export default async function AboutPage() {
                   ))}
                 </ul>
               </div>
-              <div className="rounded-[22px] border border-[var(--line)] bg-[var(--background)] p-6 sm:p-7">
-                <h3 className="text-[17px] font-bold">What it will never do</h3>
+              <div className="rounded-[20px] border border-[var(--line)] bg-[var(--background)] p-6 sm:p-7">
+                <h3 className="text-[16px] font-bold">What it will never do</h3>
                 <ul className="mt-4 space-y-3 text-[15px] leading-[1.6] text-body">
                   {NEVER.map((d) => (
                     <li key={d} className="flex gap-2.5">
@@ -318,16 +318,16 @@ export default async function AboutPage() {
         {/* Who it's for */}
         <section aria-labelledby="who" className="px-5 py-14 sm:py-20">
           <div className="mx-auto max-w-4xl">
-            <h2 id="who" className="text-[30px] leading-[1.1] font-bold tracking-tight sm:text-[40px]">
+            <h2 id="who" className="text-[32px] leading-[1.1] font-bold tracking-tight sm:text-[40px]">
               Who it&apos;s for
             </h2>
-            <p className="mt-4 max-w-[680px] text-[16.5px] leading-[1.7] text-body">
+            <p className="mt-4 max-w-[680px] text-[16px] leading-[1.7] text-body">
               Anyone in India applying for tech or office roles who is sending applications and not hearing back.
             </p>
             <div className="mt-8 grid gap-4 sm:grid-cols-2">
               {FOR_WHO.map((w) => (
-                <div key={w.title} className="rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-6">
-                  <h3 className="text-[17px] font-bold">{w.title}</h3>
+                <div key={w.title} className="rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-6">
+                  <h3 className="text-[16px] font-bold">{w.title}</h3>
                   <p className="mt-1.5 text-[15px] leading-[1.6] text-body">{w.body}</p>
                 </div>
               ))}
@@ -356,16 +356,16 @@ export default async function AboutPage() {
                     const isFounderAuthor =
                       Boolean(founderPage) && m.name.trim().toLowerCase() === founder.trim().toLowerCase();
                     return (
-                      <div key={m.id} className="rounded-[22px] border border-[var(--line)] bg-[var(--background)] p-6 sm:p-7">
+                      <div key={m.id} className="rounded-[20px] border border-[var(--line)] bg-[var(--background)] p-6 sm:p-7">
                         <div className="flex items-center gap-4">
                           <span
                             aria-hidden="true"
-                            className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[var(--deep)] text-[18px] font-bold text-white"
+                            className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[var(--deep)] text-[20px] font-bold text-white"
                           >
                             {initials || "AA"}
                           </span>
                           <div className="min-w-0">
-                            <p className="text-[19px] font-bold">
+                            <p className="text-[20px] font-bold">
                               {isFounderAuthor && founderPage ? (
                                 <Link href={founderPage} className="hover:underline">
                                   {m.name}
@@ -386,7 +386,7 @@ export default async function AboutPage() {
                                 href={l.href}
                                 target="_blank"
                                 rel="noopener noreferrer me"
-                                className="focus-ring rounded-full border border-[var(--line)] bg-[var(--surface)] px-3.5 py-1.5 text-[13.5px] font-semibold transition hover:border-[var(--border-strong)]"
+                                className="focus-ring rounded-full border border-[var(--line)] bg-[var(--surface)] px-3.5 py-1.5 text-[14px] font-semibold transition hover:border-[var(--border-strong)]"
                               >
                                 {l.label} ↗
                               </a>
@@ -394,7 +394,7 @@ export default async function AboutPage() {
                             {m.email && (
                               <a
                                 href={`mailto:${m.email}`}
-                                className="focus-ring rounded-full border border-[var(--line)] bg-[var(--surface)] px-3.5 py-1.5 text-[13.5px] font-semibold transition hover:border-[var(--border-strong)]"
+                                className="focus-ring rounded-full border border-[var(--line)] bg-[var(--surface)] px-3.5 py-1.5 text-[14px] font-semibold transition hover:border-[var(--border-strong)]"
                               >
                                 Email
                               </a>
@@ -411,14 +411,14 @@ export default async function AboutPage() {
             </div>
           ) : (
           <div className="mx-auto grid max-w-4xl gap-4 lg:grid-cols-2">
-            <div className="rounded-[22px] border border-[var(--line)] bg-[var(--background)] p-6 sm:p-7">
+            <div className="rounded-[20px] border border-[var(--line)] bg-[var(--background)] p-6 sm:p-7">
               <h2 id="team" className="text-[13px] font-semibold tracking-[0.14em] text-muted uppercase">
                 Founder
               </h2>
               <div className="mt-4 flex items-center gap-4">
                 <span
                   aria-hidden="true"
-                  className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[var(--deep)] text-[18px] font-bold text-white"
+                  className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[var(--deep)] text-[20px] font-bold text-white"
                 >
                   {founder
                     .split(/\s+/)
@@ -427,7 +427,7 @@ export default async function AboutPage() {
                     .join("")}
                 </span>
                 <div className="min-w-0">
-                  <p className="text-[19px] font-bold">
+                  <p className="text-[20px] font-bold">
                     {founderPage ? (
                       <Link href={founderPage} className="hover:underline">
                         {founder}
@@ -452,7 +452,7 @@ export default async function AboutPage() {
                       href={u}
                       target="_blank"
                       rel="noopener noreferrer me"
-                      className="focus-ring rounded-full border border-[var(--line)] bg-[var(--surface)] px-3.5 py-1.5 text-[13.5px] font-semibold transition hover:border-[var(--border-strong)]"
+                      className="focus-ring rounded-full border border-[var(--line)] bg-[var(--surface)] px-3.5 py-1.5 text-[14px] font-semibold transition hover:border-[var(--border-strong)]"
                     >
                       {profileLabel(u)} ↗
                     </a>
@@ -469,13 +469,13 @@ export default async function AboutPage() {
         {/* FAQ */}
         <section aria-labelledby="about-faq" className="px-5 py-14 sm:py-20">
           <div className="mx-auto max-w-4xl">
-            <h2 id="about-faq" className="text-[30px] leading-[1.1] font-bold tracking-tight sm:text-[40px]">
+            <h2 id="about-faq" className="text-[32px] leading-[1.1] font-bold tracking-tight sm:text-[40px]">
               Questions about ApplyAlter
             </h2>
             <div className="mt-8 divide-y divide-[var(--line)] border-y border-[var(--line)]">
               {faq.map((f) => (
                 <div key={f.q} className="py-5">
-                  <h3 className="text-[17px] font-bold">{f.q}</h3>
+                  <h3 className="text-[16px] font-bold">{f.q}</h3>
                   <p className="mt-2 text-[15px] leading-[1.65] text-body">{f.a}</p>
                 </div>
               ))}

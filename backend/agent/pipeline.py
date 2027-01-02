@@ -107,9 +107,21 @@ def run(ctx: UserContext, use_ai: bool = True, progress: Callable[[str], None] =
     for n in notes:
         progress(n)
     step(phase="search", searched=0, searches=len(queries))
+    # What is stored already, whoever's search brought it: on the screen in the first second, before any job site answers.
+    conn = db.connect()
+    try:
+        systems = [r["system"] for r in conn.execute("SELECT DISTINCT system FROM company_catalog")]
+        stored = jobpool.matching(conn, cfg, skip_sources=systems)
+        if cfg["sources"].get("company_list", True):  # companies in the shared catalog, read once a day for everyone
+            stored += catalog.jobs_for(conn, cfg)
+    finally:
+        conn.close()
+    peek = _peek(cfg, step)
+    if stored:
+        peek(stored)
     pooled = jobpool.collect(None, queries, quotas(ctx), open_conn=db.connect,
                              on_search=lambda done, total: step(searched=done, searches=total),
-                             on_found=_peek(cfg, step))
+                             on_found=peek)
     conn = db.connect()
     llm = None
     ai = None
@@ -121,13 +133,11 @@ def run(ctx: UserContext, use_ai: bool = True, progress: Callable[[str], None] =
         if pooled.errors:
             progress(f"{len(pooled.errors)} searches failed (kept older results where possible).")
             res.errors.extend(pooled.errors[:10])
-        # Companies in the shared catalog, read once a day for everyone: only the ones that fit this search.
-        if cfg["sources"].get("company_list", True):
-            have = {j.key for j in pooled.jobs}
-            extra = [j for j in catalog.jobs_for(conn, cfg) if j.key not in have]
-            if extra:
-                progress(f"{len(extra)} jobs from the company catalog fit your search.")
-            pooled.jobs.extend(extra)
+        have = {j.key for j in pooled.jobs}
+        extra = [j for j in {j.key: j for j in stored}.values() if j.key not in have]
+        if extra:
+            progress(f"{len(extra)} more jobs we already had could fit your search.")
+        pooled.jobs.extend(extra)
         max_days = int(cfg["search"].get("max_job_age_days") or 0)
         jobs = [j for j in pooled.jobs if not too_old(j.posted, max_days)]
         res.fetched = len(jobs)

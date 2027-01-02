@@ -37,7 +37,7 @@ export function ToolGuide(p: ToolGuideProps) {
         <h2 className="text-2xl font-semibold tracking-tight">{p.stepsTitle}</h2>
         <ol className="mt-6 grid gap-5 md:grid-cols-3">
           {p.steps.map((s, idx) => (
-            <li key={s.title} className="flex gap-3.5 rounded-[22px] border border-border bg-background p-5">
+            <li key={s.title} className="flex gap-3.5 rounded-[20px] border border-border bg-background p-5">
               <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-foreground text-xs font-bold text-background">
                 {idx + 1}
               </span>
@@ -52,7 +52,7 @@ export function ToolGuide(p: ToolGuideProps) {
         <h2 className="mt-14 text-2xl font-semibold tracking-tight">Frequently asked questions</h2>
         <div className="mt-6 grid gap-5 md:grid-cols-2">
           {p.faqs.map((f) => (
-            <div key={f.q} className="rounded-[22px] border border-border bg-background p-5">
+            <div key={f.q} className="rounded-[20px] border border-border bg-background p-5">
               <h3 className="text-sm font-semibold">{f.q}</h3>
               <p className="mt-2 text-sm leading-relaxed text-muted">{f.a}</p>
             </div>

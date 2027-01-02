@@ -46,8 +46,8 @@ CALLS_PER_MIN = 60                    # per user, /api/events
 
 # Calls that are not something the person did, or that would only repeat the screen views.
 _SKIP_ACTIONS = re.compile(
-    r"^/api/(events|client-error|admin/|auth/(me|first-touch|ai-touch|referral)|notifications/(read|seen|task-done)"
-    r"|public/seo/redirect-hit|jobs/find$|ar/(check|role-count|items/[^/]+/(claim|release))$)")  # jobs/find: the extension asking "is this page saved?", not an action
+    r"^/api/(events|client-error|admin/|auth/(me|email-check|first-touch|ai-touch|referral)|notifications/(read|seen|task-done)"
+    r"|public/seo/redirect-hit|jobs/find$|roles/suggest$)")  # jobs/find: the extension asking "is this page saved?", not an action
 _ID = re.compile(r"/(\d+|[0-9a-f]{8}-[0-9a-f-]{27,}|[0-9a-f]{24,})(?=/|$)", re.I)
 _EVENT_NAME = re.compile(r"^[a-z][a-z0-9_.:-]{0,39}$")
 _SID = re.compile(r"^[A-Za-z0-9_-]{8,40}$")
@@ -303,7 +303,7 @@ ACTION_LABELS = {  # the API paths people use most, in words; anything else show
     "/api/run": "Searched for jobs", "/api/resume": "Uploaded / saved resume", "/api/resume/review": "Resume review",
     "/api/resume/pdf": "Downloaded resume PDF", "/api/resume/docx": "Downloaded resume Word",
     "/api/resume/builder": "Saved in resume builder", "/api/config": "Saved settings (role, cities)",
-    "/api/daily": "Changed daily search", "/api/search-titles": "Saved job titles",
+    "/api/daily": "Changed daily search", "/api/alerts/setup": "Set up job alerts", "/api/search-titles": "Saved job titles",
     "/api/jobs/{id}/score": "Scored a job", "/api/jobs/{id}/resume/stream": "Tailored a resume",
     "/api/jobs/{id}/resume": "Tailored / edited a resume", "/api/jobs/{id}/resume/refine": "Refined a tailored resume",
     "/api/jobs/{id}/resume/reuse": "Reused a tailored resume", "/api/jobs/{id}/resume/rescore": "Re-checked a score",
@@ -311,19 +311,16 @@ ACTION_LABELS = {  # the API paths people use most, in words; anything else show
     "/api/jobs/{id}": "Changed a job (status, notes)", "/api/jobs/{id}/apply/fill": "Autofilled a form",
     "/api/jobs/{id}/applications/{id}/submitted": "Submitted an application", "/api/jobs/{id}/people": "Found people",
     "/api/jobs/{id}/email": "Wrote an email", "/api/jobs/{id}/linkedin-note": "Wrote a LinkedIn note",
+    "/api/jobs/{id}/linkedin-answer": "Wrote a LinkedIn answer", "/api/outreach": "Sent a LinkedIn request",
+    "/api/outreach/status": "Checked LinkedIn answers", "/api/outreach/remove": "Removed a LinkedIn person",
     "/api/jobs/{id}/followup": "Wrote a follow-up", "/api/jobs/lookup": "Opened a job (extension)",
-    "/api/jobs/manual": "Added a job by hand", "/api/jobs/seed-from-preview": "Loaded starter jobs", "/api/profile/audit": "Profile check", "/api/profile/rewrite": "Profile rewrite",
+    "/api/jobs/manual": "Added a job by hand", "/api/jobs/seed-from-preview": "Loaded starter jobs", "/api/profile/audit": "Profile check", "/api/profile/rewrite": "Profile rewrite", "/api/profile/plan": "Profile update started",
     "/api/billing/order": "Opened checkout", "/api/billing/verify": "Paid", "/api/coins/daily": "Claimed daily sparks",
     "/api/auth/logout": "Logged out", "/api/auth/phone/send": "Asked for an SMS code",
     "/api/auth/phone/verify": "Verified mobile", "/api/auth/verify": "Confirmed email",
     "/api/auth/resend-verification": "Asked for the email link again", "/api/feedback": "Sent feedback",
     "/api/feedback/dismiss": "Closed the feedback question", "/api/report-problem": "Reported a problem",
     "/api/account/delete": "Deleted their account",
-    "/api/ar/setup": "Auto apply: saved setup", "/api/ar/sessions": "Auto apply: started",
-    "/api/ar/sessions/{id}": "Auto apply: paused / finished / next role", "/api/ar/items": "Auto apply: opened a job",
-    "/api/ar/items/{id}": "Auto apply: changed a job", "/api/ar/items/{id}/work": "Auto apply: prepared a job",
-    "/api/ar/items/{id}/proof": "Auto apply: marked as sent", "/api/ar/items/{id}/followup": "Auto apply: chose a follow-up",
-    "/api/ar/followups/{id}": "Auto apply: answered a follow-up", "/api/ar/report/order": "Auto apply: changed role order",
 }
 
 

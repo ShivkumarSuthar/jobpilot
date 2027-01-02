@@ -1,10 +1,13 @@
 "use client";
 
 import { Loader2 } from "lucide-react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { AuthShell } from "@/components/AuthForm";
-import { Button } from "@/components/ui";
+import { FormError } from "@/components/FormError";
+import { ResultCard, SmallPage } from "@/components/ResultCard";
+import { Button, buttonClass } from "@/components/ui";
 import { api } from "@/lib/api";
 
 export default function EmailReplyPage() {
@@ -28,6 +31,7 @@ function EmailReply() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sendError, setSendError] = useState<string | null>(null); // the form stays, with what they typed
 
   useEffect(() => {
     api
@@ -38,35 +42,57 @@ function EmailReply() {
 
   async function send() {
     setBusy(true);
+    setSendError(null);
     try {
       await api.emailReply(u, r, t, choice, note);
       setDone(true);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't send. Try again.");
+      setSendError(e instanceof Error ? e.message : "Couldn't send. Try again.");
     } finally {
       setBusy(false);
     }
   }
 
-  if (error) return <AuthShell title="Your answer"><p className="text-[15px]">{error}</p></AuthShell>;
+  const home = (variant: "primary" | "secondary") => (
+    <Link href="/" className={buttonClass(variant, "lg", "w-full")}>
+      Open ApplyAlter
+    </Link>
+  );
+  if (error)
+    return (
+      <SmallPage>
+        <ResultCard tone="stopped" title="This link didn't work" action={home("primary")}>
+          {error}
+        </ResultCard>
+      </SmallPage>
+    );
   if (done)
     return (
-      <AuthShell title="Thank you">
-        <p className="text-[15px]">We read every answer. You can come back to ApplyAlter any time.</p>
-      </AuthShell>
+      <SmallPage>
+        <ResultCard tone="done" title="Thank you for telling us" action={home("secondary")}>
+          We read every answer. You can come back to ApplyAlter any time.
+        </ResultCard>
+      </SmallPage>
     );
-  if (!reasons) return <AuthShell title="Your answer"><Loader2 className="h-5 w-5 animate-spin text-accent" /></AuthShell>;
+  if (!reasons)
+    return (
+      <SmallPage>
+        <ResultCard icon={Loader2} title="Opening your answer" className="[&_svg]:animate-spin">
+          This takes a second.
+        </ResultCard>
+      </SmallPage>
+    );
   return (
     <AuthShell title="What was the reason?">
       <div className="space-y-2" role="radiogroup" aria-label="Reason">
         {reasons.map((text, i) => (
           <label
             key={text}
-            className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3.5 text-[15px] ${
+            className={`flex cursor-pointer items-center gap-3 rounded-[12px] border p-3.5 text-[15px] ${
               i === choice ? "border-accent font-semibold" : "border-border"
             }`}
           >
-            <input type="radio" name="reason" checked={i === choice} onChange={() => setChoice(i)} />
+            <input type="radio" name="reason" className="h-4 w-4 accent-[var(--accent)]" checked={i === choice} onChange={() => setChoice(i)} />
             {text}
           </label>
         ))}
@@ -77,11 +103,12 @@ function EmailReply() {
           value={note}
           maxLength={500}
           onChange={(e) => setNote(e.target.value)}
-          className="focus-ring mt-1.5 h-24 w-full rounded-xl border border-border bg-surface p-3 text-[15px] font-normal"
+          className="focus-ring mt-1.5 h-24 w-full rounded-[12px] border border-border bg-surface p-3 text-[15px] font-normal"
         />
       </label>
+      <FormError message={sendError} className="mt-3" />
       <Button variant="primary" size="lg" className="mt-4 w-full" loading={busy} onClick={send}>
-        Send
+        Send my answer
       </Button>
     </AuthShell>
   );

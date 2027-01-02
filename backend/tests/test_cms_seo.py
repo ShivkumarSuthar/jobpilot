@@ -414,6 +414,18 @@ def test_shorter_header_moves_defaults_and_keeps_admin_changes(cms_env):
         assert [x[1] for x in by["pages_legal"]] == ["/about", "/careers", "/contact"]
 
 
+def test_saved_naukri_form_claim_is_corrected_once(cms_env):
+    conn = db.connect()
+    cms_seo.ensure_seed(conn)
+    conn.execute("UPDATE cms_nav_items SET subtitle = 'LinkedIn, Naukri & Workday autofill' WHERE label = 'Chrome Extension'")
+    conn.execute("UPDATE cms_nav_items SET subtitle = 'my own words' WHERE label = 'Pricing'")
+    db.set_setting(conn, "cms_seed_2026_12_naukri_words", False)
+    cms_seo._seed_2026_12_naukri_words(conn, "2026-12-27T00:00:00")
+    conn.commit()
+    sub = {r["label"]: r["subtitle"] for r in conn.execute("SELECT label, subtitle FROM cms_nav_items").fetchall()}
+    assert sub["Chrome Extension"] == "LinkedIn, Indeed & Workday autofill" and sub["Pricing"] == "my own words"
+
+
 def test_signup_leaves_sitemap_and_new_guides_join_it(cms_env):
     """The sign-up form is noindex (once, also on existing sites); /how-it-works and the no-calls guide are listed."""
     conn = db.connect()

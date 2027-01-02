@@ -201,7 +201,7 @@ export function TailorResult({
     <div className="flex flex-col gap-4 pb-28 sm:pb-0">
       {/* 1. Is it ready? + what now */}
       <section
-        className="flex flex-col gap-3.5 rounded-[18px] border border-[var(--line)] p-4 sm:flex-row sm:items-center sm:justify-between"
+        className="flex flex-col gap-3.5 rounded-[16px] border border-[var(--line)] p-4 sm:flex-row sm:items-center sm:justify-between"
         style={{ background: "linear-gradient(135deg, var(--mint) 0%, var(--surface) 70%)" }}
       >
         <div className="min-w-0">
@@ -218,10 +218,10 @@ export function TailorResult({
                 Proven match {before}% → <span className={serious ? "text-warning" : "text-success"}>{after}%</span>
               </span>
             )}
-            <span className="text-[12.5px] font-medium text-[var(--muted)]">· {saving ? "Saving…" : "✓ Saved"}</span>
+            <span className="text-[13px] font-medium text-[var(--muted)]">· {saving ? "Saving…" : "✓ Saved"}</span>
           </p>
           {/* A count you can read in a second, not the AI's keyword-stuffed sentence (that one opens the Changes view) */}
-          <p className="mt-1.5 text-[13.5px]">
+          <p className="mt-1.5 text-[14px]">
             {changes.length > 0 ? `${changes.length} line${changes.length > 1 ? "s" : ""} changed` : "No lines changed"}
             {keywords.length > 0 && ` · ${keywords.length} job keyword${keywords.length > 1 ? "s" : ""} added`}
             {changes.length > 0 && (
@@ -264,7 +264,7 @@ export function TailorResult({
           <button
             type="button"
             onClick={() => setView("gaps")}
-            className="mb-3 flex w-full items-center justify-between gap-3 rounded-[14px] border border-[var(--line)] bg-warning-soft px-3.5 py-2.5 text-left text-[13.5px] hover:border-[var(--border-strong)]"
+            className="mb-3 flex w-full items-center justify-between gap-3 rounded-[16px] border border-[var(--line)] bg-warning-soft px-3.5 py-2.5 text-left text-[14px] hover:border-[var(--border-strong)]"
           >
             <span>
               <b>{serious} problem{serious > 1 ? "s" : ""}</b> a recruiter would notice: {issues.filter((i) => i.severity !== "low").slice(0, 2).map((i) => i.title).join(" · ")}
@@ -276,7 +276,7 @@ export function TailorResult({
           <button
             type="button"
             onClick={() => setView("gaps")}
-            className="mb-3 flex w-full items-center justify-between gap-3 rounded-[14px] border border-[var(--line)] bg-warning-soft px-3.5 py-2.5 text-left text-[13.5px] hover:border-[var(--border-strong)]"
+            className="mb-3 flex w-full items-center justify-between gap-3 rounded-[16px] border border-[var(--line)] bg-warning-soft px-3.5 py-2.5 text-left text-[14px] hover:border-[var(--border-strong)]"
           >
             <span>
               <b>{gaps} thing{gaps > 1 ? "s" : ""}</b> the job asks for {gaps > 1 ? "aren't" : "isn't"} on your resume. Know any? Add {gaps > 1 ? "them" : "it"} for a better match.
@@ -284,13 +284,13 @@ export function TailorResult({
             <span className="shrink-0 font-semibold whitespace-nowrap">Fix gaps →</span>
           </button>
         )}
-        <p className="mb-2 text-[12.5px] text-[var(--muted)]">Click any text to edit. It saves by itself.</p>
+        <p className="mb-2 text-[13px] text-[var(--muted)]">Click any text to edit. It saves by itself.</p>
         <Sheet resume={draft} edit={edit} />
       </div>
 
       {/* Fix gaps: what the job asks for that the resume doesn't show. Stays mounted so ticks survive a tab switch. */}
       <div role="tabpanel" id="tr-panel-gaps" aria-labelledby="tr-tab-gaps" hidden={view !== "gaps"} className={`${view === "gaps" ? "flex" : "hidden"} flex-col gap-3`}>
-        {fitWarning && <p className="rounded-[14px] bg-warning-soft px-3.5 py-2.5 text-[13.5px] text-warning">⚠ {fitWarning}</p>}
+        {fitWarning && <p className="rounded-[16px] bg-warning-soft px-3.5 py-2.5 text-[14px] text-warning">⚠ {fitWarning}</p>}
         <FixSteps
           key={`${issues.map((x) => x.title).join("|")}#${gapSkills.join("|")}#${gapWork.join("|")}`} /* new findings start a fresh walk-through */
           jobId={jobId}
@@ -303,7 +303,7 @@ export function TailorResult({
         />
         <StrongerSteps key={resume.summary /* a new resume asks fresh questions */} jobId={jobId} refining={refining} onRefine={refineThenShow} />
         {shortlistTip && (
-          <p className="rounded-[14px] border border-[var(--line)] bg-[var(--panel)] px-3.5 py-2.5 text-[13.5px]">
+          <p className="rounded-[16px] border border-[var(--line)] bg-[var(--panel)] px-3.5 py-2.5 text-[14px]">
             <b>Tip to get shortlisted:</b> {shortlistTip}
           </p>
         )}
@@ -311,11 +311,11 @@ export function TailorResult({
 
       {/* Changes: every line before -> now, with why */}
       <div role="tabpanel" id="tr-panel-changes" aria-labelledby="tr-tab-changes" hidden={view !== "changes"}>
-        {resume.notes?.changes && <p className="mb-3 rounded-[14px] bg-[var(--panel)] px-3.5 py-2.5 text-[13.5px] leading-[1.55]">{resume.notes.changes}</p>}
+        {resume.notes?.changes && <p className="mb-3 rounded-[16px] bg-[var(--panel)] px-3.5 py-2.5 text-[14px] leading-[1.55]">{resume.notes.changes}</p>}
         {changes.length > 0 ? (
           <ChangesTable changes={changes} keywords={keywords} hasMaster={!!master} />
         ) : (
-          <p className="rounded-[14px] bg-[var(--panel)] p-4 text-[13.5px] text-[var(--muted)]">Nothing differs from your master resume yet.</p>
+          <p className="rounded-[16px] bg-[var(--panel)] p-4 text-[14px] text-[var(--muted)]">Nothing differs from your master resume yet.</p>
         )}
       </div>
 
@@ -447,19 +447,19 @@ function DownloadButton({ resume, className = "", up = false }: { resume: Tailor
         <>
           <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
           <div
-            className={`absolute right-0 z-40 w-[260px] rounded-[14px] border border-[var(--line)] bg-[var(--surface)] p-1.5 shadow-[var(--shadow-lg)] ${up ? "bottom-full mb-2" : "top-full mt-2"} max-sm:left-0`}
+            className={`absolute right-0 z-40 w-[260px] rounded-[16px] border border-[var(--line)] bg-[var(--surface)] p-1.5 shadow-[var(--shadow-lg)] ${up ? "bottom-full mb-2" : "top-full mt-2"} max-sm:left-0`}
           >
-            <p className="px-2.5 pt-1 pb-1.5 text-[11.5px] font-bold tracking-[0.05em] text-[var(--muted)] uppercase">Pick a look</p>
+            <p className="px-2.5 pt-1 pb-1.5 text-[12px] font-bold tracking-[0.05em] text-[var(--muted)] uppercase">Pick a look</p>
             {fileKind && (
               <button
                 type="button"
                 onClick={() => download(MY_DESIGN.id)}
                 title={myDesignDesc(fileKind)}
-                className="block w-full rounded-[10px] px-2.5 py-2 text-left hover:bg-[var(--surface-2)]"
+                className="block w-full rounded-[12px] px-2.5 py-2 text-left hover:bg-[var(--surface-2)]"
               >
-                <span className="block text-[13.5px] font-semibold">
+                <span className="block text-[14px] font-semibold">
                   {MY_DESIGN.name}
-                  {look === MY_DESIGN.id && <span className="ml-1.5 text-[11.5px] font-medium text-[var(--muted)]">· last used</span>}
+                  {look === MY_DESIGN.id && <span className="ml-1.5 text-[12px] font-medium text-[var(--muted)]">· last used</span>}
                 </span>
                 <span className="block text-[12px] text-[var(--muted)]">{MY_DESIGN.tag}</span>
               </button>
@@ -469,11 +469,11 @@ function DownloadButton({ resume, className = "", up = false }: { resume: Tailor
                 key={t.id}
                 type="button"
                 onClick={() => download(t.id)}
-                className="block w-full rounded-[10px] px-2.5 py-2 text-left hover:bg-[var(--surface-2)]"
+                className="block w-full rounded-[12px] px-2.5 py-2 text-left hover:bg-[var(--surface-2)]"
               >
-                <span className="block text-[13.5px] font-semibold">
+                <span className="block text-[14px] font-semibold">
                   {t.name}
-                  {t.id === look && <span className="ml-1.5 text-[11.5px] font-medium text-[var(--muted)]">· last used</span>}
+                  {t.id === look && <span className="ml-1.5 text-[12px] font-medium text-[var(--muted)]">· last used</span>}
                 </span>
                 <span className="block text-[12px] text-[var(--muted)]">{t.tag}</span>
               </button>
@@ -498,7 +498,7 @@ function ChangesTable({ changes, keywords, hasMaster }: { changes: Change[]; key
   return (
     <div className="mb-3 overflow-hidden rounded-[16px] border border-[var(--line)] bg-[var(--surface)]">
       {!hasMaster && (
-        <p className="m-3 rounded-[10px] bg-warning-soft px-3 py-2 text-[12.5px] text-warning">
+        <p className="m-3 rounded-[12px] bg-warning-soft px-3 py-2 text-[13px] text-warning">
           Your master resume isn&apos;t saved in structured form yet, so every line shows as new.
         </p>
       )}
@@ -524,7 +524,7 @@ function ChangesTable({ changes, keywords, hasMaster }: { changes: Change[]; key
               <tr key={c.key} className="block border-b border-[var(--line)] px-3.5 py-2.5 last:border-b-0 sm:table-row sm:p-0">
                 <Td col="Section">
                   <span className="font-bold text-[var(--ink)]">{c.section}</span>
-                  <span className="block text-[11.5px] text-[var(--muted)]">{c.sub}</span>
+                  <span className="block text-[12px] text-[var(--muted)]">{c.sub}</span>
                 </Td>
                 <Td col="Before" className="text-[var(--muted)]">
                   {c.before || <em>Not there</em>}
@@ -532,7 +532,7 @@ function ChangesTable({ changes, keywords, hasMaster }: { changes: Change[]; key
                 <Td col="Now">{c.after ? <Hl text={c.after} keywords={keywords} /> : <em className="text-[var(--muted)]">Removed</em>}</Td>
                 <Td col="Why">
                   <span className="inline-flex rounded-full bg-success-soft px-2 py-0.5 text-[11px] font-bold whitespace-nowrap text-success">{w.chip}</span>
-                  <span className="mt-0.5 block text-[11.5px] text-[var(--muted)]">{w.note}</span>
+                  <span className="mt-0.5 block text-[12px] text-[var(--muted)]">{w.note}</span>
                 </Td>
               </tr>
             );
@@ -600,11 +600,11 @@ function Sheet({
     });
   return (
     <div className="rounded-[16px] border border-[var(--line)] bg-white px-[18px] py-5 text-[14px] leading-[1.56] text-[#151a23] shadow-[0_8px_24px_rgba(36,65,74,0.08)] sm:px-[34px] sm:py-[30px]">
-      <h3 className="text-[22px] font-bold">
+      <h3 className="text-[24px] font-bold">
         <Ed label="Name" value={r.name} onChange={(v) => edit((d) => ({ ...d, name: v }))} />
       </h3>
-        <Ed label="Headline" className="block text-[13.5px] font-semibold" value={r.headline} onChange={(v) => edit((d) => ({ ...d, headline: v }))} />
-      {contact && <p className="mt-0.5 text-[12.5px] text-[#5b6474]">{contact}</p>}
+        <Ed label="Headline" className="block text-[14px] font-semibold" value={r.headline} onChange={(v) => edit((d) => ({ ...d, headline: v }))} />
+      {contact && <p className="mt-0.5 text-[13px] text-[#5b6474]">{contact}</p>}
 
       {r.summary && (
         <>
@@ -717,10 +717,10 @@ export function TailorRunning({ company }: { company: string }) {
     return () => clearInterval(t);
   }, [steps.length]);
   return (
-    <section className="mx-auto my-3 w-full max-w-[720px] rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-5" aria-live="polite">
+    <section className="mx-auto my-3 w-full max-w-[720px] rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-5" aria-live="polite">
       <div className="mb-3.5">
-        <h2 className="text-[25px] leading-[1.15] font-semibold">Tailoring your resume now…</h2>
-        <p className="mt-1 text-[13.5px] text-[var(--muted)]">
+        <h2 className="text-[24px] leading-[1.15] font-semibold">Tailoring your resume now…</h2>
+        <p className="mt-1 text-[14px] text-[var(--muted)]">
           Aligning your master resume with {company ? `${company}'s` : "this job's"} JD. Takes about half a minute; you can keep browsing.
         </p>
       </div>

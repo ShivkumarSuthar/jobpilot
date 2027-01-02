@@ -73,7 +73,6 @@ const APP_PRIVATE_PREFIXES = [
   "/account",
   "/score",
   "/portals",
-  "/auto-apply",
   "/share",
   "/guide",
   "/admin",
@@ -236,6 +235,6 @@ export async function middleware(req: NextRequest) {
 }
 
 export const config = {
-  // Everything except API proxy, Next internals and static files.
-  matcher: ["/((?!api|_next|favicon.ico|.*\\..*).*)"],
+  // Everything except API proxy, Next internals, the backend's refresh call and static files.
+  matcher: ["/((?!api|_next|site-refresh$|favicon.ico|.*\\..*).*)"],
 };

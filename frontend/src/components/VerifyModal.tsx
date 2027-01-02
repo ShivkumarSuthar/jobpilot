@@ -10,6 +10,7 @@ import { useToast } from "./Toast";
 import { Url } from "./Url";
 import { ChangeEmail, CodeHelp, useCodeState } from "./EmailCodeHelp";
 import { FormError, badCls, badField } from "./FormError";
+import { AsyncButton } from "./AsyncButton";
 import { Button } from "./ui";
 
 /** Just-in-Time Verify Modal: opens over the live dashboard ONLY when the user clicks an AI/Sparks action
@@ -106,7 +107,7 @@ export function VerifyModal({ user, onVerified }: { user: User; onVerified: () =
     window.dispatchEvent(new Event(COINS_EVENT));
     close();
     if (pendingAction) {
-      toast("Verified! Free welcome Sparks unlocked — continuing your action.");
+      toast("Verified! Free welcome Sparks unlocked. Going on with what you started.");
       await pendingAction();
     } else {
       toast("Verified! Your free welcome Sparks are now unlocked.");
@@ -135,7 +136,7 @@ export function VerifyModal({ user, onVerified }: { user: User; onVerified: () =
     ? detail.company
       ? `Unlock free Sparks & tailor for ${detail.company}`
       : "Unlock your free welcome Sparks"
-    : "Confirm your email to unlock AI & Sparks";
+    : "Enter the code from your email";
 
   return (
     <Portal>
@@ -147,50 +148,47 @@ export function VerifyModal({ user, onVerified }: { user: User; onVerified: () =
         onClick={close}
       >
         <div
-          className="modal-panel-in relative w-full max-w-[460px] rounded-[26px] border border-[var(--line)] bg-[var(--surface)] p-6 shadow-[var(--shadow-lg)] sm:p-7"
+          className="modal-panel-in relative w-full max-w-[460px] rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-6 shadow-[var(--shadow-lg)] sm:p-7"
           onClick={(e) => e.stopPropagation()}
         >
           <button
             type="button"
             onClick={close}
             aria-label="Close"
-            className="focus-ring absolute top-4 right-4 flex h-8 w-8 items-center justify-center rounded-[10px] bg-[var(--surface-2)] text-[var(--muted)] hover:text-[var(--foreground)]"
+            className="focus-ring absolute top-4 right-4 flex h-8 w-8 items-center justify-center rounded-[12px] bg-[var(--surface-2)] text-[var(--muted)] hover:text-[var(--foreground)]"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
 
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-[16px] border border-[var(--accent-mid,var(--line))] bg-[var(--accent-soft,var(--mint))] text-[var(--green)]">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[var(--surface-2)] text-[var(--ink)]">
             {isPhone ? <Smartphone className="h-6 w-6" aria-hidden="true" /> : <MailCheck className="h-6 w-6" aria-hidden="true" />}
           </div>
 
-          <h2 id="jit-verify-title" className="mt-4 text-center text-[21px] font-bold leading-snug tracking-[-0.02em] text-[var(--ink)]">
+          <h2 id="jit-verify-title" className="mt-4 text-center text-[20px] font-bold leading-snug tracking-[-0.02em] text-[var(--ink)]">
             {headline}
           </h2>
-          <p className="mt-1.5 text-center text-[13.5px] leading-relaxed text-[var(--muted)]">
+          <p className="mt-1.5 text-center text-[14px] leading-relaxed text-[var(--muted)]">
             {isPhone && detail.legacyDeadline !== undefined
               ? `Please add your mobile number${deadlineLabel(detail.legacyDeadline) ? ` by ${deadlineLabel(detail.legacyDeadline)}` : ""}. After that, AI actions and Sparks need it. You can close this for now.`
               : isPhone
               ? detail.company
                 ? detail.autoRuns
-                  ? `One-time check — right after OTP, your ${detail.actionLabel || "AI action"} starts automatically.`
-                  : `One-time check — right after OTP, we’ll open ${detail.company} ready to tailor.`
+                  ? `Only once. Right after the code, your ${detail.actionLabel || "AI action"} starts automatically.`
+                  : `Only once. Right after the code, we open ${detail.company} ready to tailor.`
                 : "One-time mobile check to unlock free Sparks, AI match scores, and tailored resumes."
               : notSent
               ? <>We couldn&rsquo;t send a code to {address}.</>
               : mail === "sending"
               ? <>Sending a 6-digit code to {address}…</>
-              : <>We sent a 6-digit code to {address}. Enter it to unlock AI actions and free Sparks.</>}
+              : <>We sent a 6-digit code to {address}. It unlocks your free sparks.</>}
           </p>
 
           {(detail.title || detail.company) && (
-            <div className="mt-4 flex items-center justify-between gap-3 rounded-[14px] border border-[var(--line)] bg-[var(--surface-2)]/65 px-3.5 py-2.5">
+            <div className="mt-4 flex items-center justify-between gap-3 rounded-[16px] border border-[var(--line)] bg-[var(--surface-2)]/65 px-3.5 py-2.5">
               <div className="min-w-0">
-                {detail.title && <b className="block truncate text-[13.5px] text-[var(--ink)]">{detail.title}</b>}
+                {detail.title && <b className="block truncate text-[14px] text-[var(--ink)]">{detail.title}</b>}
                 {detail.company && <span className="block truncate text-[12px] text-[var(--muted)]">{detail.company}</span>}
               </div>
-              <span className="shrink-0 rounded-full bg-[var(--success-soft)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--success)]">
-                Queued
-              </span>
             </div>
           )}
 
@@ -230,26 +228,28 @@ export function VerifyModal({ user, onVerified }: { user: User; onVerified: () =
                 />
                 <FormError message={error} />
                 <Button variant="primary" className="w-full" onClick={() => void verifyEmailCode()} loading={checking}>
-                  Verify &amp; unlock Sparks
+                  Verify
                 </Button>
-                <Button variant="secondary" className="w-full" onClick={() => sendCode(false)} loading={sending}>
-                  {notSent ? "Send the code again" : "Send a new 6-digit code"}
-                </Button>
-                <button
-                  type="button"
-                  onClick={() => (setError(null), setChanging(true))}
-                  className="focus-ring block w-full py-1 text-center text-[13px] font-medium text-[var(--muted)] hover:text-[var(--foreground)] hover:underline"
-                >
-                  Wrong email? Change it
-                </button>
+                <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-1 pt-1.5 text-[13px] font-semibold text-[var(--ink)]">
+                  <AsyncButton type="button" onClick={() => sendCode(false)} loading={sending} className="focus-ring rounded py-1 underline underline-offset-2">
+                    {notSent ? "Send it again" : "Send a new code"}
+                  </AsyncButton>
+                  <button
+                    type="button"
+                    onClick={() => (setError(null), setChanging(true))}
+                    className="focus-ring rounded py-1 underline underline-offset-2"
+                  >
+                    Change my email
+                  </button>
+                </div>
                 {mail !== "sending" && <CodeHelp state={codeState} onChangeEmail={() => (setError(null), setChanging(true))} />}
               </div>
             )}
           </div>
 
-          <p className="mt-3 text-center text-[12px] text-[var(--muted)]">
-            Used only to verify your account. Never shared or spammed.
-          </p>
+          {isPhone && (
+            <p className="mt-3 text-center text-[13px] text-[var(--muted)]">We use your number only to check your account.</p>
+          )}
 
           <button
             type="button"

@@ -35,7 +35,7 @@ export function FollowUps({ refreshKey = 0, onSent }: { refreshKey?: number; onS
     <Card className="p-4 sm:px-5 sm:py-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 text-sm">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-warning-soft text-warning">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[12px] bg-warning-soft text-warning">
             <AlarmClock className="h-4 w-4" />
           </span>
           <div>
@@ -90,7 +90,7 @@ export function JobFollowUp({ jobId, onSent }: { jobId: number; onSent?: () => v
   }, [jobId]);
   if (!item) return null;
   return (
-    <div className="rounded-xl border border-[var(--line)] bg-warning-soft/40 px-3.5 py-1">
+    <div className="rounded-[12px] border border-[var(--line)] bg-warning-soft/40 px-3.5 py-1">
       <p className="flex items-center gap-2 pt-2.5 text-sm font-semibold">
         <AlarmClock className="h-4 w-4 text-warning" /> No reply yet: a follow-up is ready (free)
       </p>
@@ -168,7 +168,7 @@ function FollowUpItem({
   return (
     <li className="py-3">
       {!hideHeader && (
-      <button onClick={onToggle} className="focus-ring flex w-full items-center gap-3 rounded-lg text-left" aria-expanded={open}>
+      <button onClick={onToggle} className="focus-ring flex w-full items-center gap-3 rounded-[8px] text-left" aria-expanded={open}>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-semibold">{job.title}</span>
           <span className="block truncate text-xs text-muted">

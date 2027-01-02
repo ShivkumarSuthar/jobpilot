@@ -83,7 +83,7 @@ def test_master_resume_pdf():
 def test_profile_suggestions_come_from_account_and_resume(client):
     d = client.get("/api/apply/profile").json()
     s = d["suggested"]
-    assert (s["first_name"], s["last_name"], s["email"]) == ("Asha", "Rao", "k@x.com")
+    assert (s["first_name"], s["last_name"], s["email"]) == ("Asha", "Rao", "asha@example.com")  # the resume's, not the login's
     assert s["phone"] == "+91 98765 43210"
     assert s["linkedin"] == "https://linkedin.com/in/asha-r" and s["github"] == "https://github.com/asharao"
     assert d["saved"] is False and "phone" in d["missing"]
@@ -124,6 +124,22 @@ def test_fill_returns_tailored_pdf_and_records_it(client):
     db.save_job_doc(conn, db.user_by_email(conn, "k@x.com")["id"], job_id, "tailored_resume", {**TAILORED, "headline": "Changed"})
     f = client.get(f"/api/jobs/{job_id}/applications/{app_id}/file")
     assert f.headers["content-type"] == "application/pdf" and "Frontend Engineer" in text_of(f.content)
+
+
+def test_the_login_email_is_used_when_the_resume_has_none():
+    assert apply.suggest("Asha", "k@x.com", {}, "Asha Rao\nReact developer")["email"] == "k@x.com"
+    assert apply.suggest("Asha", "k@x.com", {}, "Email:asha.r@mail.co.in, Pune")["email"] == "asha.r@mail.co.in"
+
+
+def test_a_half_filled_profile_still_gives_the_form_name_and_email(client):
+    client.put("/api/apply/profile", json={"city": "Pune", "notice_period_days": 30})
+    body = {"resume": "master", "page_url": "https://acme.com/careers/dev"}
+    p = client.post(f"/api/jobs/{new_job()}/apply/fill", json=body).json()["profile"]
+    assert (p["first_name"], p["last_name"], p["email"], p["phone"], p["city"]) == ("Asha", "Rao", "asha@example.com", "+91 98765 43210", "Pune")
+    assert client.get("/api/apply/profile").json()["profile"]["email"] == ""  # used, not saved
+    client.put("/api/apply/profile", json={"first_name": "Aisha", "email": "own@x.com"})
+    p = client.post(f"/api/jobs/{new_job()}/apply/fill", json=body).json()["profile"]
+    assert (p["first_name"], p["last_name"], p["email"]) == ("Aisha", "", "own@x.com")
 
 
 def test_fill_with_main_resume_and_no_tailored(client):
@@ -253,3 +269,28 @@ def test_website_preview_uses_the_pdf_type_system():
     assert {k: float(v) for k, v in factor.items()} == {k: v[4] for k, v in pdf.FONT_SETS.items() if k != "noto"}
     tpl = dict(re.findall(r'(\w+): "(\w+)"', block("RESUME_TEMPLATE_FONT")))
     assert {k: v for k, v in tpl.items() if k != "skills"} == pdf.TEMPLATE_FONT
+
+
+@pytest.mark.parametrize("place, city, state, country", [
+    ("Pune, Maharashtra", "Pune", "Maharashtra", "India"),  # the state used to go in as the country
+    ("Pune, Maharashtra, India", "Pune", "Maharashtra", "India"),
+    ("Dubai, UAE", "Dubai", "", "UAE"),
+    ("Pune", "Pune", "", "India"),
+])
+def test_suggest_tells_a_state_from_a_country(place, city, state, country):
+    s = apply.suggest("Asha", "a@b.com", {}, "", {"contact": {"location": place}})
+    assert (s["city"], s["state"], s["country"]) == (city, state, country)
+
+
+def test_suggest_never_pairs_a_city_with_another_citys_state():
+    s = apply.suggest("Asha", "a@b.com", {"search": {"locations": ["Bengaluru"]}}, "", {"contact": {"location": "Pune, Maharashtra"}})
+    assert (s["city"], s["state"], s["country"]) == ("Bengaluru", "", "India")
+
+
+def test_extension_setup_asks_every_apply_profile_field():
+    """A field the panel's setup leaves out stays empty on every form, and nobody is told."""
+    from pathlib import Path
+    js = (Path(__file__).parents[2] / "frontend/extension/panel.js").read_text(encoding="utf-8")
+    texts = js.split("const SETUP_TEXTS = ")[1].split("\n")[0]
+    yes_no = js.split("const SETUP_YES_NO = ")[1].split("\n")[0]
+    assert [k for k in apply.FIELDS if f'"{k}"' not in texts + yes_no] == []

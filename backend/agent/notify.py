@@ -105,12 +105,29 @@ def sync_followups(conn, uid: int) -> None:
              "/tracker")
 
 
+def sync_outreach(conn, uid: int) -> None:
+    """People on LinkedIn to look at today (agent/outreach.py), the same way."""
+    from . import outreach
+    jobs = outreach.remind(conn, uid)
+    n = sum(len(j["people"]) for j in jobs)
+    row = conn.execute("SELECT title FROM notifications WHERE user_id = ? AND key = 'outreach'", (uid,)).fetchone()
+    if not n:
+        if row:
+            resolve(conn, uid, "outreach")
+        return
+    title = f"{n} {'people' if n != 1 else 'person'} to follow up with"
+    if not row or row["title"] != title:
+        names = ", ".join(j["title"] or j["company"] for j in jobs[:3])
+        push(conn, uid, "followup", "outreach", title, f"{names}. See who answered on LinkedIn.", outreach.OPEN_PATH)
+
+
 def listing(conn, uid: int, admin: bool) -> dict:
     """The newest 30 notices for one side (admin_ kinds in admin mode, the rest otherwise) and the unread count.
     Only reads (old notices are removed once a day by prune(), from the scheduler), except a changed follow-up
     count."""
     if not admin:
         sync_followups(conn, uid)
+        sync_outreach(conn, uid)
     side = "kind LIKE 'admin\\_%'" if admin else "kind NOT LIKE 'admin\\_%'"
     rows = conn.execute(f"SELECT id, kind, title, body, link, created_at, read_at FROM notifications "
                         f"WHERE user_id = ? AND {side} ORDER BY created_at DESC, id DESC LIMIT 30", (uid,)).fetchall()

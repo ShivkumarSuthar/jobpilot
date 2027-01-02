@@ -4,8 +4,8 @@ import { PublicHeader } from "@/components/PublicHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { buildRouteMetadata, fetchPublicCmsPage, serializeJsonLd } from "@/lib/seo";
 
-// Cached and rebuilt in the background (ISR); see PUBLIC_REVALIDATE in lib/seo.ts.
-export const revalidate = 60;
+// Cached and rebuilt in the background (ISR); see lib/siteFetch.ts.
+export const revalidate = 86400;
 // No pages at build time: each one is rendered on its first visit, then cached like the others.
 export async function generateStaticParams() {
   return [];
@@ -18,13 +18,16 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params;
   const path = "/" + slug.join("/");
-  const data = await fetchPublicCmsPage(path);
+  const data = canExist(path) ? await fetchPublicCmsPage(path) : null;
   if (!data) notFound();
   return buildRouteMetadata(path, {
     title: data.page.effective_seo.title,
     description: data.page.effective_seo.description,
   });
 }
+
+/** Could this be a page an admin made? (the backend's slug rule) Bots try thousands of others, like /wp-login.php. */
+const canExist = (path: string) => /^\/[a-z0-9][a-z0-9/_-]{0,119}$/.test(path.toLowerCase());
 
 export default async function DynamicCmsPage({
   params,
@@ -33,7 +36,7 @@ export default async function DynamicCmsPage({
 }) {
   const { slug } = await params;
   const path = "/" + slug.join("/");
-  const data = await fetchPublicCmsPage(path);
+  const data = canExist(path) ? await fetchPublicCmsPage(path) : null;
   if (!data) notFound();
 
   const { page, global: g } = data;

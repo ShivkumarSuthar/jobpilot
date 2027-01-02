@@ -1,6 +1,6 @@
 import { fetchPublicBootstrap } from "@/lib/seo";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 86400;
 
 export async function GET() {
   const boot = await fetchPublicBootstrap();
@@ -12,6 +12,6 @@ export async function GET() {
     });
   }
   return new Response(key, {
-    headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
+    headers: { "Content-Type": "text/plain; charset=utf-8" },
   });
 }

@@ -1,4 +1,3 @@
-import { ArrowLeft, Compass, Home } from "lucide-react";
 import Link from "next/link";
 import { PublicHeader } from "@/components/PublicHeader";
 import { SiteFooter } from "@/components/SiteFooter";
@@ -10,23 +9,24 @@ export function NotFoundView() {
       <PublicHeader />
       <main className="mx-auto flex w-full max-w-6xl flex-1 items-center justify-center px-5 py-16">
         <div className="mx-auto max-w-lg text-center">
-          <p className="font-mono text-xs font-semibold tracking-[0.2em] text-muted uppercase">404 · Not found</p>
-          <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">We couldn&apos;t find that page</h1>
-          <p className="mt-3 text-sm leading-relaxed text-muted sm:text-base">
-            The link may be outdated or mistyped. You can head back to the homepage, explore ApplyAlter features, or
-            check your resume score for free.
+          <h1 className="text-[32px] leading-[1.1] text-balance sm:text-[40px]">We couldn&apos;t find that page</h1>
+          <p className="mt-3 text-[15px] leading-relaxed text-pretty text-muted sm:text-[16px]">
+            The link may be old or mistyped. Start again from the home page, or check your resume for free.
           </p>
-          <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
+          <div className="mt-7 flex flex-col justify-center gap-3 sm:flex-row">
             <Link href="/" className={buttonClass("primary", "lg")}>
-              <Home className="h-4 w-4" aria-hidden /> Go home
+              Go to the home page
             </Link>
-            <Link href="/features" className={buttonClass("secondary", "lg")}>
-              <Compass className="h-4 w-4" aria-hidden /> Features
-            </Link>
-            <Link href="/contact" className={buttonClass("ghost", "lg")}>
-              <ArrowLeft className="h-4 w-4" aria-hidden /> Contact support
+            <Link href="/resume-score" className={buttonClass("secondary", "lg")}>
+              Check my resume
             </Link>
           </div>
+          <p className="mt-6 text-[13px] text-muted">
+            Followed a link from us?{" "}
+            <Link href="/contact" className="font-semibold text-foreground underline">
+              Tell us about it
+            </Link>
+          </p>
         </div>
       </main>
       <SiteFooter />

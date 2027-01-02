@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata(): Promise<Metadata> {
   return buildRouteMetadata("/signup", {
-    title: "Sign up",
+    title: "Join ApplyAlter",
     description: "Create a free ApplyAlter account.",
     noindex: true, // a form, not a search result; links from it are still followed
   });

@@ -77,6 +77,41 @@ def test_ranked_is_one_list_from_best_to_weakest(client):
     assert [j["id"] for j in d["ranked"]] == [top, good, most, few, weak]
 
 
+def test_start_list_is_best_first_and_only_jobs_that_can_be_applied_to(client):
+    weak, few, most, top = (add(client.uid, score=35), add(client.uid, skills=["Python"]),
+                            add(client.uid, skills=["Python", "SQL"]), add(client.uid, score=93))
+    add(client.uid, score=99, status="applied")
+    add(client.uid, score=98, status="skipped")
+    add(client.uid, score=97, description=REAL + " Training fee applies")  # a scam
+    closed, no_link = add(client.uid, score=96), add(client.uid, score=95)
+    conn = db.connect()
+    conn.execute("UPDATE jobs SET live_state = 'closed' WHERE id = ?", (closed,))
+    conn.execute("UPDATE jobs SET url = '' WHERE id = ?", (no_link,))
+    conn.execute("UPDATE jobs SET title = 'Senior React Developer' WHERE id = ?", (top,))
+    conn.commit()
+    conn.close()
+    assert client.put("/api/config", json=_with_roles(client, ["UI Developer", "React Developer"])).status_code == 200
+    d = client.get("/api/jobs/start-list").json()
+    assert [j["id"] for j in d["jobs"]] == [top, most, few, weak]
+    assert d["jobs"][0]["role"] == "React Developer" and d["jobs"][0]["url"].startswith("https://")
+    assert d["roles"] == [{"role": "React Developer", "count": 1}]
+
+
+def _with_roles(client, roles):
+    cfg = client.get("/api/config").json()
+    cfg["search"]["keywords"] = roles
+    return cfg
+
+
+def test_role_of_a_title():
+    from agent.dashboard import role_of
+
+    mine = ["UI Developer", "React Developer", "Frontend Engineer"]
+    assert [role_of(t, mine) for t in ("Front-end Developer", "React.js / React Developer", "Senior UI Engineer", "Java Developer")] \
+        == ["Frontend Engineer", "React Developer", "UI Developer", ""]
+    assert role_of("Engineer 5", ["Engineer"]) == "Engineer"
+
+
 def test_counts_have_no_300_cap_and_today_is_right(client):
     conn = db.connect()
     try:

@@ -22,7 +22,7 @@ export function CustomAmountStrip({
     >
       <div className="min-w-0">
         <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <b className="text-[18px] font-bold">Your own amount</b>
+          <b className="text-[20px] font-bold">Your own amount</b>
           <span className="text-[15px] font-semibold tabular-nums">
             from ₹{custom.min_inr.toLocaleString("en-IN")}
           </span>
@@ -55,7 +55,7 @@ export function PaymentsClosedNote({ billing, billingEnabled, className = "" }: 
   return (
     <p
       role="note"
-      className={`rounded-[14px] border border-[var(--line)] bg-[var(--mint)]/60 px-4 py-3 text-[14px] leading-[1.55] text-[var(--foreground)] ${className}`}
+      className={`rounded-[16px] border border-[var(--line)] bg-[var(--mint)]/60 px-4 py-3 text-[14px] leading-[1.55] text-[var(--foreground)] ${className}`}
     >
       <b>Buying sparks isn&apos;t open yet.</b> For now everyone uses free sparks: {sparks(billing.signup_coins)} when you
       sign up{daily > 0 ? <>, plus {sparks(daily)} every weekday</> : null}. The packs below show the prices that will

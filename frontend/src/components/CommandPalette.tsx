@@ -157,7 +157,7 @@ export function CommandPalette() {
             placeholder="Jump to a job, company, page, or action..."
             className="w-full bg-transparent text-sm outline-none placeholder:text-muted"
           />
-          <kbd className="rounded border border-border px-1.5 py-0.5 text-[10px] font-medium text-muted">ESC</kbd>
+          <kbd className="rounded border border-border px-1.5 py-0.5 text-[11px] font-medium text-muted">ESC</kbd>
         </div>
 
         <div className="max-h-[60vh] overflow-y-auto p-2 space-y-3">
@@ -172,7 +172,7 @@ export function CommandPalette() {
                     key={j.id}
                     type="button"
                     onClick={() => go(`/jobs/${j.id}`)}
-                    className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition hover:bg-surface-2"
+                    className="flex w-full items-center gap-3 rounded-[12px] px-2.5 py-2 text-left transition hover:bg-surface-2"
                   >
                     <ScoreRing score={j.score} size={32} />
                     <div className="min-w-0 flex-1">
@@ -198,7 +198,7 @@ export function CommandPalette() {
                     key={id}
                     type="button"
                     onClick={() => go(href)}
-                    className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition hover:bg-surface-2"
+                    className="flex w-full items-center gap-3 rounded-[12px] px-2.5 py-2 text-left transition hover:bg-surface-2"
                   >
                     <Icon className="h-4 w-4 shrink-0 text-muted" />
                     <span className="min-w-0 flex-1 text-sm font-medium">{label}</span>

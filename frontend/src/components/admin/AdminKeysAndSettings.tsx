@@ -452,14 +452,10 @@ export function PlatformSettingsCard({ section, onSaved }: { section: SettingsSe
                   <option value="on">On — Live for all users</option>
                 </Select>
               </Labeled>
-              <Labeled label="Auto apply" hint="Admins can always use it, so you can try it first">
-                <Select
-                  className={INPUT}
-                  value={s.apply_ready_enabled ? "on" : "off"}
-                  onChange={(e) => set("apply_ready_enabled", e.target.value === "on")}
-                >
-                  <option value="off">Off: only admins see it</option>
-                  <option value="on">On: live for all users</option>
+              <Labeled label="LinkedIn tools in the extension" hint="Start connecting and follow-ups. Off = gone for every user at once">
+                <Select className={INPUT} value={s.linkedin_tools ? "on" : "off"} onChange={(e) => set("linkedin_tools", e.target.value === "on")}>
+                  <option value="on">On</option>
+                  <option value="off">Off</option>
                 </Select>
               </Labeled>
               <Labeled label="Min skill matches for a job to be listed" hint="0-20">

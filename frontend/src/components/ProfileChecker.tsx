@@ -98,7 +98,7 @@ export function ProfileChecker({
               role="radio"
               aria-checked={platform === p}
               onClick={() => setPlatform(p)}
-              className={`rounded-[10px] px-4 py-1.5 text-sm font-medium ${platform === p ? "bg-foreground text-background" : "text-muted hover:text-foreground"}`}
+              className={`rounded-[12px] px-4 py-1.5 text-sm font-medium ${platform === p ? "bg-foreground text-background" : "text-muted hover:text-foreground"}`}
             >
               {p === "linkedin" ? "LinkedIn" : "Naukri"}
             </button>

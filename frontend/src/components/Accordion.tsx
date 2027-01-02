@@ -64,7 +64,7 @@ export function Accordion({
           className="focus-ring flex min-w-0 flex-1 items-center gap-3 py-4 text-left"
         >
           {icon && (
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent [&_svg]:h-[18px] [&_svg]:w-[18px]">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] bg-surface-2 text-foreground [&_svg]:h-[18px] [&_svg]:w-[18px]">
               {icon}
             </span>
           )}

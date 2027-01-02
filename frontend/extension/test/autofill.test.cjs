@@ -50,14 +50,16 @@ function actual(el) {
   if (el.type === "checkbox" && el.hasAttribute("data-expect-checked")) return String(el.checked);
   if (el.tagName === "SELECT") return el.selectedIndex > 0 || (el.selectedIndex === 0 && el.options[0].value) ? clean(el.options[el.selectedIndex].textContent) : "";
   if (el.tagName === "INPUT" || el.tagName === "TEXTAREA") return clean(el.value);
+  const pressed = [...el.querySelectorAll("button[aria-pressed]")];
+  if (pressed.length) return pressed.filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => clean(b.textContent)).join(", ");
   const radios = [...el.querySelectorAll("input[type=radio], input[type=checkbox]")];
   if (radios.length) return radios.filter((r) => r.checked).map((r) => clean(r.closest("label")?.textContent || r.labels?.[0]?.textContent || r.value)).join(", ");
   const t = clean(el.textContent);
   return EMPTY.test(t) ? "" : t;
 }
 
-async function run(file) {
-  const html = fs.readFileSync(file, "utf8");
+async function run(file, more) {
+  const html = more ? file : fs.readFileSync(file, "utf8");
   const dom = new JSDOM(html, { runScripts: "dangerously", pretendToBeVisual: true });
   const w = dom.window;
   // jsdom has no layout: everything not hidden counts as visible
@@ -72,6 +74,7 @@ async function run(file) {
   Object.defineProperty(w.HTMLInputElement.prototype, "files", { configurable: true, get() { return this._files || []; }, set(v) { this._files = v; } });
   w.eval(`${applyFormSrc}; window.__applyForm = applyForm;`);
   const res = await w.__applyForm("fill", { profile: PROFILE, appId: 1, jobId: 1, file: { name: "Asha_Verma_Resume.pdf", b64: "JVBERi0xLjQ=" }, history: HISTORY });
+  if (more) return more(w, (changes) => w.__applyForm("fill", { profile: { ...PROFILE, ...changes }, appId: 1, jobId: 1 })).finally(() => w.close());
   // data-expect-count="selector=n": how many of something there should be (blocks added, for example)
   const counts = [...w.document.querySelectorAll("[data-expect-count]")].map((el) => {
     const raw = el.getAttribute("data-expect-count");
@@ -80,7 +83,7 @@ async function run(file) {
     const got = String(w.document.querySelectorAll(sel).length);
     return { name: `count of ${sel}`, want: n, got, ok: got === n };
   });
-  const rows = [...w.document.querySelectorAll("[data-expect], [data-expect-checked]")].map((el) => {
+  const rows = [w.document, ...[...w.document.querySelectorAll("*")].map((x) => x.shadowRoot).filter(Boolean)].flatMap((d) => [...d.querySelectorAll("[data-expect], [data-expect-checked]")]).map((el) => {
     // "{join:dd/mm/yyyy}": the joining date (today + notice period) in that format
     const want = (el.getAttribute("data-expect") ?? el.getAttribute("data-expect-checked")).replace(/\{join:([^}]+)\}/, (_, f) => {
       const d = new Date();
@@ -107,6 +110,17 @@ async function run(file) {
     console.log(`${r.found ? "" : "[form not found] "}${r.file.padEnd(28)} ${good}/${r.rows.length}  ${Math.round((100 * good) / (r.rows.length || 1))}%`);
     for (const x of r.rows.filter((y) => !y.ok)) console.log(`    ✗ ${x.name}: wanted "${x.want}", got "${x.got}"`);
   }
+  // "Fill again" after the details were corrected: our own old answer changes, what the user typed stays.
+  const again = await run('<form><label>First name<input name="fn"></label><label>Email<input type="email" name="em"></label><label>Phone<input type="tel" name="ph"></label><button>Submit application</button></form>', async (w, fill) => {
+    const box = (n) => w.document.querySelector(`[name=${n}]`);
+    const first = box("em").value;
+    box("ph").value = "11111 22222";
+    await fill({ email: "right@example.com", phone: "99999 88888" });
+    return [first === PROFILE.email, box("em").value === "right@example.com", box("ph").value === "11111 22222"];
+  });
+  all += again.length;
+  ok += again.filter(Boolean).length;
+  console.log(`Fill again after a correction: ${again.every(Boolean) ? "right" : `wrong ${again}`}`);
   console.log(`\nAll forms: ${ok}/${all} fields right (${Math.round((100 * ok) / (all || 1))}%)`);
   process.exitCode = ok === all ? 0 : 1;
 })();

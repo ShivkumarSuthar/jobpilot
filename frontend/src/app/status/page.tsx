@@ -1,10 +1,9 @@
-import { AlertTriangle, CheckCircle2, Mail } from "lucide-react";
+import { AlertTriangle, Check } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { BreadcrumbJsonLd } from "@/components/JsonLd";
 import { PublicHeader } from "@/components/PublicHeader";
 import { SiteFooter } from "@/components/SiteFooter";
-import { buttonClass } from "@/components/ui";
 import { buildRouteMetadata } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +18,13 @@ export async function generateMetadata(): Promise<Metadata> {
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://127.0.0.1:8000";
 
 async function checkServices() {
-  const checkedAt = new Date().toISOString();
+  const checkedAt = new Date().toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "numeric",
+    month: "long",
+    hour: "numeric",
+    minute: "2-digit",
+  });
   let apiOk = false;
   let dbOk = false;
   let mailOk: boolean | null = null;
@@ -61,73 +66,59 @@ export default async function StatusPage() {
   const { checkedAt, apiOk, dbOk, mailOk, billingEnabled } = await checkServices();
   const allGood = apiOk && dbOk;
 
-  const components = [
-    { name: "Web application (Frontend)", ok: true, detail: "Serving public & app routes" },
-    { name: "Backend API", ok: apiOk, detail: apiOk ? "Healthy (/api/health)" : "Unreachable" },
-    { name: "PostgreSQL database", ok: dbOk, detail: dbOk ? "Connected" : "Database check failed" },
-    {
-      name: "Support & general email delivery",
-      ok: mailOk !== false,
-      detail: mailOk === true ? "Configured" : mailOk === false ? "Degraded / not configured" : "Unknown",
-    },
-    {
-      name: "Spark checkout (Razorpay)",
-      ok: billingEnabled !== false,
-      detail: billingEnabled === true ? "Enabled" : billingEnabled === false ? "Disabled" : "Unknown",
-    },
+  // Words for people, not for us. Something we simply haven't switched on is "Not open yet", never a fault.
+  const parts: { name: string; detail: string; state: "ok" | "down" | "off" }[] = [
+    { name: "Website", detail: "Pages and free tools", state: "ok" },
+    { name: "Your account and jobs", detail: "Log in, job search, resumes, tracker", state: allGood ? "ok" : "down" },
+    ...(mailOk === null ? [] : [{ name: "Email", detail: "Codes, daily jobs and replies from us", state: mailOk ? ("ok" as const) : ("off" as const) }]),
+    ...(billingEnabled === null ? [] : [{ name: "Payments", detail: "Buying sparks", state: billingEnabled ? ("ok" as const) : ("off" as const) }]),
   ];
+  const WORDS = { ok: "Working", down: "Not working", off: "Not open yet" };
 
   return (
     <div className="flex min-h-screen flex-col">
       <BreadcrumbJsonLd items={[{ name: "Status", path: "/status" }]} />
       <PublicHeader />
-      <main className="mx-auto w-full max-w-4xl flex-1 px-5 py-12 sm:py-16">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <p className="text-xs font-semibold tracking-[0.18em] text-muted uppercase">System status</p>
-            <h1 className="mt-2 text-3xl font-semibold tracking-tight">ApplyAlter operational status</h1>
-          </div>
-          <span
-            className={`inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-sm font-medium ${
-              allGood ? "border-border bg-surface text-foreground" : "border-danger/40 bg-danger-soft text-danger"
-            }`}
-          >
-            {allGood ? <CheckCircle2 className="h-4 w-4 text-success" /> : <AlertTriangle className="h-4 w-4" />}
-            {allGood ? "All core systems operational" : "Service degradation detected"}
-          </span>
-        </div>
+      <main className="mx-auto w-full max-w-3xl flex-1 px-5 py-12 sm:py-16">
+        <span
+          className={`grid h-14 w-14 place-items-center rounded-full ${allGood ? "bg-success-soft text-success" : "bg-danger-soft text-danger"}`}
+          aria-hidden="true"
+        >
+          {allGood ? <Check className="h-6 w-6" strokeWidth={2.25} /> : <AlertTriangle className="h-6 w-6" />}
+        </span>
+        <h1 className="mt-5 text-[32px] leading-[1.1] text-balance sm:text-[40px]">
+          {allGood ? "ApplyAlter is working" : "ApplyAlter has a problem right now"}
+        </h1>
+        <p className="mt-3 text-[15px] text-muted">
+          {allGood ? "" : "We know about it. Your data is safe. "}Checked {checkedAt}, India time.
+        </p>
 
-        <p className="mt-3 text-xs text-muted">Last checked (UTC): {checkedAt}</p>
-
-        <div className="mt-8 divide-y divide-border rounded-[22px] border border-border bg-surface">
-          {components.map((c) => (
-            <div key={c.name} className="flex items-center justify-between gap-4 px-5 py-4">
-              <div>
-                <p className="text-sm font-medium">{c.name}</p>
-                <p className="text-xs text-muted">{c.detail}</p>
-              </div>
+        <ul className="mt-9 divide-y divide-border border-y border-border">
+          {parts.map((c) => (
+            <li key={c.name} className="flex items-center justify-between gap-4 py-4">
+              <span>
+                <span className="block text-[15px] font-semibold">{c.name}</span>
+                <span className="block text-[13px] text-muted">{c.detail}</span>
+              </span>
               <span
-                className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                  c.ok ? "bg-success-soft text-success" : "bg-danger-soft text-danger"
+                className={`flex shrink-0 items-center gap-2 text-[14px] font-semibold ${
+                  c.state === "ok" ? "text-success" : c.state === "down" ? "text-danger" : "text-muted"
                 }`}
               >
-                {c.ok ? "Operational" : "Issue"}
+                <span className="h-2 w-2 rounded-full bg-current" aria-hidden="true" />
+                {WORDS[c.state]}
               </span>
-            </div>
+            </li>
           ))}
-        </div>
+        </ul>
 
-        <div className="mt-8 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-surface p-5">
-          <div>
-            <p className="text-sm font-semibold">Seeing an issue not reflected here?</p>
-            <p className="mt-0.5 text-xs text-muted">
-              Use &ldquo;Report this problem&rdquo; in the app or message us directly—we reply within 2 working days.
-            </p>
-          </div>
-          <Link href="/contact" className={buttonClass("secondary", "md")}>
-            <Mail className="h-4 w-4" aria-hidden /> Contact support
+        <p className="mt-7 text-[14px] text-muted">
+          Something not working for you?{" "}
+          <Link href="/contact" className="font-semibold text-foreground underline">
+            Write to us
           </Link>
-        </div>
+          . We reply within 2 working days.
+        </p>
       </main>
       <SiteFooter />
     </div>

@@ -32,7 +32,7 @@ COMPANY_BOARDS = {"greenhouse", "lever", "ashby", "recruitee", "smartrecruiters"
 SHARED_BOARDS = {"zoho"}
 
 # These APIs return only a snippet of the description, so "very little detail" says nothing about the post.
-SNIPPET_SOURCES = {"adzuna", "jooble", "dataforseo", "careerjet"}
+SNIPPET_SOURCES = {"adzuna", "jooble", "dataforseo", "careerjet", "alert"}
 
 LEVELS = ("scam", "ghost", "caution", "unverified", "verified")  # worst first
 
@@ -176,7 +176,8 @@ def _text_flags(title: str | None, company: str | None, description: str | None)
 
 # Sources that give only the listing (title, company, place), no job description.
 TITLE_ONLY_SOURCES = {"dataforseo"}
-EXCERPT_SOURCES = {"careerjet"}  # a couple of sentences around the search word (~250 characters)
+EXCERPT_SOURCES = {"careerjet",  # a couple of sentences around the search word (~250 characters)
+                   "alert"}      # a job-alert email: only our own note, until the extension reads the page
 
 
 def too_little_to_score(row) -> bool:

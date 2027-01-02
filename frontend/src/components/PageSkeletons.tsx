@@ -1,7 +1,10 @@
 "use client";
 
+import { isAccountPath, isSettingsPath } from "@/lib/settingsNav";
+import { SettingsFrame } from "./SettingsFrame";
 import { usePathname } from "next/navigation";
 import { BrandLockup } from "./BrandMark";
+import { OnboardingSkeleton } from "./onboarding/OnboardingSkeleton";
 import { PublicHeader } from "./PublicHeader";
 import { JobCardSkeleton, Skeleton } from "./ui";
 
@@ -61,44 +64,81 @@ export function DashboardShellSkeleton() {
   );
 }
 
-/** Jobs list skeleton matching 09_App_Jobs_list (4 KPI tiles + filter chips + table). */
+/** Jobs: title + buttons, one line of filters, then plain rows. */
 export function JobsPageSkeleton() {
   return (
     <div aria-busy="true" aria-label="Loading jobs" className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-2">
-          <Skeleton className="h-4 w-56 max-w-[70vw]" />
           <Skeleton className="h-9 w-36" />
+          <Skeleton className="h-4 w-56 max-w-[70vw]" />
         </div>
-        <div className="flex flex-wrap gap-2.5">
-          <Skeleton className="h-10 w-56 !rounded-[12px]" />
-          <Skeleton tone="mint" className="h-10 w-28 !rounded-[12px]" />
+        <div className="flex gap-2.5">
+          <Skeleton className="h-[42px] w-32 !rounded-[12px]" />
+          <Skeleton tone="mint" className="h-[42px] w-36 !rounded-[12px]" />
         </div>
       </div>
 
-      {/* 4 KPI Bento tiles (4th mint) */}
-      <div className="grid grid-cols-12 gap-[14px]">
-        {[0, 1, 2].map((i) => (
-          <div key={i} className="col-span-6 rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)] sm:col-span-3">
-            <Skeleton className="h-3.5 w-20" />
-            <Skeleton className="mt-3 h-10 w-14" />
-            <Skeleton className="mt-2.5 h-3 w-28" />
+      <div className="flex gap-2 overflow-hidden">
+        {[0, 1, 2, 3, 4].map((i) => (
+          <Skeleton key={i} className="h-9 w-24 shrink-0 !rounded-full" />
+        ))}
+      </div>
+      <div className="rounded-[20px] bg-[var(--surface)] shadow-[0_0_0_1px_var(--line)] px-5">
+        {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
+          <div key={i} className="flex h-[70px] items-center gap-5 border-t border-[var(--line)] first:border-t-0">
+            <Skeleton className="h-7 w-9 shrink-0" />
+            <div className="min-w-0 flex-1 space-y-2">
+              <Skeleton className="h-4 w-56 max-w-full" />
+              <Skeleton className="h-3 w-40 max-w-full" />
+            </div>
+            <div className="hidden flex-1 space-y-2 md:block">
+              <Skeleton className="h-3.5 w-52" />
+              <Skeleton className="h-3 w-32" />
+            </div>
+            <Skeleton className="h-3 w-16 shrink-0" />
           </div>
         ))}
-        <div className="col-span-6 rounded-[22px] bg-[var(--mint)] p-5 sm:col-span-3">
-          <Skeleton tone="mint" className="h-3.5 w-24" />
-          <Skeleton tone="mint" className="mt-3 h-10 w-14" />
-          <Skeleton tone="mint" className="mt-2.5 h-3 w-24" />
-        </div>
+      </div>
+    </div>
+  );
+}
 
-        <div className="col-span-12 rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]">
-          <div className="mb-3 flex flex-wrap gap-2 pb-1">
-            {[0, 1, 2, 3, 4, 5].map((i) => (
-              <Skeleton key={i} className="h-8 w-20 !rounded-full" />
-            ))}
+/** Job sources: the band of four, then the sites in three columns. */
+export function SourcesSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Loading job sources" className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="space-y-2">
+          <Skeleton className="h-9 w-36" />
+          <Skeleton className="h-4 w-80 max-w-[70vw]" />
+        </div>
+      </div>
+
+      <div className="rounded-[20px] bg-[var(--surface)] shadow-[0_0_0_1px_var(--line)] grid sm:grid-cols-2 xl:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="space-y-2 px-5 py-5">
+            <Skeleton className="h-4 w-36" />
+            <Skeleton className="h-3.5 w-28" />
           </div>
-          {[0, 1, 2, 3, 4, 5].map((i) => (
-            <JobCardSkeleton key={i} />
+        ))}
+      </div>
+      <div className="rounded-[20px] bg-[var(--surface)] shadow-[0_0_0_1px_var(--line)] p-5">
+        <Skeleton className="h-4 w-32" />
+        <div className="mt-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+          {[0, 1, 2, 3].map((i) => (
+            <Skeleton key={i} className="h-11 w-full !rounded-[12px]" />
+          ))}
+        </div>
+        <div className="mt-4 grid gap-x-7 md:grid-cols-2 xl:grid-cols-3">
+          {Array.from({ length: 12 }, (_, i) => (
+            <div key={i} className="flex h-[68px] items-center gap-3 border-t border-[var(--line)]">
+              <Skeleton className="h-9 w-9 shrink-0 !rounded-[8px]" />
+              <div className="flex-1 space-y-2">
+                <Skeleton className="h-4 w-32" />
+                <Skeleton className="h-3 w-40" />
+              </div>
+            </div>
           ))}
         </div>
       </div>
@@ -112,13 +152,13 @@ export function JobDetailSkeleton() {
     <div aria-busy="true" aria-label="Loading job" className="space-y-5">
       <div className="flex items-center justify-between gap-3">
         <Skeleton className="h-4 w-52 max-w-[60vw]" />
-        <Skeleton className="h-9 w-28 !rounded-[10px]" />
+        <Skeleton className="h-9 w-28 !rounded-[12px]" />
       </div>
 
       <div className="grid grid-cols-12 gap-[14px]">
         {/* Hero s8 */}
         <div
-          className="col-span-12 rounded-[22px] p-5 shadow-[0_0_0_1px_var(--line)] lg:col-span-8"
+          className="col-span-12 rounded-[20px] p-5 shadow-[0_0_0_1px_var(--line)] lg:col-span-8"
           style={{ background: "linear-gradient(140deg, var(--mint) 0%, var(--surface) 65%)" }}
         >
           <div className="flex items-start gap-4">
@@ -130,7 +170,7 @@ export function JobDetailSkeleton() {
           </div>
           <div className="mt-4 flex flex-wrap gap-1.5">
             {[0, 1, 2, 3].map((i) => (
-              <Skeleton key={i} tone="mint" className="h-6 w-16 !rounded-[6px]" />
+              <Skeleton key={i} tone="mint" className="h-6 w-16 !rounded-[8px]" />
             ))}
           </div>
           <div className="mt-5 flex flex-wrap gap-2.5">
@@ -141,7 +181,7 @@ export function JobDetailSkeleton() {
         </div>
 
         {/* Match summary s4 */}
-        <div className="col-span-12 rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)] lg:col-span-4">
+        <div className="col-span-12 rounded-[20px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)] lg:col-span-4">
           <div className="flex justify-between">
             <Skeleton className="h-4 w-24" />
             <Skeleton className="h-3.5 w-20" />
@@ -155,16 +195,16 @@ export function JobDetailSkeleton() {
         </div>
 
         {/* Workspace s7 + People s5 */}
-        <div className="col-span-12 rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)] lg:col-span-7">
+        <div className="col-span-12 rounded-[20px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)] lg:col-span-7">
           <Skeleton className="h-4 w-40" />
           <div className="mt-4 space-y-2.5">
-            <Skeleton className="h-10 w-full !rounded-[10px]" />
-            <Skeleton tone="mint" className="h-12 w-full !rounded-[10px]" />
-            <Skeleton className="h-10 w-full !rounded-[10px]" />
-            <Skeleton tone="mint" className="h-12 w-full !rounded-[10px]" />
+            <Skeleton className="h-10 w-full !rounded-[12px]" />
+            <Skeleton tone="mint" className="h-12 w-full !rounded-[12px]" />
+            <Skeleton className="h-10 w-full !rounded-[12px]" />
+            <Skeleton tone="mint" className="h-12 w-full !rounded-[12px]" />
           </div>
         </div>
-        <div className="col-span-12 rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)] lg:col-span-5">
+        <div className="col-span-12 rounded-[20px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)] lg:col-span-5">
           <Skeleton className="h-4 w-36" />
           {[0, 1, 2].map((i) => (
             <div key={i} className="mt-3.5 flex items-center gap-3 border-t border-[var(--line)] pt-3.5">
@@ -173,13 +213,13 @@ export function JobDetailSkeleton() {
                 <Skeleton className="h-4 w-32" />
                 <Skeleton className="h-3 w-40" />
               </div>
-              <Skeleton className="h-8 w-20 !rounded-[10px]" />
+              <Skeleton className="h-8 w-20 !rounded-[12px]" />
             </div>
           ))}
         </div>
 
         {/* JD s8 + Kit s4 */}
-        <div className="col-span-12 rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)] lg:col-span-8">
+        <div className="col-span-12 rounded-[20px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)] lg:col-span-8">
           <Skeleton className="h-4 w-36" />
           <div className="mt-4 space-y-2.5">
             <Skeleton className="h-3.5 w-full" />
@@ -189,13 +229,13 @@ export function JobDetailSkeleton() {
           </div>
         </div>
         <div className="col-span-12 space-y-[14px] lg:col-span-4">
-          <div className="rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]">
+          <div className="rounded-[20px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]">
             <Skeleton className="h-4 w-32" />
             <Skeleton className="mt-3 h-8 w-full" />
             <Skeleton className="mt-2.5 h-8 w-full" />
             <Skeleton className="mt-2.5 h-8 w-full" />
           </div>
-          <div className="rounded-[22px] bg-[var(--mint)] p-5">
+          <div className="rounded-[20px] bg-[var(--mint)] p-5">
             <Skeleton tone="mint" className="h-4 w-32" />
             <Skeleton tone="mint" className="mt-2 h-12 w-full" />
           </div>
@@ -211,26 +251,13 @@ export function TrackerSkeleton() {
     <div aria-busy="true" aria-label="Loading tracker" className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-2">
-          <Skeleton className="h-4 w-48" />
           <Skeleton className="h-9 w-36" />
+          <Skeleton className="h-4 w-48" />
         </div>
         <div className="flex flex-wrap gap-2">
           <Skeleton className="h-10 w-24 !rounded-[12px]" />
           <Skeleton className="h-10 w-24 !rounded-[12px]" />
         </div>
-      </div>
-
-      <div className="grid grid-cols-12 gap-[14px]">
-        <div className="col-span-12 rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)] lg:col-span-8">
-          <Skeleton className="h-4 w-40" />
-          <Skeleton className="mt-2 h-3.5 w-64" />
-        </div>
-        {[0, 1].map((i) => (
-          <div key={i} className="col-span-6 rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)] lg:col-span-2">
-            <Skeleton className="h-3.5 w-20" />
-            <Skeleton className="mt-3 h-9 w-16" />
-          </div>
-        ))}
       </div>
 
       {/* Phone: stage pills, then one column (matches the real tracker) */}
@@ -277,21 +304,20 @@ export function ResumeSkeleton() {
     <div aria-busy="true" aria-label="Loading resume" className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-2">
-          <Skeleton className="h-4 w-64" />
           <Skeleton className="h-9 w-36" />
+          <Skeleton className="h-4 w-64" />
         </div>
         <div className="flex flex-wrap gap-2.5">
-          <Skeleton className="h-10 w-28 !rounded-[12px]" />
-          <Skeleton className="h-10 w-32 !rounded-[12px]" />
+          <Skeleton className="h-10 w-20 !rounded-[12px]" />
           <Skeleton tone="mint" className="h-10 w-32 !rounded-[12px]" />
         </div>
       </div>
 
-      <Skeleton className="h-10 w-80 max-w-full !rounded-[11px]" />
+      <Skeleton className="h-10 w-80 max-w-full !rounded-[12px]" />
 
       <div className="grid grid-cols-12 gap-[14px]">
-        <div className="col-span-12 rounded-[22px] bg-[var(--surface-2)] p-4 sm:p-7 lg:col-span-7">
-          <div className="mx-auto max-w-[680px] space-y-4 rounded-[6px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)] sm:p-8">
+        <div className="col-span-12 rounded-[20px] bg-[var(--surface-2)] p-4 sm:p-7 lg:col-span-7">
+          <div className="mx-auto max-w-[680px] space-y-4 rounded-[8px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)] sm:p-8">
             <Skeleton className="h-6 w-40" />
             <Skeleton className="h-3.5 w-72 max-w-full" />
             <Skeleton className="mt-4 h-3 w-full" />
@@ -303,7 +329,7 @@ export function ResumeSkeleton() {
           </div>
         </div>
         <div className="col-span-12 space-y-[14px] lg:col-span-5">
-          <div className="rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]">
+          <div className="rounded-[20px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]">
             <Skeleton className="h-4 w-32" />
             <Skeleton className="mt-3 h-12 w-24" />
             <Skeleton className="mt-3 h-2 w-full !rounded-[4px]" />
@@ -311,7 +337,7 @@ export function ResumeSkeleton() {
             <Skeleton className="mt-2 h-8 w-full" />
             <Skeleton className="mt-2 h-8 w-full" />
           </div>
-          <div className="rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]">
+          <div className="rounded-[20px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]">
             <Skeleton className="h-4 w-36" />
             <Skeleton className="mt-4 h-12 w-full" />
             <Skeleton className="mt-2.5 h-12 w-full" />
@@ -322,41 +348,29 @@ export function ResumeSkeleton() {
   );
 }
 
-/** Settings skeleton matching 12_App_Settings (s3 nav pills + s9 form cards). */
+/** The right side of Settings and Account; the title and the left menu are real and stay (SettingsFrame). */
 export function SettingsSkeleton() {
   return (
-    <div aria-busy="true" aria-label="Loading settings" className="space-y-5">
-      <div className="space-y-2">
-        <Skeleton className="h-4 w-48" />
-        <Skeleton className="h-9 w-36" />
-      </div>
-
-      <div className="grid grid-cols-12 gap-[14px]">
-        <div className="col-span-12 space-y-2 rounded-[22px] bg-[var(--surface)] p-4 shadow-[0_0_0_1px_var(--line)] lg:col-span-3">
-          <Skeleton tone="mint" className="h-10 w-full !rounded-[12px]" />
-          <Skeleton className="h-10 w-full !rounded-[12px]" />
-          <Skeleton className="h-10 w-full !rounded-[12px]" />
-          <Skeleton className="h-10 w-full !rounded-[12px]" />
-          <Skeleton className="h-10 w-full !rounded-[12px]" />
-        </div>
-        <div className="col-span-12 space-y-[14px] lg:col-span-9">
-          <div className="rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]">
-            <Skeleton className="h-5 w-44" />
-            <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              <Skeleton className="h-11 w-full !rounded-[12px]" />
-              <Skeleton className="h-11 w-full !rounded-[12px]" />
-              <Skeleton className="h-11 w-full !rounded-[12px]" />
-              <Skeleton className="h-11 w-full !rounded-[12px]" />
+    <div aria-busy="true" aria-label="Loading settings" className="space-y-[14px]">
+      {[4, 2].map((fields) => (
+        <div key={fields} className="rounded-[20px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]">
+          <div className="flex items-center gap-3">
+            <Skeleton className="h-9 w-9 !rounded-[12px]" />
+            <div className="space-y-2">
+              <Skeleton className="h-4 w-36" />
+              <Skeleton className="h-3 w-56 max-w-[50vw]" />
             </div>
-            <Skeleton className="mt-6 h-2 w-full !rounded-[6px]" />
           </div>
-          <div className="rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]">
-            <Skeleton className="h-5 w-32" />
-            <Skeleton className="mt-4 h-12 w-full" />
-            <Skeleton className="mt-3 h-12 w-full" />
+          <div className="mt-6 grid gap-5 sm:grid-cols-2">
+            {Array.from({ length: fields }, (_, i) => (
+              <div key={i} className="space-y-2">
+                <Skeleton className="h-3 w-24" />
+                <Skeleton className="h-11 w-full !rounded-[12px]" />
+              </div>
+            ))}
           </div>
         </div>
-      </div>
+      ))}
     </div>
   );
 }
@@ -375,7 +389,7 @@ export function AdminPageSkeleton() {
 
       <div className="grid grid-cols-2 gap-[14px] xl:grid-cols-4">
         {[0, 1, 2, 3].map((i) => (
-          <div key={i} className="rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]">
+          <div key={i} className="rounded-[20px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]">
             <Skeleton className="h-3.5 w-20" />
             <Skeleton className="mt-3 h-9 w-20" />
             <Skeleton className="mt-3 h-5 w-24 !rounded-full" />
@@ -384,11 +398,11 @@ export function AdminPageSkeleton() {
       </div>
 
       <div className="grid grid-cols-12 gap-[14px]">
-        <div className="col-span-12 rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)] lg:col-span-8">
+        <div className="col-span-12 rounded-[20px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)] lg:col-span-8">
           <Skeleton className="h-5 w-48" />
-          <Skeleton className="mt-4 h-56 w-full !rounded-[14px]" />
+          <Skeleton className="mt-4 h-56 w-full !rounded-[16px]" />
         </div>
-        <div className="col-span-12 rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)] lg:col-span-4">
+        <div className="col-span-12 rounded-[20px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)] lg:col-span-4">
           <Skeleton className="h-5 w-36" />
           <div className="mt-4 space-y-3">
             <Skeleton className="h-9 w-full" />
@@ -415,13 +429,13 @@ export function AppPageSkeleton() {
       </div>
       <div className="grid grid-cols-2 gap-[14px] lg:grid-cols-4">
         {Array.from({ length: 4 }, (_, i) => (
-          <div key={i} className="rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]">
+          <div key={i} className="rounded-[20px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]">
             <Skeleton className="h-3.5 w-20" />
             <Skeleton className="mt-3 h-8 w-14" />
           </div>
         ))}
       </div>
-      <div className="rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]">
+      <div className="rounded-[20px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]">
         {[0, 1, 2, 3].map((i) => (
           <JobCardSkeleton key={i} />
         ))}
@@ -437,7 +451,8 @@ export function SkeletonForRoute(pathname: string) {
   if (pathname === "/jobs" || pathname.startsWith("/jobs?")) return <JobsPageSkeleton />;
   if (pathname.startsWith("/tracker")) return <TrackerSkeleton />;
   if (pathname.startsWith("/score")) return <ResumeSkeleton />;
-  if (pathname.startsWith("/settings")) return <SettingsSkeleton />;
+  if (pathname.startsWith("/portals")) return <SourcesSkeleton />;
+  if (isSettingsPath(pathname) || isAccountPath(pathname)) return <SettingsSkeleton />;
   if (pathname.startsWith("/admin")) return <AdminPageSkeleton />;
   return <AppPageSkeleton />;
 }
@@ -453,6 +468,7 @@ export function RouteAwareAppSkeleton() {
 /** Full app shell skeleton (top bar + rail/admin sidebar + route-matched page skeleton) while AccessGate loads `/api/auth/me`. */
 export function AppShellSkeleton({ pathname = "/dashboard" }: { pathname?: string }) {
   const isAdmin = pathname.startsWith("/admin");
+  if (pathname.startsWith("/onboarding")) return <OnboardingSkeleton />; // its own screen: no menu, its steps on the left
 
   return (
     <div aria-busy="true" aria-label="Loading" className="aa-app-bg">
@@ -461,20 +477,20 @@ export function AppShellSkeleton({ pathname = "/dashboard" }: { pathname?: strin
           <div className="hidden sm:block">
             <div className="aa-top">
               <div className="flex shrink-0 items-center gap-2.5">
-                <BrandLockup variant="dark" iconSize={26} textClassName="text-[18px]" />
+                <BrandLockup variant="dark" iconSize={26} textClassName="text-[20px]" />
                 {isAdmin && (
-                  <span className="rounded-[7px] bg-[var(--green)] px-2 py-[3px] text-[12px] font-bold tracking-[0.04em] text-white">
+                  <span className="rounded-[8px] bg-[var(--green)] px-2 py-[3px] text-[12px] font-bold tracking-[0.04em] text-white">
                     Admin
                   </span>
                 )}
               </div>
               <div className="flex flex-1 items-center gap-6">
                 {!isAdmin && [0, 1, 2, 3, 4].map((i) => (
-                  <Skeleton key={i} tone="dark" className="h-4 w-14 !rounded-md" />
+                  <Skeleton key={i} tone="dark" className="h-4 w-14 !rounded-[8px]" />
                 ))}
               </div>
-              <Skeleton tone="dark" className="h-[38px] w-[38px] !rounded-[11px]" />
-              <Skeleton tone="dark" className="h-[38px] w-[38px] !rounded-[11px]" />
+              <Skeleton tone="dark" className="h-[38px] w-[38px] !rounded-[12px]" />
+              <Skeleton tone="dark" className="h-[38px] w-[38px] !rounded-[12px]" />
               <Skeleton tone="dark" className="h-9 w-28 !rounded-full" />
             </div>
           </div>
@@ -482,10 +498,10 @@ export function AppShellSkeleton({ pathname = "/dashboard" }: { pathname?: strin
           {/* Phone top bar: brand + bell + menu (matches MobileNav) */}
           <div className="flex items-center gap-2.5 bg-[var(--deep)] px-4 pt-3.5 pb-4 sm:hidden">
             <span className="flex-1">
-              <BrandLockup variant="dark" iconSize={24} textClassName="text-[17px]" />
+              <BrandLockup variant="dark" iconSize={24} textClassName="text-[16px]" />
             </span>
-            <Skeleton tone="dark" className="h-9 w-9 !rounded-[11px]" />
-            <Skeleton tone="dark" className="h-9 w-9 !rounded-[11px]" />
+            <Skeleton tone="dark" className="h-9 w-9 !rounded-[12px]" />
+            <Skeleton tone="dark" className="h-9 w-9 !rounded-[12px]" />
           </div>
 
           <div className="aa-inner">
@@ -493,21 +509,27 @@ export function AppShellSkeleton({ pathname = "/dashboard" }: { pathname?: strin
               <aside className="aa-anav hidden lg:flex" aria-hidden="true">
                 <Skeleton className="mx-2.5 my-2 h-3 w-16" />
                 {[0, 1, 2].map((i) => (
-                  <Skeleton key={i} className="my-0.5 h-9 w-full !rounded-[11px]" />
+                  <Skeleton key={i} className="my-0.5 h-9 w-full !rounded-[12px]" />
                 ))}
                 <Skeleton className="mx-2.5 mt-4 mb-2 h-3 w-16" />
                 {[0, 1, 2].map((i) => (
-                  <Skeleton key={i} className="my-0.5 h-9 w-full !rounded-[11px]" />
+                  <Skeleton key={i} className="my-0.5 h-9 w-full !rounded-[12px]" />
                 ))}
                 <Skeleton className="mx-2.5 mt-4 mb-2 h-3 w-16" />
                 {[0, 1, 2, 3].map((i) => (
-                  <Skeleton key={i} className="my-0.5 h-9 w-full !rounded-[11px]" />
+                  <Skeleton key={i} className="my-0.5 h-9 w-full !rounded-[12px]" />
                 ))}
               </aside>
             )}
 
             <main className="min-w-0 flex-1">
-              <div className="aa-page">{SkeletonForRoute(pathname)}</div>
+              <div className="aa-page">
+                {isSettingsPath(pathname) || isAccountPath(pathname) ? (
+                  <SettingsFrame path={pathname}>{SkeletonForRoute(pathname)}</SettingsFrame>
+                ) : (
+                  SkeletonForRoute(pathname)
+                )}
+              </div>
             </main>
           </div>
         </div>
@@ -528,7 +550,7 @@ export function PublicPageSkeleton({ variant = "list" }: { variant?: "list" | "a
             <Skeleton className="h-10 w-full" />
             <Skeleton className="h-10 w-3/4" />
             <Skeleton className="h-4 w-48" />
-            <Skeleton className="my-6 aspect-[16/9] w-full !rounded-[22px]" />
+            <Skeleton className="my-6 aspect-[16/9] w-full !rounded-[20px]" />
             {Array.from({ length: 8 }, (_, i) => (
               <Skeleton key={i} className={`h-4 ${i % 3 === 2 ? "w-2/3" : "w-full"}`} />
             ))}
@@ -544,7 +566,7 @@ export function PublicPageSkeleton({ variant = "list" }: { variant?: "list" | "a
             </div>
             <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
               {Array.from({ length: 6 }, (_, i) => (
-                <div key={i} className="overflow-hidden rounded-[18px] bg-[var(--surface)] shadow-[0_0_0_1px_var(--line)]">
+                <div key={i} className="overflow-hidden rounded-[16px] bg-[var(--surface)] shadow-[0_0_0_1px_var(--line)]">
                   <Skeleton className="aspect-[16/9] w-full !rounded-none" />
                   <div className="space-y-3 p-5">
                     <Skeleton className="h-3.5 w-20" />

@@ -215,7 +215,7 @@ export function JobDrawer({
               onClick={onPrev}
               title="Previous job (←)"
               aria-label="Previous job"
-              className="focus-ring rounded-lg border border-border p-1.5 text-muted transition hover:bg-surface-2 hover:text-foreground disabled:opacity-40"
+              className="focus-ring rounded-[8px] border border-border p-1.5 text-muted transition hover:bg-surface-2 hover:text-foreground disabled:opacity-40"
             >
               <ArrowLeft className="h-4 w-4" />
             </button>
@@ -225,7 +225,7 @@ export function JobDrawer({
               onClick={onNext}
               title="Next job (→)"
               aria-label="Next job"
-              className="focus-ring rounded-lg border border-border p-1.5 text-muted transition hover:bg-surface-2 hover:text-foreground disabled:opacity-40"
+              className="focus-ring rounded-[8px] border border-border p-1.5 text-muted transition hover:bg-surface-2 hover:text-foreground disabled:opacity-40"
             >
               <ArrowRight className="h-4 w-4" />
             </button>
@@ -242,7 +242,7 @@ export function JobDrawer({
             type="button"
             onClick={onClose}
             aria-label="Close preview"
-            className="focus-ring rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-foreground"
+            className="focus-ring rounded-[8px] p-1.5 text-muted hover:bg-surface-2 hover:text-foreground"
           >
             <X className="h-4 w-4" />
           </button>
@@ -282,9 +282,9 @@ export function JobDrawer({
               </div>
 
               {/* Match summary */}
-              <div className="rounded-2xl border border-border bg-surface-2/50 p-4">
+              <div className="border-t border-border pt-5">
                 <div className="flex items-center justify-between gap-3">
-                  <p className="text-xs font-semibold tracking-wide text-muted uppercase">Fit summary</p>
+                  <h3 className="text-[15px] font-semibold">Why it fits</h3>
                   {job.score === null && (
                     <Button size="sm" variant="secondary" loading={scoring} onClick={scoreNow}>
                       <Sparkles className="h-3.5 w-3.5" /> Check AI match score
@@ -326,68 +326,65 @@ export function JobDrawer({
                 )}
               </div>
 
-              {/* Direct AI tools (saves hunting for the bottom button) */}
-              <div>
-                <p className="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">AI tools for this job</p>
-                <div className={`grid gap-2 ${interviewPrepEnabled ? "grid-cols-2" : "grid-cols-1 sm:grid-cols-3"}`}>
+              {/* Straight to each part (saves hunting for the bottom button) */}
+              <div className="border-t border-border pt-5">
+                <h3 className="mb-1 text-[15px] font-semibold">Get this application ready</h3>
+                <div className="divide-y divide-border">
                   <Link
                     href={`/jobs/${job.id}?tab=resume`}
                     replace
                     onClick={leave}
-                    className="focus-ring flex items-center gap-2.5 rounded-xl border border-border bg-background p-3 text-left transition hover:border-foreground/40 hover:bg-surface-2/60"
+                    className="focus-ring flex group items-center gap-3 py-3 text-left"
                   >
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-foreground">
-                      <FilePenLine className="h-4 w-4" aria-hidden />
-                    </span>
+                    <FilePenLine className="h-4 w-4 shrink-0 text-muted" aria-hidden />
                     <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                      <span className="flex items-center gap-1.5 text-sm font-semibold text-foreground group-hover:underline">
                         Tailor resume
                         {job.tailored_resume && <span className="h-1.5 w-1.5 rounded-full bg-success" title="Ready" />}
                       </span>
-                      <span className="block truncate text-[11px] text-muted">
-                        {job.tailored_resume ? "Ready · Edit / PDF" : "Rewrite for role"}
+                      <span className="block truncate text-[13px] text-muted">
+                        {job.tailored_resume ? "Ready to edit or download" : "Rewritten for this job"}
                       </span>
                     </span>
+                    <ArrowRight className="h-4 w-4 shrink-0 text-muted" aria-hidden />
                   </Link>
 
                   <Link
                     href={`/jobs/${job.id}?tab=email`}
                     replace
                     onClick={leave}
-                    className="focus-ring flex items-center gap-2.5 rounded-xl border border-border bg-background p-3 text-left transition hover:border-foreground/40 hover:bg-surface-2/60"
+                    className="focus-ring flex group items-center gap-3 py-3 text-left"
                   >
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-foreground">
-                      <Mail className="h-4 w-4" aria-hidden />
-                    </span>
+                    <Mail className="h-4 w-4 shrink-0 text-muted" aria-hidden />
                     <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                      <span className="flex items-center gap-1.5 text-sm font-semibold text-foreground group-hover:underline">
                         Recruiters &amp; mail
                         {job.hr_email && <span className="h-1.5 w-1.5 rounded-full bg-success" title="Ready" />}
                       </span>
-                      <span className="block truncate text-[11px] text-muted">
-                        {job.hr_email ? "Draft ready · Contacts" : "Find & message"}
+                      <span className="block truncate text-[13px] text-muted">
+                        {job.hr_email ? "Mail is written" : "Find them and write to them"}
                       </span>
                     </span>
+                    <ArrowRight className="h-4 w-4 shrink-0 text-muted" aria-hidden />
                   </Link>
 
                   <Link
                     href={`/jobs/${job.id}?tab=cover`}
                     replace
                     onClick={leave}
-                    className="focus-ring flex items-center gap-2.5 rounded-xl border border-border bg-background p-3 text-left transition hover:border-foreground/40 hover:bg-surface-2/60"
+                    className="focus-ring flex group items-center gap-3 py-3 text-left"
                   >
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-foreground">
-                      <ScrollText className="h-4 w-4" aria-hidden />
-                    </span>
+                    <ScrollText className="h-4 w-4 shrink-0 text-muted" aria-hidden />
                     <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                      <span className="flex items-center gap-1.5 text-sm font-semibold text-foreground group-hover:underline">
                         Cover letter
                         {job.cover_letter && <span className="h-1.5 w-1.5 rounded-full bg-success" title="Ready" />}
                       </span>
-                      <span className="block truncate text-[11px] text-muted">
-                        {job.cover_letter ? "Ready · Copy / PDF" : "Draft tailored letter"}
+                      <span className="block truncate text-[13px] text-muted">
+                        {job.cover_letter ? "Ready to copy or download" : "Written for this job"}
                       </span>
                     </span>
+                    <ArrowRight className="h-4 w-4 shrink-0 text-muted" aria-hidden />
                   </Link>
 
                   {interviewPrepEnabled && (
@@ -395,20 +392,19 @@ export function JobDrawer({
                       href={`/jobs/${job.id}?tab=interview`}
                       replace
                       onClick={leave}
-                      className="focus-ring flex items-center gap-2.5 rounded-xl border border-border bg-background p-3 text-left transition hover:border-foreground/40 hover:bg-surface-2/60"
+                      className="focus-ring flex group items-center gap-3 py-3 text-left"
                     >
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-foreground">
-                        <MessagesSquare className="h-4 w-4" aria-hidden />
-                      </span>
+                      <MessagesSquare className="h-4 w-4 shrink-0 text-muted" aria-hidden />
                       <span className="min-w-0 flex-1">
-                        <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                        <span className="flex items-center gap-1.5 text-sm font-semibold text-foreground group-hover:underline">
                           Interview prep
                           {job.interview_prep && <span className="h-1.5 w-1.5 rounded-full bg-success" title="Ready" />}
                         </span>
-                        <span className="block truncate text-[11px] text-muted">
-                          {job.interview_prep ? "Saved · Review" : "Questions & STAR"}
+                        <span className="block truncate text-[13px] text-muted">
+                          {job.interview_prep ? "Saved" : "Questions you may get"}
                         </span>
                       </span>
+                    <ArrowRight className="h-4 w-4 shrink-0 text-muted" aria-hidden />
                     </Link>
                   )}
                 </div>
@@ -416,7 +412,7 @@ export function JobDrawer({
 
               {/* Description */}
               <div>
-                <h3 className="mb-2.5 text-xs font-semibold tracking-wide text-muted uppercase">Job description</h3>
+                <h3 className="mb-2.5 text-[15px] font-semibold">Job description</h3>
                 <ExpandableText text={job.description} empty="No description provided." collapsedHeight={240} />
               </div>
             </>

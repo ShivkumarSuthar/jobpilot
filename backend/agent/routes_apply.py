@@ -38,9 +38,8 @@ router = APIRouter()
 BEFORE_APPLYING = ("new", "shortlisted", "skipped")
 
 
-@router.get("/api/apply/profile")
-def get_profile(uid: int = Depends(soft_user), conn=Depends(get_conn)):
-    profile = apply.get(conn, uid)
+def _suggested(conn, uid: int) -> tuple[dict, dict | None]:
+    """(what the account and resume already say, the resume in parts)."""
     user = db.user_by_id(conn, uid)
     ctx = account.context(conn, uid)
     s = db.settings(conn, uid)
@@ -56,7 +55,28 @@ def get_profile(uid: int = Depends(soft_user), conn=Depends(get_conn)):
             fallback_name=user["name"] or "",
             fallback_email=user["email"] or "",
         )
-    suggested = apply.suggest(user["name"] or "", user["email"] or "", ctx.cfg, ctx.resume or "", structured)
+    return apply.suggest(user["name"] or "", user["email"] or "", ctx.cfg, ctx.resume or "", structured), structured
+
+
+def form_profile(conn, uid: int) -> dict:
+    """The Apply profile as it goes into a form. A half-filled one (only a city, say) left the name and email empty on
+    every form although the account knows them: those come from the account and the resume. Nothing is saved."""
+    profile = apply.get(conn, uid)
+    contact = ("first_name", "last_name", "email", "phone")
+    if all(profile[k] for k in contact):
+        return profile
+    known, _ = _suggested(conn, uid)
+    if not profile["first_name"] and not profile["last_name"]:  # never half of one name and half of another
+        profile["first_name"], profile["last_name"] = known["first_name"], known["last_name"]
+    for k in ("email", "phone"):
+        profile[k] = profile[k] or known[k]
+    return profile
+
+
+@router.get("/api/apply/profile")
+def get_profile(uid: int = Depends(soft_user), conn=Depends(get_conn)):
+    profile = apply.get(conn, uid)
+    suggested, structured = _suggested(conn, uid)
     suggested_past_companies: list[str] = []
     if isinstance(structured, dict):
         seen_comp: set[str] = set()
@@ -138,7 +158,7 @@ def fill(job_id: int, body: FillRequest, uid: int = Depends(current_user), conn=
     row = db.get(conn, uid, job_id)
     if not row:
         raise HTTPException(404, "Job not found")
-    profile = apply.get(conn, uid)
+    profile = form_profile(conn, uid)
     full_name = applicant_name(conn, uid, profile)
     snapshot, label = resume_snapshot(conn, uid, row, body.resume, full_name)
     name = apply.file_name(profile, full_name, row["company"] if body.resume == "tailored" else None)
@@ -166,6 +186,7 @@ def fill(job_id: int, body: FillRequest, uid: int = Depends(current_user), conn=
         "profile": profile,
         "missing": apply.missing(profile),
         "company": row["company"] or "",
+        "location": row["location"] or "",  # a job abroad: "authorized to work there?" is left to the user
         "remember_answers": apply.remember_on(conn, uid),
         "resume": {"kind": body.resume, "label": label, "file_name": name, "size": len(data),
                    "pdf_base64": base64.b64encode(data).decode()},

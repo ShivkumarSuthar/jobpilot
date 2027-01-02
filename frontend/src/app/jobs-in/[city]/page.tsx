@@ -8,8 +8,8 @@ import { buildBreadcrumbJsonLd, fetchJobMarketCity, fetchPublicBootstrap } from 
 import { SITE, SITE_URL } from "@/lib/site";
 
 /* /jobs-in/<city>: every role with recent openings in one city, linking to its /jobs-in/<city>/<role> page. */
-// Cached and rebuilt in the background (ISR); see PUBLIC_REVALIDATE in lib/seo.ts.
-export const revalidate = 60;
+// Cached and rebuilt in the background (ISR); see lib/siteFetch.ts.
+export const revalidate = 86400;
 // No pages at build time: each one is rendered on its first visit, then cached like the others.
 export async function generateStaticParams() {
   return [];
@@ -116,16 +116,16 @@ export default async function JobMarketCityPage({ params }: Params) {
         </p>
 
         <dl className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
-          <div className="rounded-2xl border border-border bg-surface px-4 py-3.5">
+          <div className="rounded-[16px] border border-border bg-surface px-4 py-3.5">
             <dt className="text-xs text-muted">Recent openings</dt>
             <dd className="mt-1 text-xl font-bold tabular-nums">{totalOpenings}</dd>
           </div>
-          <div className="rounded-2xl border border-border bg-surface px-4 py-3.5">
+          <div className="rounded-[16px] border border-border bg-surface px-4 py-3.5">
             <dt className="text-xs text-muted">Active roles</dt>
             <dd className="mt-1 text-xl font-bold tabular-nums">{listed.length || c.roles.length}</dd>
           </div>
           {updatedLabel && (
-            <div className="col-span-2 rounded-2xl border border-border bg-surface px-4 py-3.5 sm:col-span-1">
+            <div className="col-span-2 rounded-[16px] border border-border bg-surface px-4 py-3.5 sm:col-span-1">
               <dt className="text-xs text-muted">Last refreshed</dt>
               <dd className="mt-1 text-xl font-bold">{updatedLabel}</dd>
             </div>
@@ -138,7 +138,7 @@ export default async function JobMarketCityPage({ params }: Params) {
               <li key={r.role.slug}>
                 <Link
                   href={`/jobs-in/${r.city.slug}/${r.role.slug}`}
-                  className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface p-4 transition hover:border-foreground/30"
+                  className="flex items-center justify-between gap-3 rounded-[16px] border border-border bg-surface p-4 transition hover:border-foreground/30"
                 >
                   <span className="font-semibold">{r.role.name}</span>
                   <span className="text-sm text-muted tabular-nums">
@@ -168,7 +168,7 @@ export default async function JobMarketCityPage({ params }: Params) {
           </section>
         )}
 
-        <section className="mt-12 rounded-2xl border border-border bg-surface p-6">
+        <section className="mt-12 rounded-[16px] border border-border bg-surface p-6">
           <h2 className="text-lg font-semibold">Prepare your application {where}</h2>
           <p className="mt-2 max-w-3xl text-sm leading-relaxed text-muted">
             Before sending applications across {c.city.slug === "remote" ? "remote teams" : c.city.name}, benchmark your

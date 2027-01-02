@@ -79,7 +79,7 @@ export function DailySearchCard({
   }
 
   // In Settings it sits inside the "Daily search" card, so no second frame there.
-  const shell = variant === "settings" ? "py-3.5" : "rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-5";
+  const shell = variant === "settings" ? "py-3.5" : "rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-5";
   if (failed) {
     return (
       <section className={shell}>
@@ -103,7 +103,7 @@ export function DailySearchCard({
     : !st.ready
       ? { text: `${missing} step${missing > 1 ? "s" : ""} left`, tone: "bg-[var(--surface-2)] text-[var(--ink)]" }
       : st.on
-        ? { text: "On", tone: "bg-[var(--mint)] text-[var(--deep-hover)]" }
+        ? { text: "On", tone: "" }
         : { text: "Off", tone: "bg-[var(--surface-2)] text-[var(--grey)]" };
 
   return (
@@ -119,7 +119,8 @@ export function DailySearchCard({
             {st.email_digest ? " and in your inbox" : ""}.
           </p>
         </div>
-        <span className={`shrink-0 rounded-full px-2.5 py-1 text-[12px] font-semibold ${pill.tone}`}>{pill.text}</span>
+        {/* "On" is what the switch below already says */}
+        {pill.text !== "On" && <span className={`shrink-0 rounded-full px-2.5 py-1 text-[12px] font-semibold ${pill.tone}`}>{pill.text}</span>}
       </div>
 
       {!st.ready && <Steps st={st} />}
@@ -130,7 +131,7 @@ export function DailySearchCard({
             <Clock className="h-3.5 w-3.5" aria-hidden="true" /> Have my list ready by (India time)
           </span>
           <Select
-            className="w-full rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3 py-2 text-[14px] text-[var(--ink)]"
+            className="w-full rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3 py-2 text-[14px] text-[var(--ink)]"
             value={st.custom_hour ? String(st.hour) : "default"}
             disabled={saving}
             onChange={(e) =>
@@ -330,7 +331,7 @@ function DailyList() {
       <ul className="mt-2 divide-y divide-[var(--line)]">
         {shown.map((j) => (
           <li key={j.id}>
-            <Link href={`/jobs/${j.id}`} className="focus-ring -mx-2 flex items-start justify-between gap-3 rounded-lg px-2 py-2.5 hover:bg-[var(--surface-2)]">
+            <Link href={`/jobs/${j.id}`} className="focus-ring -mx-2 flex items-start justify-between gap-3 rounded-[8px] px-2 py-2.5 hover:bg-[var(--surface-2)]">
               <span className="min-w-0">
                 <b className="block truncate text-[14px] font-semibold text-[var(--ink)]">{j.title}</b>
                 <span className="block truncate text-[13px] text-[var(--grey)]">

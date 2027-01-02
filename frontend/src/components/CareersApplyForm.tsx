@@ -7,7 +7,7 @@ import { Button, ErrorBox } from "@/components/ui";
 import { trackEvent } from "@/lib/analytics";
 import { api } from "@/lib/api";
 
-const INPUT = "focus-ring h-10 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-accent";
+const INPUT = "focus-ring h-10 w-full rounded-[12px] border border-border bg-background px-3 text-sm focus:border-accent";
 
 export function CareersApplyForm({
   roleTitle,
@@ -91,7 +91,7 @@ export function CareersApplyForm({
 
   if (sent) {
     return (
-      <div className="mt-6 flex items-start gap-3 rounded-[22px] border border-border bg-background p-5 text-sm">
+      <div className="mt-6 flex items-start gap-3 rounded-[20px] border border-border bg-background p-5 text-sm">
         <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-accent" aria-hidden />
         <div>
           <p className="font-semibold">Application sent</p>
@@ -106,7 +106,7 @@ export function CareersApplyForm({
 
   if (contactFormEnabled === false) {
     return (
-      <div className="mt-6 rounded-[22px] border border-border bg-background p-5 text-sm">
+      <div className="mt-6 rounded-[20px] border border-border bg-background p-5 text-sm">
         <p className="font-semibold">Apply by email</p>
         <p className="mt-1.5 leading-relaxed text-muted">
           Send your LinkedIn/portfolio links, 1–2 marketing ideas you&apos;d try first for ApplyAlter, your weekly
@@ -138,7 +138,7 @@ export function CareersApplyForm({
   }
 
   return (
-    <form onSubmit={submit} className="mt-6 grid gap-4 rounded-[22px] border border-border bg-background p-5 sm:grid-cols-2" noValidate>
+    <form onSubmit={submit} className="mt-6 grid gap-4 rounded-[20px] border border-border bg-background p-5 sm:grid-cols-2" noValidate>
       <div className="sm:col-span-2">
         <p className="text-[15px] font-semibold">Apply for {roleTitle}</p>
         <p className="mt-0.5 text-xs text-muted">

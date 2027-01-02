@@ -28,11 +28,11 @@
     color-scheme: light;
   }
 
-  --radius-card: 22px;
+  --radius-card: 20px;
   --radius-panel: 16px;
   --radius-control: 12px;
-  --radius-sm: 10px;
-  --radius-tag: 6px;
+  --radius-sm: 8px;
+  --radius-tag: 8px;
 }
 
 @theme inline {
@@ -126,6 +126,45 @@ select:disabled,
 input:disabled {
   cursor: not-allowed;
 }
+
+/* The Join page (AuthForm.tsx; user, 2026-12-31, from their picture). The left panel is dark in every theme; what lies on it
+   (.auth-glass) gets its own dark tokens. --art-1 and --art-2 are each palette's own (palettes.css). */
+/* .art-panel: the same light on a dark card inside the app (job page's match, best match, the landing page's end). */
+.auth-art,
+.art-panel {
+  --art-3: color-mix(in oklab, var(--art-1), var(--art-2));
+}
+.auth-art,
+.art-panel {
+  background:
+    radial-gradient(46% 42% at 84% 14%, color-mix(in srgb, color-mix(in oklab, var(--green), var(--art-1) 22%) 56%, transparent), transparent 100%),
+    radial-gradient(52% 46% at 104% 60%, color-mix(in srgb, var(--art-2) 46%, transparent), transparent 100%),
+    radial-gradient(60% 40% at 0% 84%, color-mix(in srgb, var(--green) 24%, transparent), transparent 100%),
+    color-mix(in oklab, var(--deep) 42%, #06090b);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+.auth-word {
+  background: linear-gradient(180deg, color-mix(in oklab, var(--art-1), #fff 22%), color-mix(in oklab, var(--art-1), var(--green) 34%));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  text-decoration-color: rgba(255, 255, 255, 0.75);
+}
+.auth-glass {
+  --ink: #f4f7f6;
+  --muted: rgba(255, 255, 255, 0.68);
+  --line: rgba(255, 255, 255, 0.15);
+  --border-strong: rgba(255, 255, 255, 0.35);
+  --surface: rgba(255, 255, 255, 0.07);
+  --surface-2: rgba(255, 255, 255, 0.1);
+  --accent-soft: rgba(255, 255, 255, 0.12);
+  --success: var(--art-1);
+  --lead: var(--art-1);
+  --success-soft: rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(14px);
+}
+.auth-card { box-shadow: 0 24px 60px -28px rgba(0, 0, 0, 0.35); }
+.auth-go { background-image: linear-gradient(90deg, var(--green), color-mix(in oklab, var(--green), #000 20%)) !important; }
 
 /* "I agree to the Terms" box (sign-up): thin rounded square. Same as .au-agree input in the extension's ui.css. */
 .agree-box { appearance: none; flex: none; width: 18px; height: 18px; min-height: 0; margin: 1px 0 0; padding: 0; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface) center / 12px no-repeat; cursor: pointer; transition: background-color .15s, border-color .15s; }
@@ -275,13 +314,13 @@ html {
 }
 
 .btn-soft {
-  background: var(--mint);
+  background: var(--surface-2);
   color: var(--foreground);
   border-color: transparent;
 }
 
 .btn-soft:hover {
-  background: var(--mint-mid);
+  background: var(--line);
 }
 
 /* disabled: the same button, faded, so it never looks like it disappeared */
@@ -383,7 +422,7 @@ html {
 
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: none;
   }
 }
 
@@ -395,35 +434,38 @@ html {
    Same rule in extension/ui.css. */
 ::placeholder { color: color-mix(in srgb, var(--muted) 62%, transparent); font-weight: 400; opacity: 1; }
 
-/* The message cards (components/Toast.tsx, user's reference 2026-12-26): soft tint, coloured edge, solid round icon.
-   --tone = the kind's colour, the same in every palette so green/yellow/red always mean the same. */
+/* The messages (components/Toast.tsx; user, 2027-01-01, dist/redesign/toast-v2-2-dark-neeche-beech.png): a dark bar at
+   the top right, corners like the page's cards. Only the icon has the kind's colour (--tone), the same in every
+   palette so green/yellow/red always mean the same. What is drawn inside (the report form) gets its colours for dark here. */
 .toast-card {
-  --tone: #2f86eb;
+  --tone: #7db8ff;
+  --foreground: #fff;
+  --muted: rgba(255, 255, 255, 0.74);
+  --border: rgba(255, 255, 255, 0.24);
+  --background: rgba(255, 255, 255, 0.08);
+  --surface-2: rgba(255, 255, 255, 0.12);
   pointer-events: auto;
   position: relative;
   display: flex;
   align-items: center;
-  gap: 14px;
-  width: 100%;
-  padding: 14px 12px 14px 14px;
-  border: 1.5px solid var(--tone);
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--tone) 10%, var(--surface));
-  color: var(--foreground);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12);
-}
-.toast-card[data-tone="success"] { --tone: #3ecf5f; }
-.toast-card[data-tone="warning"] { --tone: #fbb91b; }
-.toast-card[data-tone="error"] { --tone: #f55050; }
-.toast-dot {
-  display: grid;
-  width: 40px;
-  height: 40px;
-  flex: none;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--tone);
+  gap: 12px;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 52px;
+  padding: 10px 12px 10px 18px;
+  border-radius: 20px;
+  background: color-mix(in oklab, var(--deep) 60%, #06090b);
   color: #fff;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.28), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+.toast-card[data-tone="success"] { --tone: #5fd38a; }
+.toast-card[data-tone="warning"] { --tone: #f5c451; }
+.toast-card[data-tone="error"] { --tone: #ff8a80; }
+.toast-card[data-tone="busy"] { --tone: rgba(255, 255, 255, 0.8); }
+.toast-card .focus-ring:focus-visible { outline-color: #fff; }
+.toast-dot {
+  flex: none;
+  color: var(--tone);
 }
 
 /* A toast's countdown (components/Toast.tsx): the bar shrinks; when it ends the toast closes. */
@@ -805,6 +847,26 @@ html {
   margin: 14px 0 0 !important;
 }
 
+/* "Start" on a list of jobs (lib/startJobs.ts): the advice to update the profile first; .pu-pop in the extension's ui.css. */
+.start-pop .swal2-title::before {
+  content: "Recommended";
+  display: table;
+  margin: 0 auto 10px;
+  padding: 3px 11px;
+  border-radius: 99px;
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: 0;
+}
+.start-pop .start-two { display: grid; gap: 12px; margin-top: 18px; font-size: 14px; white-space: normal; }
+.start-pop .start-two > div { display: flex; justify-content: space-between; gap: 14px; }
+.start-pop .start-two b { color: var(--foreground); font-weight: 600; text-align: right; }
+.start-pop .swal2-actions { flex-direction: column-reverse; width: 100% !important; }
+.start-pop .swal2-actions button { width: 100%; }
+
 /* Confirm button for what can't be undone (swalConfirm: delete, remove, clear, disable...). */
 .applyalter-swal-popup .swal-danger {
   --sw-red: color-mix(in oklab, var(--danger) 72%, #7f1d1d); /* darker than --danger so white text reads in dark mode */
@@ -835,13 +897,6 @@ html {
   font-size: 14px !important;
   font-weight: 600 !important;
 }
-.applyalter-swal-popup > .applyalter-swal-select {
-  width: auto !important;
-  min-width: 140px !important;
-  margin: 8px auto 0 !important;
-  cursor: pointer;
-}
-
 .applyalter-swal-input:focus {
   border-color: var(--accent) !important;
   box-shadow: 0 0 0 3px var(--ring) !important;

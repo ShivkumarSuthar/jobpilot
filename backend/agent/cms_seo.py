@@ -23,7 +23,6 @@ RESERVED_PREFIXES = (
     "/account",
     "/score",
     "/portals",
-    "/auto-apply",
     "/share",
     "/guide",
     "/print",
@@ -102,7 +101,6 @@ PROTECTED_ROBOTS_DISALLOW = (
     "/settings",
     "/account",
     "/portals",
-    "/auto-apply",
     "/guide$",   # the in-app guide only: a bare "/guide" would also block the public /guides pages
     "/guide/",
     "/score$",   # the in-app score page only (not /resume-score)
@@ -435,7 +433,7 @@ BUILTIN_PAGES: list[dict[str, Any]] = [
         "builtin_key": "chrome-extension",
         "slug": "/chrome-extension",
         "title": "ApplyAlter Chrome Extension",
-        "excerpt": "Side-panel Chrome extension for saving jobs and filling application forms on LinkedIn, Naukri, Indeed, Greenhouse, and Workday.",
+        "excerpt": "Chrome extension that saves jobs from LinkedIn, Naukri and Indeed, and fills application forms on LinkedIn, Greenhouse, Workday and company sites.",
         "seo_title": EXT_TITLE,
         "meta_description": EXT_DESCRIPTION,
         "focus_keyword": EXT_FOCUS,
@@ -967,6 +965,7 @@ def _run_seed(conn) -> None:
     _seed_2026_12_landing_copy(conn, now)
     _seed_2026_12_job_assistant(conn, now)
     _seed_2026_12_header(conn, now)
+    _seed_2026_12_naukri_words(conn, now)
     conn.commit()
 
 
@@ -1032,7 +1031,7 @@ def _seed_2026_12_header(conn, now: str) -> None:
     put("main", "pricing", "", "Pricing", "", 2, "/#pricing")
     for i, (key, label, sub) in enumerate(TOOL_NAV):
         put("tools", key, "", label, sub, i + 1)
-    put("tools", "chrome-extension", "", "Chrome Extension", "LinkedIn, Naukri & Workday autofill",
+    put("tools", "chrome-extension", "", "Chrome Extension", "LinkedIn, Indeed & Workday autofill",
         len(TOOL_NAV) + 1, "/#extension")
     for i, (group, key, url, label, sub) in enumerate(RESOURCE_NAV):
         put(group, key, url, label, sub, i + 1, *(["/#how"] if key == "how-it-works" else []))
@@ -1041,6 +1040,20 @@ def _seed_2026_12_header(conn, now: str) -> None:
         conn.execute("UPDATE cms_nav_items SET visible = 0, updated_at = ? WHERE label = ?", (now, label))
     conn.execute("UPDATE cms_nav_items SET label = 'Terms of Service' WHERE label = 'Terms of use'")
     db.set_setting(conn, "cms_seed_2026_12_header", True)
+
+
+def _seed_2026_12_naukri_words(conn, now: str) -> None:
+    """Once: the extension doesn't fill Naukri's chat questions, so two saved lines stop saying it does. Only our own
+    old words change; anything the admin wrote stays."""
+    if db.get_setting(conn, "cms_seed_2026_12_naukri_words"):
+        return
+    conn.execute("UPDATE cms_nav_items SET subtitle = ?, updated_at = ? WHERE subtitle = ?",
+                 ("LinkedIn, Indeed & Workday autofill", now, "LinkedIn, Naukri & Workday autofill"))
+    new = next(p["excerpt"] for p in BUILTIN_PAGES if p["builtin_key"] == "chrome-extension")
+    conn.execute("UPDATE cms_pages SET excerpt = ?, updated_at = ? WHERE excerpt = ?",
+                 (new, now, "Side-panel Chrome extension for saving jobs and filling application forms on LinkedIn, Naukri, "
+                            "Indeed, Greenhouse, and Workday."))
+    db.set_setting(conn, "cms_seed_2026_12_naukri_words", True)
 
 
 def _seed_2026_12_signup_noindex(conn, now: str) -> None:

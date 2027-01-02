@@ -339,3 +339,13 @@ def test_followup_count_matches_due(env):
         conn.execute("UPDATE jobs SET status = 'applied', applied_at = ? WHERE id = ?", (old if i else None, j))
     conn.commit()
     assert followup.count_due(conn, u) == len(followup.due(conn, u)) == 2
+
+
+def test_the_menu_knows_when_invites_are_off(env):
+    """The account menu shows "Invite a friend" only while there is an invite link to show."""
+    signup("menu@x.com")
+    conn = db.connect()
+    assert coins.summary(conn, uid("menu@x.com"))["invites"] is True
+    assert coins.summary(conn, uid("menu@x.com"), is_admin=True)["invites"] is False
+    coins.save_config(conn, {"referral_enabled": 0})
+    assert coins.summary(conn, uid("menu@x.com"))["invites"] is False

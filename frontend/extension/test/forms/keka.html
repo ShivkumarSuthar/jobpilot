@@ -1,0 +1,66 @@
+<!doctype html><html><body>
+<!-- Keka, cut down from live forms (December 2026). Giving it the resume makes it write its own (often wrong) reading over
+     the form; experience is two boxes and the first takes digits only ("4.5" became 45); the phone's country code and the
+     salary's currency are boxes without a label; skills are added one by one with a tick. -->
+<form id="jobApplicationForm">
+  <div class="resume"><a>Upload resume</a><input type="file" class="resume-upload" id="resume-upload" data-expect="Asha_Verma_Resume.pdf"></div>
+  <input type="hidden" name="resume.location">
+  <label id="resume-parse-error" hidden>Unable to process this file.</label>
+  <div><label for="firstName">First Name *</label><input type="text" id="firstName" name="firstName" data-expect="Asha"></div>
+  <div><label for="middleName">Middle Name</label><input type="text" id="middleName" name="middleName" data-expect=""></div>
+  <div><label for="lastName">Last Name *</label><input type="text" id="lastName" name="lastName" data-expect="Verma"></div>
+  <div><label for="phone">Mobile Phone *</label><div><div><select name="mobilePhone.countryCode" data-expect="+91"><option></option><option title="Afghanistan" value="+93">+93</option><option title="India" value="+91">+91</option></select>
+    <span class="select2-container"><span role="combobox" aria-haspopup="listbox">Select</span></span></div><input type="text" name="mobilePhone.number" maxlength="13" placeholder="Mobile Phone" data-expect="9876543210"></div></div>
+  <div><label for="email">Email *</label><input type="email" id="email" name="email" data-expect="asha@example.com"></div>
+  <div><label for="gender">Gender *</label><select id="gender" name="gender" data-expect=""><option value="">Select an option</option><option value="1">Male</option><option value="2">Female</option></select></div>
+  <div><label for="workExperience">Experience</label><input type="text" id="workExperience" name="workExperience.years" data-expect="4"><input value="Years" readonly>
+    <select name="workExperience.months" data-expect="6"><option value="0">0</option><option value="1">1</option><option value="6">6</option><option value="11">11</option></select></div>
+  <div><label for="currentSalary">Current Salary</label><select name="currentSalary.currency"><option value="USD">USD</option><option value="INR" selected>INR</option></select><input type="text" id="currentSalary" name="currentSalary.amount" data-expect="1200000"></div>
+  <div><label for="expectedSalary">Expected Salary</label><input type="text" name="expectedSalary.currency" value="INR"><input type="text" id="expectedSalary" name="expectedSalary.amount" data-expect="1600000"></div>
+  <div><label for="availability">Available To Join (in days)</label><input type="number" id="availability" name="standardFields.availability.answer" data-expect="30"></div>
+  <div><label for="teamSize">Total Experience</label><input type="text" id="whole" name="whole" aria-label="Total Experience" data-expect="4"></div>
+  <div><label for="reason">Please state your reason for Job Change *</label><input type="text" id="reason" name="reason" data-expect=""></div>
+  <div><label for="skills">Skills</label><div id="skills-container"><div id="tags" data-name="skills" data-expect="React TypeScript Node.js"></div><input type="text" id="skills" placeholder="Add new skill"><span id="skillCheck"></span></div></div>
+  <div class="col"><label>Experience Details *</label><div id="experienceDetails" data-content="True" data-expect-count="#experienceDetails > div=2"></div><div><a class="kh-link" onclick="addRow('work')">+ Add Experience Details</a></div></div>
+  <div class="col"><label>Education Details *</label><div id="educationDetails" data-content="True" data-expect-count="#educationDetails > div=1"></div><div><a class="kh-link" onclick="addRow('edu')">+ Add Education Details</a></div></div>
+  <div><input type="text" name="captcha" data-expect=""></div>
+</form>
+<script>
+  const by = (n) => document.getElementsByName(n)[0];
+  const digits = (el) => el.addEventListener("input", () => { el.value = el.value.replace(/\D/g, ""); });
+  digits(by("workExperience.years")); digits(by("whole"));
+  document.getElementById("resume-upload").addEventListener("change", () => setTimeout(() => {
+    by("firstName").value = "ASHA VERMA PUNE"; by("lastName").value = "Resume"; by("email").value = "wrong@example.com"; by("mobilePhone.number").value = "411038"; by("workExperience.years").value = "9";
+    by("resume.location").value = "x/resume.pdf";
+    // its own reading of the past jobs: the order mixed up, one job made up
+    box("work").innerHTML = ""; box("edu").innerHTML = ""; idx.work = -1; idx.edu = -1;
+    addRow("work", { companyName: "Globex Ltd", designation: "wrong", experienceDateOfJoining: "January 2018" }); addRow("work", { companyName: "Hobbies" }); addRow("work", { companyName: "Acme" });
+    addRow("edu", { degree: "wrong", university: "wrong", educationDateOfJoining: "January 2011" });
+  }, 300));
+  let n = 0;
+  document.getElementById("skillCheck").addEventListener("click", () => { const b = document.getElementById("skills"); if (b.value) { document.getElementById("tags").insertAdjacentHTML("beforeend", `<span id="skill-${n++}">${b.value}</span> `); b.value = ""; } });
+</script>
+<script>
+  // The two tables: rows come one request later; the end date is off until the start date is in, or for the current job.
+  const idx = { work: -1, edu: -1 };
+  const WANT = { work: [["Acme", "Frontend Developer", "true", "January 2021", "", "Pune"], ["Globex", "Web Developer", "false", "June 2019", "December 2020", "Mumbai"]], edu: [["B.Tech", "Computer Science", "", "", "Pune University", ""]] };
+  const box = (k) => document.getElementById(k === "work" ? "experienceDetails" : "educationDetails");
+  const cell = (label, id, more = "") => `<div><div><label for="x">${label}</label><input type="text" id="${id}" ${more}></div></div>`;
+  function addRow(k, v = {}) {
+    const n = ++idx[k];
+    setTimeout(() => {
+      box(k).insertAdjacentHTML("beforeend", k === "work"
+        ? `<div id="experienceDetails_${n}"><input type="hidden" value="1"><a id="experienceDetails_remove" onclick="this.parentElement.remove()">x</a>${cell("Company Name", `companyName_${n}`)}${cell("Job Title", `designation_${n}`)}<div><input type="checkbox" id="isCurrentlyWorking_${n}"><label for="isCurrentlyWorking_${n}">Currently working here</label></div>${cell("Date of Joining", `experienceDateOfJoining_${n}`, "readonly")}${cell("Date of Relieving", `dateOfRelieving_${n}`, "disabled")}${cell("Location", `experienceLocation_${n}`)}</div>`
+        : `<div id="educationDetails_${n}"><input type="hidden" value="1"><a id="educationDetails_remove" onclick="this.parentElement.remove()">x</a>${cell("Course", `degree_${n}`)}${cell("Branch/ Specialization", `branch_${n}`)}${cell("Start of Course", `educationDateOfJoining_${n}`, "readonly")}${cell("End of Course", `dateOfCompletion_${n}`, "disabled")}${cell("University/ College", `university_${n}`)}${cell("Location", `educationLocation_${n}`)}</div>`);
+      const row = box(k).lastElementChild;
+      const [from, to] = k === "work" ? [`experienceDateOfJoining_${n}`, `dateOfRelieving_${n}`] : [`educationDateOfJoining_${n}`, `dateOfCompletion_${n}`];
+      const now = document.getElementById(`isCurrentlyWorking_${n}`), f = document.getElementById(from), t = document.getElementById(to);
+      f.addEventListener("change", () => { t.disabled = !f.value || !!(k === "work" && now.checked); });
+      now?.addEventListener("click", () => { t.disabled = now.checked || !f.value; if (now.checked) t.value = ""; });
+      for (const [id, x] of Object.entries(v)) document.getElementById(`${id}_${n}`).value = x;
+      [...box(k).children].forEach((r, i) => [...r.querySelectorAll('input:not([type=hidden])')].forEach((el, j) => { el.removeAttribute("data-expect"); el.removeAttribute("data-expect-checked"); const w = WANT[k][i]?.[j]; el.setAttribute(el.type === "checkbox" ? "data-expect-checked" : "data-expect", w ?? "no such row"); }));
+    }, 60);
+  }
+  addRow("work"); addRow("edu");
+</script>
+</body></html>
